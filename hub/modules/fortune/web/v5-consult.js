@@ -297,6 +297,11 @@
     var acts = $('#fc-actions', root);
     var pid = $('#fc-question', root).getAttribute('data-fc-pid') || FC.state.pid || 0;
 
+    // ★ ★ 2026-12-08：★ ★ 起卦方式（★ ★ 「测运」并入「问事」）★★ ★
+    // ★ ★ 默认「none」= ★ ★ 不占卜，★ ★ 只按命盘与大运流年算 ★ ★
+    var sysPick = root.querySelector('[data-v2-sys-picker] .v2-sys-pick.is-on');
+    var system = sysPick ? (sysPick.getAttribute('data-v2-sys') || 'none') : 'none';
+
     setBusy(root, true);
     if (secs) secs.innerHTML = '';
     if (acts) acts.hidden = true;
@@ -350,7 +355,7 @@
     // ★ 统一走 runStream()：内部优先用共享层 V5AI.stream（自带断线重试），
     //   共享层没加载时退回内置兜底实现（同样的 SSE 协议）。
     runStream('/api/consult/stream',
-      { question: q, profile_id: Number(pid) || 0 }, handlers);
+      { question: q, profile_id: Number(pid) || 0, system: system }, handlers);
   }
 
   function flash(root, msg) {
@@ -475,6 +480,21 @@
     var send = $('#fc-send', root);
     if (send) send.addEventListener('click', function () { ask(root); });
 
+    // ★ ★ 2026-12-08：★ ★ 起卦方式选择（★ ★ 单选，★ ★ 「不占卜」是默认）★★ ★
+    var picker = root.querySelector('[data-v2-sys-picker]');
+    if (picker) {
+      picker.addEventListener('click', function (ev) {
+        var btn = ev.target.closest ? ev.target.closest('.v2-sys-pick') : null;
+        if (!btn || !picker.contains(btn)) return;
+        var all = picker.querySelectorAll('.v2-sys-pick');
+        for (var i = 0; i < all.length; i++) {
+          var on = (all[i] === btn);
+          all[i].classList.toggle('is-on', on);
+          all[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+        }
+      });
+    }
+
     // Enter（Shift+Enter 换行）
     if (ta) {
       ta.addEventListener('keydown', function (e) {
@@ -529,14 +549,18 @@
   document.addEventListener('fortune:view-loaded', function (e) {
     var view = (e.detail && e.detail.view) || '';
     if (view !== 'consult') return;
-    var root = $('#root');
+      // ★ ★ ★ 2026-12-08：★ ★ V2 容器是 #v2Content，★ ★ ★
+      // ★ ★ ★ 原来只找 #root（★ ★ V1 骨架）★★ ★ ★ ⇒ ★ V2 里 root 是 null ★ ★ ★
+      // ★ ★ ★ ⇒ ★ 点「发送」没绑定，★ ★ ★ 一直显示「等待 10~60 秒」★★ ★ ★
+      var root = $('#v2Content') || $('#root');
+      if (!root) return;
     bind(root);
     loadHistory(root);
   }, true);
 
   // 首屏就是问诊页
   if (document.readyState !== 'loading') {
-    var r0 = $('#root');
+    var r0 = $('#v2Content') || $('#root');
     if (r0 && $('#fc-question', r0)) { bind(r0); loadHistory(r0); }
   } else {
     document.addEventListener('DOMContentLoaded', function () {

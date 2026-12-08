@@ -145,8 +145,31 @@ def main() -> int:
         str(ROOT / "hub" / "tools" / "_pyi_entry.py"),
     ]
 
-    for m in HIDDEN:
+    # ★ ★ ★ 把所有模块的 server.py / 主模块加进 hiddenimports ★ ★ ★
+    # ★ ★ ★ （★ ★ PyInstaller 静态分析看不到「运行时按路径加载」的模块）★★ ★ ★
+    mod_imports = []
+    mods_dir = ROOT / "hub" / "modules"
+    if mods_dir.exists():
+        for md in sorted(mods_dir.iterdir()):
+            if not md.is_dir() or md.name.startswith("."):
+                continue
+            init = md / "__init__.py"
+            if not init.exists():
+                continue
+            # ★ ★ 模块包本身 + 它的 server（★ ★ 服务入口）★★ ★
+            mod_imports.append(f"hub.modules.{md.name}")
+            srv = md / "server.py"
+            if srv.exists():
+                mod_imports.append(f"hub.modules.{md.name}.server")
+            # ★ ★ 还要它的其它子模块（★ ★ charts / engine / store…）★★ ★
+            for py in sorted(md.glob("*.py")):
+                if py.stem == "__init__":
+                    continue
+                mod_imports.append(f"hub.modules.{md.name}.{py.stem}")
+
+    for m in HIDDEN + mod_imports:
         cmd += ["--hidden-import", m]
+    print(f"    hidden-import: {len(HIDDEN)} 个固定 + {len(mod_imports)} 个模块")
     for m in EXCLUDE:
         cmd += ["--exclude-module", m]
 
@@ -187,10 +210,17 @@ def main() -> int:
                  skip_names=SKIP_NAMES)
     print(f"    hub/web: {n} 个文件")
 
+    # ★ ★ ★ 关键：★ ★ ★ **不 add-data .py 文件** ★ ★ ★
+    # ★ ★ ★ PyInstaller 已经把 hub/modules/**/*.py 收成模块了（★ ★ ★ 在 _internal 里）★★★ ★ ★
+    # ★ ★ ★ 再 add-data 一遍 → ★ ★ ★ 路径冲突 → ★ ★ ★
+    # ★ ★ ★ ★ ★ ``_internal/hub/modules/fortune/server.py`` 变成**目录** ★ ★ ★ ★ ★
+    # ★ ★ ★ ★ ★ ⇒ ★ ★ ★ 模块服务起不来（★ ★ ★ IsADirectoryError）★★ ★ ★ ★ ★
+    # ★ ★ ★ ⇒ ★ 只 add-data **非 .py 的资源**（★ ★ 模板 / 字体 / 文档 / assets）★★ ★
     n = add_tree(ROOT / "hub" / "modules", "hub/modules",
-                 skip_dirs=SKIP_DIRS, skip_suffixes=SKIP_SUF,
+                 skip_dirs=SKIP_DIRS,
+                 skip_suffixes=SKIP_SUF + (".py", ".pyc"),
                  skip_names=SKIP_NAMES)
-    print(f"    hub/modules: {n} 个文件")
+    print(f"    hub/modules（★ 非 .py 资源）: {n} 个文件")
 
     if (ROOT / "registry.yaml").exists():
         cmd += ["--add-data", f"{ROOT / 'registry.yaml'}{os.pathsep}."]

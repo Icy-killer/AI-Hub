@@ -191,7 +191,13 @@ class Provider:
         self.extra_headers: dict[str, str] = dict(cfg.get("headers") or {})
         # api_key_env：只存环境变量名
         self.api_key_env = str(cfg.get("api_key_env") or "")
-        self.priority = int(cfg.get("priority") or 99)
+        # ★ ★ ★ 2026-12-08 修：★ ★ ★ priority=0 是**合法值**（★ ★ ★ 首选引擎）★★★ ★ ★
+        # ★ ★ ★ 原来写的是 ``int(cfg.get("priority") or 99)``，★ ★ ★
+        # ★ ★ ★ ★ ★ ``0 or 99`` → 99 ★ ★ ★ ★ ★ ⇒ ★ **首选引擎被降到最后** ★ ★ ★ ★ ★
+        # ★ ★ ★ ⇒ ★ 每次都先试 lmstudio（★ ★ 没在跑），★ ★ ★
+        # ★ ★ ★ ⇒ ★ 用户看到的就是「AI 推测一直等待、无反应」★★ ★ ★
+        _prio = cfg.get("priority")
+        self.priority = 99 if _prio is None else int(_prio)
         self.label = str(cfg.get("label") or cfg.get("name") or self.id)
         # ★ id 必须来自配置，不能用类属性。
         # 否则同类型的多个 provider（比如两个 MiniMax）会共用同一个 id，
@@ -219,16 +225,46 @@ class Provider:
         except Exception:      # noqa: BLE001
             pass
         # 兜底 2：~/.clawpilot/<name> 这类密钥文件
-        name = self.api_key_env.split("_")[-1].lower()
-        for p in (Path.home() / ".clawpilot" / name,
-                  Path.home() / ".clawpilot" / f"{name}_api_key"):
-            try:
-                if p.exists():
-                    t = p.read_text(encoding="utf-8").strip()
-                    if t:
-                        return t
-            except OSError:
-                continue
+        # ★ ★ ★ 2026-12-08 修：★ ★ ★ 名字推导要覆盖多种形态 ★ ★ ★
+        # ★ ★ ★ 原来只取 ``split("_")[-1]``：★ ★ ★
+        # ★ ★ ★   MINIMAX_CN_API_KEY → "cn"  ★ ★ ★ ⇒ 找 ``~/.clawpilot/cn_api_key`` ★ ★ ★
+        # ★ ★ ★   MINIMAX_API_KEY    → "key" ★ ★ ★ ⇒ 找 ``~/.clawpilot/key_api_key`` ★ ★ ★
+        # ★ ★ ★ ⇒ ★ ★ **一个都找不到** ★ ★ ★（★ ★ ★ 本机实际是 ``minimax_api_key``）★★ ★ ★
+        # ★ ★ ★ ⇒ ★ ★ **MiniMax 永远「未配置密钥」** ★ ★ ★
+        # ★ ★ ★ ⇒ ★ ★ 用户看到的：★ ★ 「AI 推测一直等待、无反应」★★ ★ ★
+        env = self.api_key_env
+        names: list[str] = []
+        # 去掉 _API_KEY / _KEY / _TOKEN 后缀
+        stem = env
+        for suf in ("_API_KEY", "_APIKEY", "_KEY", "_TOKEN", "_SECRET"):
+            if stem.endswith(suf):
+                stem = stem[: -len(suf)]
+                break
+        # 依次尝试：完整名、去前缀名、末段名
+        for cand in (stem.lower(), stem.lower().replace("_", ""),
+                     env.lower(), env.lower().replace("_", ""),
+                     stem.split("_")[0].lower() if "_" in stem else stem.lower()):
+            if cand and cand not in names:
+                names.append(cand)
+        # ★ ★ 还要尝试带 provider 名的（★ ★ 如 minimax-cn → minimax）★★ ★
+        pid = (self.id or "").lower()
+        for base in list(names):
+            for sep in ("-", "_"):
+                if sep in pid:
+                    head = pid.split(sep)[0]
+                    if head and head not in names:
+                        names.append(head)
+                    break
+        for nm in names:
+            for p in (Path.home() / ".clawpilot" / nm,
+                      Path.home() / ".clawpilot" / f"{nm}_api_key"):
+                try:
+                    if p.exists():
+                        t = p.read_text(encoding="utf-8").strip()
+                        if t:
+                            return t
+                except OSError:
+                    continue
         return None
 
     def headers(self) -> dict[str, str]:

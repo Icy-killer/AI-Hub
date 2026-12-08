@@ -439,7 +439,7 @@ window.__FORTUNE_BASE__ = (location.pathname.indexOf('/v2/') === 0) ? '/v2' : ''
      八字问诊优先复用它（自带断线重试）；v5-consult.js 里另有兜底实现，
      两者都能工作。 -->
 <script src="/v5-ai.js?v=1"></script>
-<script src="/v5-consult.js?v=4"></script>
+<script src="/v5-consult.js?v=5"></script>
 <!-- ★ 2026-12-05 统一交互动效层（window.V5Motion）—— 按钮按下涟漪 / 进度条纹 / 状态脉冲 -->
 <script src="/v5-motion.js?v=1"></script>
 <!-- ★ 2026-12-05 列表进场接线（全站共用一份，把各模块列表接上 v5-rise 交错淡入） -->

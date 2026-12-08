@@ -53,7 +53,11 @@ def get_cached(key: str) -> str:
     try:
         row = db_query_one(
             "SELECT text FROM fortune_interpretations WHERE key=?", (key,))
-    except Exception:      # noqa: BLE001
+    except asyncio.TimeoutError:
+        print(f"[玄学] AI 超时（★ {timeout:.0f}s）", flush=True)
+        return ""
+    except Exception as e:      # noqa: BLE001
+        print(f"[玄学] AI 调用失败：{type(e).__name__}: {e}", flush=True)
         return ""
     return (row or {}).get("text") or ""
 
@@ -121,13 +125,25 @@ def _run_job(key: str, kind: str, builder: Any, profile: dict[str, Any] | None,
         final = text or facts
         save_cached(key, final, kind, meta)
         with _JOBS_LOCK:
-            _JOBS[key] = {"status": "done", "text": final, "error": ""}
+            # ★ ★ ★ 2026-12-08：★ ★ ★ AI 没生成时，★ ★ ★ **明确告诉用户** ★ ★ ★
+            # ★ ★ ★ （★ ★ ★ 原来静默用 facts 顶上，★ ★ ★ 用户以为 AI 答了）★★ ★ ★
+            _JOBS[key] = {
+                "status": "done", "text": final,
+                "error": "" if text else "（★ AI 未生成，★ ★ 此处为确定性分析）",
+            }
     except Exception as e:      # noqa: BLE001
         with _JOBS_LOCK:
             _JOBS[key] = {"status": "error", "text": "", "error": str(e)}
 
 
-def await_ai(prompt: str, timeout: float = 170.0) -> str:
+def await_ai(prompt: str, timeout: float = 45.0) -> str:
+    """在工作台统一模型层跑一次对话（同步封装）。
+
+    ★ ★ ★ 2026-12-08：★ ★ ★ 超时从 170s 降到 **45s** ★ ★ ★
+    ★ ★ ★ 原因：★ ★ ★ 用户反馈「★ ★ AI 推测一直显示等待 10～60 秒，★ ★ ★
+    ★ ★ ★ ★ ★ 无反应」★★ ★ ★ ★ ★
+    ★ ★ ★ 170 秒太长，★ ★ ★ 用户以为卡死了。★ ★ ★
+    """
     """在工作台统一模型层跑一次对话（同步封装）。"""
     try:
         res = asyncio.run(asyncio.wait_for(_chat(prompt), timeout=timeout))

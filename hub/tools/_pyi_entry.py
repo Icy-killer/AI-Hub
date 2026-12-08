@@ -156,7 +156,172 @@ def _import_config() -> None:
                 pass
 
 
+
+def paths_root() -> Path:
+    """★ ★ 找到 hub 包的父目录（★ ★ 打包后是 ``_internal``）★ ★"""
+    here = Path(__file__).resolve()
+    for cand in (here.parent / "_internal", here.parent.parent / "_internal",
+                 here.parent, here.parent.parent):
+        if (cand / "hub" / "__init__.py").exists():
+            return cand
+    return here.parent.parent
+
+
+
+def _run_module_mode(entry: str = "") -> int:
+    """★ ★ ★ 以「某个模块的服务」身份启动 ★ ★ ★
+
+    ★ ★ supervisor 起的命令形如：★★ ★ ★
+    ★ ★   ``<aihub-backend> <安装包>/hub/modules/<id>/server.py --port 9013`` ★ ★ ★
+    ★ ★ ★ PyInstaller 冻结的主程序默认只会起 hub，★ ★ ★ 所以这里**手动转发** ★ ★ ★
+    ★ ★ ★ ⇒ ★ 用 runpy 把那个 server.py 当主模块跑 ★ ★ ★
+    """
+    _bootstrap()
+    os.environ.setdefault("PYTHONUNBUFFERED", "1")
+    _redirect_data()
+
+    # ★ ★ entry 可能是**路径**，★ ★ 也可能是**模块名** ★ ★
+    entry_s = str(entry or (sys.argv[1] if len(sys.argv) > 1 else "")).strip()
+    looks_like_path = entry_s.endswith(".py") or "/" in entry_s
+    target = Path(entry_s) if looks_like_path else None
+    if target is not None and not target.exists():
+        print(f"[aihub!] 模块入口不存在：{target}")
+        return 1
+    # ★ ★ ★ 打包后 ``server.py`` 可能是**目录** ★ ★ ★
+    if target is not None and target.is_dir():
+        inner = target / target.name          # ★ server.py/server.py ★
+        if inner.is_file():
+            target = inner
+        else:
+            cands = sorted(target.glob("*.py"))
+            if cands:
+                target = cands[0]
+            else:
+                print(f"[aihub!] 模块目录里没有 .py：{target}")
+                return 1
+    if target is not None:
+        for parent in target.parents:
+            if (parent / "hub" / "__init__.py").exists():
+                sys.path.insert(0, str(parent))
+                break
+        if target.parent.exists():
+            sys.path.insert(0, str(target.parent))
+
+    # ★ ★ argv 要还原成「脚本 + 它的参数」★★ ★
+    # ★ ★ 从 argv 里挑出属于模块的参数（★ ★ 过滤掉 .py 路径本身）★★ ★
+    mod_args: list[str] = []
+    skip_next = False
+    for i, a in enumerate(sys.argv[1:]):
+        if skip_next:
+            skip_next = False
+            mod_args.append(a)
+            continue
+        if target is not None and a.endswith(".py"):
+            continue
+        if a in ("--port", "--host"):
+            mod_args.append(a)
+            skip_next = True
+            continue
+        mod_args.append(a)
+    sys.argv = [str(target)] + mod_args
+    print(f"[aihub] 模块模式：{target.name if target is not None else entry_s} "
+          f"{' '.join(sys.argv[1:])}")
+    try:
+        # ★ ★ ★ 2026-12-08 修：★ ★ ★ **不能用 runpy** ★ ★ ★
+        # PyInstaller 冻结后 ``runpy.run_path`` 会报：
+        #   ImportError: can't find '__main__' module
+        # （冻结环境禁止动态加载 .py 文件）
+        # ⇒ ★ 改成：**按包路径 import 模块**，★ 再直接调它的 ``main()``
+        # ★ ★ ★ 2026-12-08 修：★ ★ ★ **不能用 runpy** ★ ★ ★
+        # PyInstaller 冻结后 ``runpy.run_path`` 会报：
+        #   ImportError: can't find '__main__' module
+        # （冻结环境禁止动态加载 .py 文件）
+        # ⇒ ★ 改成：**用 importlib 的 spec 直接加载这个 .py 文件**
+        # ⇒ ★ ★ 模块的 server.py 是**数据文件**（★ add-data 带进来的）★★ ★
+        # ⇒ ★ ★ 所以不能按包名 import，★ ★ 要按文件路径加载 ★ ★
+        # ★ ★ ★ 2026-12-08 修：★ ★ ★ **不能按文件路径加载** ★ ★ ★
+        # --------------------------------------------
+        # ★ PyInstaller 冻结后，★ ★ ★ ``hub/modules/**/*.py`` ★ ★ ★
+        # ★ ★ ★ 会被收进归档（★ ★ ★ 磁盘上**看不到 .py 文件**）★★ ★ ★
+        # ★ ★ ★ ⇒ ★ ★ ★ 按路径加载必然失败 ★ ★ ★
+        # ★ ★ ★ ⇒ ★ ★ ★ 改成**按模块名 import** ★ ★ ★
+        # ★ ★ ★ （★ ★ ★ build_backend.py 已把它们全加进 hidden-imports）★★ ★ ★
+        import importlib
+        mod = None
+        # ★ ★ 优先用环境变量给的模块名（★ ★ 最明确）★★ ★
+        mod_name = os.environ.get("AIHUB_MODULE_NAME", "").strip()
+        if not mod_name:
+            # ★ ★ 从路径推：★ ★ ``_internal/hub/modules/fortune/server.py`` ★ ★
+            # ★ ★        → ``hub.modules.fortune.server`` ★ ★
+            try:
+                rel = target.relative_to(paths_root())
+                parts = list(rel.with_suffix("").parts)
+                if parts and parts[-1] == "server":
+                    parts = parts[:-1]
+                mod_name = ".".join(parts)
+            except Exception:      # noqa: BLE001
+                mod_name = ""
+        if mod_name:
+            try:
+                mod = importlib.import_module(mod_name)
+            except Exception as e:      # noqa: BLE001
+                print(f"[aihub!] import {mod_name} 失败：{e}")
+                mod = None
+        if mod is None:
+            # ★ ★ 兜底：★ ★ 从模块 id 反推（★ ★ fortune → hub.modules.fortune.server）★★ ★
+            guess = os.environ.get("AIHUB_MODULE_ID", "").strip()
+            if guess:
+                for cand in (f"hub.modules.{guess}.server",
+                             f"hub.modules.{guess}",
+                             f"hub.modules.{guess.replace('-', '_')}.server"):
+                    try:
+                        mod = importlib.import_module(cand)
+                        break
+                    except Exception:      # noqa: BLE001
+                        continue
+        if mod is None:
+            print(f"[aihub!] 无法加载模块（★ 试过 {mod_name}）")
+            return 1
+        main = getattr(mod, "main", None)
+        if callable(main):
+            main()
+        else:
+            print(f"[aihub!] 模块 {mod_name} 没有 main()")
+            return 1
+        mod = importlib.util.module_from_spec(spec)
+        # ★ ★ 注册到 sys.modules，★ ★ 否则模块内的相对 import 会失败 ★ ★
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+        main = getattr(mod, "main", None)
+        if callable(main):
+            main()
+        else:
+            print(f"[aihub!] 模块 {target.name} 没有 main()")
+            return 1
+    except SystemExit as e:
+        return int(e.code or 0)
+    except Exception as e:      # noqa: BLE001
+        print(f"[aihub!] 模块启动失败：{type(e).__name__}: {e}")
+        return 1
+    return 0
+
+
 def main() -> int:
+    # ★ ★ ★ **模块模式**：★ ★ ★ 被当成「某个模块的服务」启动时 ★ ★ ★
+    # ★ ★ supervisor 会用 ``<后端可执行> <模块的 server.py> --port N`` ★ ★ ★
+    # ★ ★ ★ 这时**不能**起 hub，★ ★ ★ 要把参数转交给那个模块 ★ ★ ★
+    # ★ ★ ★ 模块模式的判定：★ ★ ★ **靠环境变量**，★ ★ ★ 不靠 argv ★ ★ ★
+    # ★ ★ ★ 原因：★ ★ ★ PyInstaller 冻结后 sys.argv 会被它自己处理（★ ★ ★
+    # ★ ★ ★ 参数可能被吞掉/改写，★ ★ ★ 靠 argv 判断**不可靠**）★★★ ★ ★
+    # ★ ★ ★ supervisor 启动模块服务时，★ ★ ★ 设 AIHUB_MODULE_ENTRY ★ ★ ★
+    module_entry = (os.environ.get("AIHUB_MODULE_ENTRY", "").strip()
+                    or os.environ.get("AIHUB_MODULE_NAME", "").strip())
+    if module_entry:
+        return _run_module_mode(module_entry)
+    # ★ ★ 兼容：★ ★ 源码模式下直接传 .py 路径 ★ ★
+    if len(sys.argv) > 1 and sys.argv[1].endswith(".py") and "--port" in sys.argv:
+        return _run_module_mode(sys.argv[1])
+
     _bootstrap()
     os.environ.setdefault("PYTHONUNBUFFERED", "1")
     _redirect_data()

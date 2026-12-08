@@ -304,6 +304,7 @@ async def consult_stream(question: str,
                          profile: dict[str, Any] | None,
                          bazi: dict[str, Any] | None,
                          history: list[dict[str, Any]] | None = None,
+                         cast_results: list[dict[str, Any]] | None = None,
                          ) -> AsyncIterator[str]:
     """流式生成诊断正文（逐段吐字）。
 
@@ -315,6 +316,19 @@ async def consult_stream(question: str,
 
     facts = bazi_facts(profile, bazi)
     prompt = build_consult_prompt(q, facts, history)
+
+    # ---- ★ ★ 2026-12-08：★ ★ 起卦并入问事 → ★ ★ 卦象作为**补充依据** ★ ★ ----
+    # ★ ★ ★ 用户：★ ★ 「测运和问事是一个事情」★ ★ ★
+    cast_text = ""
+    if cast_results:
+        try:
+            cast_text = cast_facts(cast_results)
+        except Exception:      # noqa: BLE001
+            cast_text = ""
+    if cast_text:
+        prompt = (prompt + "\n\n【本次起卦结果】\n" + cast_text +
+                  "\n（★ 请把卦象作为**补充依据**纳入判断，★ ★ "
+                  "不要只按命盘推，★ ★ 也不要只按卦象断。）")
 
     # ★ 高风险话题 → 系统提示里加一条「必须加专业意见提醒」
     system = CONSULT_SYSTEM
@@ -344,6 +358,40 @@ _SECTION_KEYS = (
     ("warning", "提醒"),
     ("extra", "补充说明"),
 )
+
+
+
+
+def cast_facts(results: list[dict[str, Any]] | None) -> str:
+    """★ ★ 把起卦结果整理成给 AI 的事实文本（★ ★ 2026-12-08）★ ★
+
+    ★ ★ ★ 起卦并入问事之后，★ ★ ★ 卦象要作为**补充依据**喂给模型 ★ ★ ★
+    """
+    if not results:
+        return ""
+    out: list[str] = []
+    for i, r in enumerate(results[:3]):
+        if not isinstance(r, dict):
+            continue
+        parts = []
+        for label, keys in (("本卦", ("本卦", "bagua")),
+                            ("变卦", ("变卦", "changed")),
+                            ("上卦", ("上卦", "upper")),
+                            ("下卦", ("下卦", "lower"))):
+            for k in keys:
+                v = r.get(k)
+                if v:
+                    parts.append(f"{label} {v}")
+                    break
+        moving = r.get("动爻") or r.get("moving")
+        if moving:
+            parts.append(f"动爻 {moving}")
+        detail = r.get("detail") or r.get("解读") or r.get("summary")
+        if detail:
+            parts.append(str(detail)[:200])
+        if parts:
+            out.append(f"第 {i + 1} 卦：" + "；".join(parts))
+    return "\n".join(out)
 
 
 def parse_sections(text: str) -> dict[str, Any]:

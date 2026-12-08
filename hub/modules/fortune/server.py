@@ -761,6 +761,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": "问题不能为空"}, 400)
 
         prof, bz = self._consult_target(payload)
+
+        # ---- ★ ★ 2026-12-08：★ ★ 起卦并入问事 ★ ★ ----
+        # ★ ★ 用户：★ ★ 「测运和问事是一个事情，★ ★ 我问问题，★ ★ 给一些信息，★ ★ 然后算一算」★★ ★
+        # ★ ★ ★ system="none"（★ 默认）→ ★ ★ 只按命盘与大运流年算 ★ ★ ★
+        # ★ ★ ★ 选了术数 → ★ ★ **先起卦**，★ ★ ★ 卦象作为**补充依据**喂给 AI ★ ★ ★
+        system = str(payload.get("system") or "none").strip() or "none"
+        cast_results: list = []
+        if system != "none":
+              try:
+                  cast_results = self._consult_cast(prof, system)
+              except Exception as e:      # noqa: BLE001
+                  print(f"[玄学] 起卦失败（★ 不影响问事）：{e}", flush=True)
+                  cast_results = []
         history = self._consult_context(prof)
 
         self._sse_start()
@@ -781,7 +794,9 @@ class Handler(BaseHTTPRequestHandler):
             loop = asyncio.new_event_loop()
             try:
                 asyncio.set_event_loop(loop)
-                agen = CA.consult_stream(question, prof, bz, history)
+                # ★ ★ 起卦时把卦象作为**补充依据**传进去 ★ ★
+                agen = CA.consult_stream(question, prof, bz, history,
+                                          cast_results=cast_results)
 
                 async def _pump():
                     async for piece in agen:
@@ -945,7 +960,14 @@ class Handler(BaseHTTPRequestHandler):
             if text:
                 return {"ok": True, "status": "done", "text": text,
                         "provider": "缓存"}
-            return {"ok": True, "status": "pending", "text": ""}
+            # ★ ★ ★ 2026-12-08 修：★ ★ ★ idle **不是** pending ★ ★ ★
+            # ★ ★ ★ idle = 「任务根本没在跑」（★ ★ ★ 比如没起卦、★ ★ ★
+            # ★ ★ ★ 或后端进程重启过）。★ ★ ★
+            # ★ ★ ★ 原来这里返回 pending，★ ★ ★ 前端会**永远轮询下去**，
+            # ★ ★ ★ 用户看到的就是「★ ★ 一直显示等待 10~60 秒，★ ★ ★ 无反应」★★ ★ ★
+            # ★ ★ ★ ⇒ ★ 现在明确报 error，★ ★ ★ 让前端停下来并给出原因 ★ ★ ★
+            return {"ok": True, "status": "error", "text": "",
+                    "error": "解读任务未启动（★ 请重新打开该页触发生成）"}
         return {
             "ok": True,
             "status": status,
@@ -968,6 +990,22 @@ class Handler(BaseHTTPRequestHandler):
                 "reading": r}
 
     # ---- 起卦（供 do_GET 重定向调用）----
+
+    def _consult_cast(self, prof: dict, system: str) -> list:
+        """★ ★ 问事页的起卦（★ ★ 2026-12-08 · ★ 「测运」并入「问事」）★ ★
+
+        ★ ★ ★ 复用 ``svc.run_divination``，★ ★ ★ 但**不落库**（★ ★ ★
+        ★ ★ ★ 问事里的卦象只是**补充依据**，★ ★ ★ 不是独立记录）★ ★ ★
+        """
+        try:
+            opts = {"numbers": [], "spread": "three", "method": "time", "seed": ""}
+            r = svc.run_divination(prof or {}, system, "", _today(), opts,
+                                   with_ai=False)
+            return [r] if r else []
+        except Exception as e:      # noqa: BLE001
+            print(f"[玄学] 问事起卦失败：{e}", flush=True)
+            return []
+
 
     def _cast_and_store(self, q: dict) -> int:
         """按 query 起一卦并落库，返回记录 id；失败返回 0。"""

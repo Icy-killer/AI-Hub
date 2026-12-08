@@ -317,6 +317,62 @@ def _parse_app(entry: dict[str, Any], idx: int) -> AppSpec:
 
 # ---------------------------------------------------------------- 加载
 
+#: ★ ★ ★ 端口偏移（★ ★ 环境变量 ``AIHUB_PORT_OFFSET``）★★★ ★
+#: ★ ★ 默认 0（★ 开发版）★ ★；★ ★ 桌面版设成 100（★ ★ 8913 → 9013）★ ★ ★
+def port_offset() -> int:
+    """★ ★ 当前进程生效的端口偏移。★ ★
+
+    ★ ★ 为什么要有：★ ★ ★ 打包版与开发版端口重叠会互相串扰 ★ ★ ★
+    ★ ★ ★ ⇒ ★ 前端频繁闪动 / 服务状态错乱 / 两个 hub 抢同一数据库 ★ ★ ★
+    """
+    import os
+    try:
+        return int(os.environ.get("AIHUB_PORT_OFFSET") or "0")
+    except ValueError:
+        return 0
+
+
+def _apply_port_offset(spec: "AppSpec", off: int) -> None:
+    """★ ★ 把偏移应用到 spec（★ ★ 端口、★ ★ 命令行参数、★ ★ URL 都算）★★ ★"""
+    if not off:
+        return
+    # 1. 端口字段
+    if spec.port:
+        spec.port += off
+    # 2. 命令行参数里的 --port N
+    if spec.args:
+        new_args: list[Any] = []
+        i = 0
+        while i < len(spec.args):
+            a = spec.args[i]
+            new_args.append(a)
+            # ★ ★ 形如 ``--port`` 后跟一个数字 ★ ★
+            if a == "--port" and i + 1 < len(spec.args):
+                try:
+                    # ★ ★ 保持**字符串**类型（★ ★ 服务端 argparse 收字符串更稳）★★ ★
+                    new_args.append(str(int(spec.args[i + 1]) + off))
+                except (TypeError, ValueError):
+                    new_args.append(spec.args[i + 1])
+                i += 2
+                continue
+            # ★ ★ 形如 ``--port=8913`` ★ ★
+            if isinstance(a, str) and a.startswith("--port="):
+                try:
+                    new_args.append(f"--port={int(a.split('=', 1)[1]) + off}")
+                except ValueError:
+                    new_args.append(a)
+                i += 1
+                continue
+            i += 1
+        spec.args = new_args
+    # 3. URL
+    if spec.url and spec.port:
+        for old in range(spec.port - off, spec.port):
+            if f":{old}" in spec.url:
+                spec.url = spec.url.replace(f":{old}", f":{spec.port}")
+                break
+
+
 def load(path: Path | None = None) -> Registry:
     """加载并校验注册表。任何问题都抛 RegistryError，且信息要能定位到具体条目。"""
     reg_file = path or paths.REGISTRY_FILE
@@ -348,6 +404,60 @@ def load(path: Path | None = None) -> Registry:
             )
         seen[spec.id] = idx
         apps.append(spec)
+
+    # ★ ★ ★ 应用端口偏移（★ ★ 桌面版与开发版隔离）★★★ ★
+    off = port_offset()
+    if off:
+        for spec in apps:
+            _apply_port_offset(spec, off)
+
+    # ★ ★ ★ 打包版的模块路径要指向**安装包内部** ★ ★ ★
+    # ★ ★ registry.yaml 里的 path 是**开发机的绝对路径**（★ /Users/xxx/AI-Hub/...）★★ ★
+    # ★ ★ ⇒ ★ 打包版启动服务时会去找开发机目录 ★ ★ ★ ⇒ ★ 启动失败 ★ ★ ★
+    # ★ ★ ⇒ ★ 改成相对 hub 包的路径（★ ★ 打包后 hub 在 _internal/hub）★★ ★
+    if off:
+        import sys as _sys
+        for spec in apps:
+            if not spec.path:
+                continue
+            old_path = Path(spec.path).expanduser()
+            # ★ ★ 找 ``<hub包父目录>/hub/modules/<id>`` ★ ★
+            for cand in (paths.ROOT / "hub" / "modules" / spec.id,
+                         paths.ROOT / "modules" / spec.id):
+                if cand.exists():
+                    spec.path = str(cand)
+                    break
+            else:
+                # ★ ★ 兜底：★ ★ 从旧 path 里取 modules 之后的部分 ★ ★
+                try:
+                    rel = old_path.relative_to(old_path.parents[1])
+                    cand = paths.ROOT / "hub" / rel
+                    if cand.exists():
+                        spec.path = str(cand)
+                except Exception:      # noqa: BLE001
+                    pass
+
+            # ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★
+            # ★ ★ ★ 关键三件事（★ ★ 打包版起模块服务的全部要点）★★★ ★
+            # ★ ★ ★ ① python_bin 指向开发机的 .venv，★ ★ 打包版没有 venv ★ ★
+            # ★ ★ ★    ⇒ 改用**当前进程的解释器**（★ 打包后就是 aihub-backend）★★ ★
+            # ★ ★ ★ ② 模块入口靠 ``AIHUB_MODULE_ENTRY`` 传（★ ★ 冻结后 argv 会被吞）★★ ★
+            # ★ ★ ★ ③ 命令行里的 .py 路径要**去掉**（★ 免得被当脚本参数）★★ ★
+            # ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★
+            if spec.python:
+                spec.python_bin = _sys.executable
+                spec.env = dict(spec.env or {})
+                entry_path = paths.ROOT / "hub" / "modules" / spec.id / "server.py"
+                if entry_path.exists():
+                    spec.env["AIHUB_MODULE_ENTRY"] = str(entry_path)
+                # ★ ★ ★ 2026-12-08：★ ★ ★ 同时给**模块名** ★ ★ ★
+                # ★ ★ ★ （★ ★ ★ 打包后磁盘上**没有 .py 文件**（★ ★ ★ 收进归档了）★★ ★ ★
+                # ★ ★ ★ ★ ★ ⇒ ★ ★ ★ 只能按模块名 import ★ ★ ★ ★ ★
+                # ★ ★ ★ ★ ★ ⇒ ★ ★ ★ ``AIHUB_MODULE_NAME`` = ``hub.modules.<id>.server``★★ ★ ★
+                spec.env["AIHUB_MODULE_NAME"] = f"hub.modules.{spec.id}.server"
+                spec.env["AIHUB_MODULE_ID"] = spec.id
+                spec.args = [a for a in spec.args
+                             if not (isinstance(a, str) and a.endswith(".py"))]
 
     # 端口冲突检查：两个应用抢同一端口会让状态灯永远互相干扰
     by_port: dict[int, list[str]] = {}

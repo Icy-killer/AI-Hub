@@ -44,14 +44,16 @@ from .render import esc
 #  左侧标签（★ ★ 严格按用户给的顺序）
 # ══════════════════════════════════════════════════════════════════════
 
+  # ★ ★ ★ 2026-12-08：★ ★ 「测运」并入「问事」（★ ★ 用户：★ ★ 「测运和问事是一个事情」）★★ ★ ★
+  # ★ ★ ★ ⇒ ★ 标签从 8 个减到 **7 个** ★ ★ ★
+  # ★ ★ ★ ★ 问事页现在**自带起卦方式选择**（★ ★ 默认不占卜）★★ ★ ★
 TABS: list[dict[str, str]] = [
     {"key": "day", "label": "日报", "hint": "今日运势", "icon": "sun"},
     {"key": "week", "label": "周报", "hint": "本周七天", "icon": "calendar"},
     {"key": "month", "label": "月报", "hint": "本月节奏", "icon": "grid4"},
     {"key": "quarter", "label": "季报", "hint": "三个月势", "icon": "layers"},
     {"key": "year", "label": "年报", "hint": "年度总览", "icon": "compass"},
-    {"key": "consult", "label": "问事", "hint": "AI 详解", "icon": "chat"},
-    {"key": "divine", "label": "测运", "hint": "起卦占测", "icon": "dice"},
+    {"key": "consult", "label": "问事", "hint": "提问 · 可起卦 · AI 详解", "icon": "chat"},
     {"key": "bazi", "label": "录八字", "hint": "生辰命盘", "icon": "notebook"},
 ]
 
@@ -160,7 +162,7 @@ def shell(active: str, content: str, profile_name: str = "",
      ★ v5-ai.js        ★ ★ AI 解读面板
      ★ v5-motion.js    ★ ★ 动效层 -->
 <script src="/v5-ai.js?v=1"></script>
-<script src="/v5-consult.js?v=4"></script>
+<script src="/v5-consult.js?v=5"></script>
 <script src="/v5-motion.js?v=1"></script>
 <script src="/v5-motion-boot.js?v=1"></script>
 <script>
@@ -212,6 +214,20 @@ function v2Go(key, push) {{
       // ★★★ 2026-12-07：★ ★ **重执行内联脚本**（★ ★ innerHTML 不会执行 script）
       //   ★ V1.0 的内容块（★ 测运表单 / 录八字 / 问诊）★ ★ 交互都在内联 script 里
       v2RunScripts(box);
+      // ★ ★ ★ 2026-12-08 修：★ ★ ★ 问事页的 JS 初始化 ★ ★ ★
+      // ★ ★ ★ v5-consult.js 靠 ``fortune:view-loaded`` 事件绑定，★ ★ ★
+      // ★ ★ ★ 而且它找的是 ``#root``（★ ★ V1 的页面骨架）★★ ★ ★
+      // ★ ★ ★ ⇒ ★ V2 的 ``#v2Content`` 里它**绑不上**，★ ★ ★
+      // ★ ★ ★ ⇒ ★ 点「发送」没反应，★ ★ ★ 页面一直显示「等待 10~60 秒」★★ ★ ★
+      // ★ ★ ★ ⇒ ★ 这里在注入后**手动触发初始化** ★ ★ ★
+      if (key === 'consult') {{
+        try {{
+          if (box.querySelector('#fc-question')) {{
+            box.dispatchEvent(new CustomEvent('fortune:view-loaded',
+              {{ detail: {{ view: 'consult' }}, bubbles: true }}));
+          }}
+        }} catch (e) {{ console.warn('[v2] 问事初始化失败', e); }}
+      }}
       if (push) history.pushState({{v2key: key}}, '', '/v2/' + key);
       window.scrollTo({{top: 0, behavior: 'instant'}});
     }})
@@ -379,13 +395,74 @@ def consult_body(profile: dict[str, Any],
                  reading: dict[str, Any] | None = None,
                  date_str: str = "",
                  bazi: dict[str, Any] | None = None,
-                 records: list[dict[str, Any]] | None = None) -> str:
-    """「问事」标签页。"""
+    records: list[dict[str, Any]] | None = None,
+    system: str = "none",
+    cast_results: list[dict[str, Any]] | None = None,
+    question: str = "") -> str:
+    """★ ★ 「问事」标签页（★ ★ 2026-12-08：★ ★ 起卦已并入这里）★ ★
+
+    ★ ★ ★ 用户原话：★ ★ 「测运和问事是一个事情，★ ★ 就是我问问题，★ ★
+    ★ ★ ★ ★ 给一些信息，★ ★ ★ 然后算一算」★ ★ ★
+    ★ ★ ★ ⇒ ★ 这里是**唯一入口**：★ ★ ★
+    ★ ★ ★   提问 → （可选）起卦 → AI 解读 ★ ★ ★
+    """
     from . import render as R
+    from . import divinations as D
 
     profiles = store.list_profiles() if _has_store() else []
     inner = R.consult_view(profile or {}, bazi, profiles=profiles,
                            records=records or [])
+
+    # ---- ★ ★ 起卦方式选择器（★ ★ 2026-12-08 新增）★ ★ ----
+    # ★ ★ ★ 默认「不占卜」→ ★ ★ 只按命盘与流年算 ★ ★ ★
+    # ★ ★ ★ 选了才起卦，★ ★ ★ 卦象作为**补充信息**喂给 AI ★ ★ ★
+    _SYS_ORDER = ["none", "bagua", "yijing", "liuren", "meihua", "tarot"]
+    opts = []
+    for k in _SYS_ORDER:
+        if k == "none":
+            label = "不占卜"
+            hint = "只按命盘、大运与流年算"
+        else:
+            meta = D.SYSTEMS.get(k) or {}
+            label = str(meta.get("cn") or k)
+            hint = str(meta.get("desc") or "")
+        on = " is-on" if k == (system or "none") else ""
+        opts.append(
+            f'<button type="button" class="v2-sys-pick{on}" '
+            f'data-v2-sys="{esc(k)}" title="{esc(hint)}">'
+            f'<span class="v2-sys-pick-t">{esc(label)}</span>'
+            f'<span class="v2-sys-pick-d">{esc(hint[:16])}</span>'
+            f'</button>')
+    sys_picker = (
+        '<div class="v2-sys-picker" data-v2-sys-picker>' + "".join(opts) + '</div>')
+
+    # ---- 已起卦时的卦象摘要（★ ★ 选了下并已出结果）★ ★ ----
+    cast_block = ""
+    if cast_results:
+        r0 = cast_results[0] if isinstance(cast_results[0], dict) else {}
+        bagua = str(r0.get("本卦") or r0.get("bagua") or "")
+        changed = str(r0.get("变卦") or r0.get("changed") or "")
+        low = str(r0.get("下卦") or r0.get("lower") or "")
+        up = str(r0.get("上卦") or r0.get("upper") or "")
+        moving = r0.get("动爻") or r0.get("moving") or 0
+        try:
+            moving = int(moving)
+        except (TypeError, ValueError):
+            moving = 0
+        chips = []
+        for label, val in (("本卦", bagua), ("变卦", changed),
+                           ("上卦", up), ("下卦", low)):
+            if val:
+                chips.append(f'<span class="v2-chip">{esc(label)} {esc(val)}</span>')
+        if moving:
+            chips.append(f'<span class="v2-chip">动爻 {moving}</span>')
+        if chips:
+            cast_block = f"""
+  <section class="v2-sec">
+    <div class="v2-sec-h"><h2>本次卦象</h2>
+      <span class="v2-sec-note">★ 已并入本次问事的依据</span></div>
+    <div class="v2-chip-wrap">{"".join(chips)}</div>
+  </section>"""
 
     # ---- 解读维度说明（★ ★ 让人知道会得到什么）----
     dims = [
@@ -426,10 +503,15 @@ def consult_body(profile: dict[str, Any],
 
     return f"""
 <section class="v2-sec v2-v1wrap">
-  <div class="v2-sec-h"><h2>八字问诊</h2>
-    <span class="v2-sec-note">结合命盘与流年给结论、依据与建议</span></div>
+  <div class="v2-sec-h"><h2>问一件事</h2>
+    <span class="v2-sec-note">★ 提问 → （★ 可选）起卦 → AI 给结论</span></div>
+  <div class="v2-sys-row-wrap">
+    <div class="v2-sys-row-title">要不要起卦？</div>
+    {sys_picker}
+  </div>
   {inner}
 </section>
+{cast_block}
 {guide}"""
 
 

@@ -574,3 +574,67 @@ body.v2-body{
   }
   .v2-txt-item{grid-template-columns:1fr; gap:6px}
 }
+
+/* ══════════════════════════════════════════════════════════════════
+   起卦方式选择器（★ 2026-12-08 · ★ 测运并入问事）
+   ══════════════════════════════════════════════════════════════════ */
+.v2-sys-row-wrap {
+  margin: 14px 0 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--v2-rule);
+  border-radius: 10px;
+  background: var(--v2-panel-2);
+}
+.v2-sys-row-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--v2-ink);
+  margin-bottom: 10px;
+}
+.v2-sys-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.v2-sys-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 12px;
+  min-width: 96px;
+  border: 1px solid var(--v2-rule);
+  border-radius: 8px;
+  background: var(--v2-panel);
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: border-color .14s ease, background-color .14s ease;
+}
+.v2-sys-pick:hover {
+  border-color: var(--v2-accent-line);
+  background: var(--v2-accent-soft);
+}
+.v2-sys-pick.is-on {
+  border-color: var(--v2-accent);
+  background: var(--v2-accent-soft);
+}
+.v2-sys-pick-t {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--v2-ink);
+  line-height: 1.4;
+}
+.v2-sys-pick.is-on .v2-sys-pick-t {
+  color: var(--v2-accent);
+}
+.v2-sys-pick-d {
+  font-size: 11.5px;
+  color: var(--v2-ink-3);
+  line-height: 1.4;
+}
+.v2-chip-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

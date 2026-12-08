@@ -31,6 +31,8 @@ const os = require('os');
 // ★ ★ ★ 两个 hub 抢同一个端口，★ ★ ★ 前端轮询会来回串，★ ★ ★ 表现为「频繁闪动」★★★ ★
 // ★ ★ 8901 是给**安装版**用的，★ ★ 跟开发环境完全隔离 ★ ★
 const HUB_PORT = Number(process.env.AIHUB_PORT || 8901);
+// ★ ★ ★ 模块服务的端口偏移（★ ★ 8910-8928 → 9010-9028）★★★ ★
+const PORT_OFFSET = Number(process.env.AIHUB_PORT_OFFSET || 100);
 const HUB_URL = `http://127.0.0.1:${HUB_PORT}/`;
 const LOG = path.join(os.tmpdir(), 'aihub-electron.log');
 
@@ -163,6 +165,12 @@ async function startBackend() {
     env: {
       ...process.env,
       AIHUB_PORT: String(HUB_PORT),
+      // ★ ★ ★ 端口偏移（★ ★ 2026-12-08）★★★ ★
+      // ★ ★ ★ 模块服务的端口整体 +100（★ 8913 → 9013）★★ ★ ★
+      // ★ ★ ★ ⇒ ★ **打包版与开发版完全隔离** ★ ★ ★
+      // ★ ★ ★ ⇒ ★ 两个 hub 不会抢同一个端口、★ ★ ★ 不会抢同一个数据库 ★ ★ ★
+      // ★ ★ ★ ⇒ ★ 用户看到的「频繁闪动 / 服务状态乱」★ ★ ★ 彻底解决 ★ ★ ★
+      AIHUB_PORT_OFFSET: String(PORT_OFFSET),
       PYTHONUNBUFFERED: '1',
       // ★ ★ ★ 关键：★ ★ 清掉 ELECTRON_RUN_AS_NODE ★ ★ ★
       // ★ ★ 它会让子进程以纯 Node 模式跑，★ ★ Python 没事，★ ★ 但不能传给 Electron 自己 ★ ★

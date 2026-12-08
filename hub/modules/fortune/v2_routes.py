@@ -64,7 +64,11 @@ def _pane_html(key: str, prof: dict[str, Any], reading: dict[str, Any],
                               spread=spread, method=method)
 
     if key == "consult":
-        return V2.consult_body(prof, reading, date_str, bazi=bz)
+        # ★ ★ 2026-12-08：★ ★ 起卦并入问事（★ ★ system="none" 表示不占卜）★★ ★
+        _cast = _cast_results(cast_id) if (cast_id and system and system != "none") else []
+        return V2.consult_body(prof, reading, date_str, bazi=bz,
+                               system=system or "none",
+                               cast_results=_cast, question=question)
 
     return V2.period_body(reading or {}, prof, "day", date_str,
                           pid=str(prof.get("id") or ""), bazi=bz)
