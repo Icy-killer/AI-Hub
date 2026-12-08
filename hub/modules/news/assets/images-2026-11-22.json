@@ -1,0 +1,50 @@
+{
+  "local": {
+    "file": "images/local-vitality.jpg",
+    "caption": "《2026 城市「青活力」调查报告》活力之城案例榜，佛山市顺德区入选城区及县市名单",
+    "width": 828,
+    "height": 1077,
+    "bytes": 365847,
+    "source_candidate": "candidates/local-06.jpg"
+  },
+  "ai": {
+    "file": "images/ai-chip.png",
+    "caption": "芯片特写：国产大模型引领全球开源生态，前三季度数字产业收入超 32 万亿元",
+    "width": 990,
+    "height": 660,
+    "bytes": 632397,
+    "source_candidate": "candidates/ai-01.png"
+  },
+  "intl": {
+    "file": "images/intl-fed.jpg",
+    "caption": "美联储理事库克称政策利率不足以应对当前通胀，市场关注 12 月议息与 PCE 物价指数",
+    "width": 1360,
+    "height": 1024,
+    "bytes": 537467,
+    "source_candidate": "candidates/intl-03.jpg"
+  },
+  "affairs": {
+    "file": "images/affairs-wildlife.jpg",
+    "caption": "黄河内蒙古段进入凌汛期，2000 余峰阿拉善双峰驼开启冬季转场",
+    "width": 1000,
+    "height": 666,
+    "bytes": 1311106,
+    "source_candidate": "candidates/ai-06.png"
+  },
+  "headline": {
+    "file": "",
+    "note": "窗口内未检索到配图"
+  },
+  "industry": {
+    "file": "",
+    "note": "窗口内未检索到配图"
+  },
+  "market": {
+    "file": "",
+    "note": "窗口内未检索到配图"
+  },
+  "focus": {
+    "file": "",
+    "note": "窗口内未检索到配图"
+  }
+}

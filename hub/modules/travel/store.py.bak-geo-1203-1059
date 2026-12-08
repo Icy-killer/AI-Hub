@@ -1,0 +1,405 @@
+"""出行游玩 · 数据存取层。
+
+统一库 ``data/hub.db``，表前缀 ``travel_``。
+"""
+from __future__ import annotations
+
+import json
+from datetime import date, datetime
+from typing import Any
+
+from hub import db
+
+
+def now() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def today() -> str:
+    return date.today().isoformat()
+
+
+def _row(r: Any) -> dict[str, Any]:
+    d = dict(r)
+    for k in ("needs_car", "needs_hotel", "booking_needed", "is_core",
+              "is_default"):
+        if k in d:
+            d[k] = bool(d.get(k))
+    for k in ("timeline", "template"):
+        if k in d and isinstance(d.get(k), str) and d[k]:
+            try:
+                d[k] = json.loads(d[k])
+            except (ValueError, TypeError):
+                d[k] = []
+    return d
+
+
+# ================================================================
+# 同行人
+# ================================================================
+COMPANION_FIELDS = ("name", "relation", "phone", "city", "dietary", "drinks",
+                    "pace", "bedtime", "budget_level", "interests",
+                    "energy_limit", "notes", "is_core", "is_default", "status")
+
+
+def list_companions(active_only: bool = True) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM travel_companions"
+    if active_only:
+        sql += " WHERE status='active' OR status IS NULL OR status=''"
+    sql += " ORDER BY is_core DESC, is_default DESC, id"
+    return [_row(r) for r in db.query(sql)]
+
+
+def get_companion(cid: int) -> dict[str, Any] | None:
+    rows = db.query("SELECT * FROM travel_companions WHERE id=?", (cid,))
+    return _row(rows[0]) if rows else None
+
+
+def upsert_companion(data: dict[str, Any]) -> int:
+    now_ = now()
+    name = str(data.get("name") or "").strip()
+    if not name:
+        raise ValueError("姓名不能为空")
+    payload = {k: data.get(k, "") for k in COMPANION_FIELDS}
+    payload["name"] = name
+    payload["energy_limit"] = float(payload.get("energy_limit") or 0)
+    payload["is_core"] = 1 if payload.get("is_core") else 0
+    payload["is_default"] = 1 if payload.get("is_default") else 0
+    if not str(payload.get("status") or "").strip():
+        payload["status"] = "active"
+    rows = db.query("SELECT id FROM travel_companions WHERE name=?", (name,))
+    if rows:
+        cid = int(rows[0]["id"])
+        sets = ", ".join(f"{k}=?" for k in payload)
+        db.execute(f"UPDATE travel_companions SET {sets}, updated_at=?"
+                   " WHERE id=?", (*payload.values(), now_, cid))
+        return cid
+    cols = ", ".join(payload)
+    marks = ", ".join("?" for _ in payload)
+    db.execute(f"INSERT INTO travel_companions ({cols}, created_at, updated_at)"
+               f" VALUES ({marks}, ?, ?)", (*payload.values(), now_, now_))
+    row = db.query_one("SELECT id FROM travel_companions WHERE name=?", (name,))
+    return int(row["id"])
+
+
+def delete_companion(cid: int) -> None:
+    db.execute("DELETE FROM travel_companions WHERE id=?", (cid,))
+
+
+# ================================================================
+# 出行工具
+# ================================================================
+VEHICLE_FIELDS = ("name", "plate", "kind", "color", "seats", "range_km",
+                  "energy", "use_for", "max_trip_km", "daily_cost", "notes",
+                  "source")
+
+
+def list_vehicles() -> list[dict[str, Any]]:
+    return [_row(r) for r in db.query("SELECT * FROM travel_vehicles ORDER BY id")]
+
+
+def upsert_vehicle(data: dict[str, Any]) -> int:
+    now_ = now()
+    name = str(data.get("name") or "").strip()
+    if not name:
+        raise ValueError("车型不能为空")
+    payload = {k: data.get(k, "") for k in VEHICLE_FIELDS}
+    payload["name"] = name
+    payload["seats"] = int(payload.get("seats") or 5)
+    payload["range_km"] = float(payload.get("range_km") or 0)
+    payload["max_trip_km"] = float(payload.get("max_trip_km") or 0)
+    payload["daily_cost"] = float(payload.get("daily_cost") or 0)
+    rows = db.query("SELECT id FROM travel_vehicles WHERE name=?", (name,))
+    if rows:
+        vid = int(rows[0]["id"])
+        sets = ", ".join(f"{k}=?" for k in payload)
+        db.execute(f"UPDATE travel_vehicles SET {sets}, updated_at=? WHERE id=?",
+                   (*payload.values(), now_, vid))
+        return vid
+    cols = ", ".join(payload)
+    marks = ", ".join("?" for _ in payload)
+    db.execute(f"INSERT INTO travel_vehicles ({cols}, created_at, updated_at)"
+               f" VALUES ({marks}, ?, ?)", (*payload.values(), now_, now_))
+    row = db.query_one("SELECT id FROM travel_vehicles WHERE name=?", (name,))
+    return int(row["id"])
+
+
+def delete_vehicle(vid: int) -> None:
+    db.execute("DELETE FROM travel_vehicles WHERE id=?", (vid,))
+
+
+# ================================================================
+# 地点
+# ================================================================
+PLACE_FIELDS = ("name", "category", "city", "district", "address", "lat", "lng",
+                "open_from", "open_to", "avg_cost", "duration_min", "score",
+                "tags", "suitable_for", "best_pace", "distance_km", "drive_min",
+                "phone", "booking_needed", "source", "source_url", "note",
+                "status")
+
+
+def list_places(category: str = "", city: str = "", keyword: str = "",
+                limit: int = 300) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM travel_places WHERE (status='active' OR status IS NULL OR status='')"
+    params: list[Any] = []
+    if category:
+        sql += " AND category=?"
+        params.append(category)
+    if city:
+        sql += " AND city=?"
+        params.append(city)
+    if keyword:
+        sql += " AND (name LIKE ? OR tags LIKE ? OR district LIKE ?)"
+        params += [f"%{keyword}%"] * 3
+    sql += " ORDER BY score DESC, name LIMIT ?"
+    params.append(limit)
+    return [_row(r) for r in db.query(sql, tuple(params))]
+
+
+def get_place(pid: int) -> dict[str, Any] | None:
+    rows = db.query("SELECT * FROM travel_places WHERE id=?", (pid,))
+    return _row(rows[0]) if rows else None
+
+
+def upsert_place(data: dict[str, Any]) -> int:
+    now_ = now()
+    name = str(data.get("name") or "").strip()
+    category = str(data.get("category") or "").strip()
+    if not name or not category:
+        raise ValueError("名称和分类不能为空")
+    payload = {k: data.get(k, "") for k in PLACE_FIELDS}
+    payload["name"] = name
+    payload["category"] = category
+    for k in ("lat", "lng", "open_from", "open_to", "avg_cost",
+              "duration_min", "score", "distance_km", "drive_min"):
+        payload[k] = float(payload.get(k) or 0)
+    payload["duration_min"] = int(payload["duration_min"])
+    payload["booking_needed"] = 1 if payload.get("booking_needed") else 0
+    if not str(payload.get("status") or "").strip():
+        payload["status"] = "active"
+    rows = db.query("SELECT id FROM travel_places WHERE name=? AND category=?",
+                    (name, category))
+    if rows:
+        pid = int(rows[0]["id"])
+        sets = ", ".join(f"{k}=?" for k in payload)
+        db.execute(f"UPDATE travel_places SET {sets}, updated_at=? WHERE id=?",
+                   (*payload.values(), now_, pid))
+        return pid
+    cols = ", ".join(payload)
+    marks = ", ".join("?" for _ in payload)
+    db.execute(f"INSERT INTO travel_places ({cols}, created_at, updated_at)"
+               f" VALUES ({marks}, ?, ?)", (*payload.values(), now_, now_))
+    row = db.query_one("SELECT id FROM travel_places WHERE name=? AND category=?",
+                       (name, category))
+    return int(row["id"])
+
+
+def delete_place(pid: int) -> None:
+    db.execute("DELETE FROM travel_places WHERE id=?", (pid,))
+
+
+def places_count() -> dict[str, int]:
+    rows = db.query("SELECT category, COUNT(*) n FROM travel_places"
+                    " GROUP BY category ORDER BY n DESC")
+    return {str(r["category"]): int(r["n"]) for r in rows}
+
+
+# ================================================================
+# 目标
+# ================================================================
+GOAL_FIELDS = ("name", "code", "duration_hours", "days", "start_hour",
+               "end_hour", "categories", "needs_car", "needs_hotel", "pace",
+               "budget_level", "template", "desc", "icon", "status")
+
+
+def list_goals(active_only: bool = True) -> list[dict[str, Any]]:
+    sql = "SELECT * FROM travel_goals"
+    if active_only:
+        sql += " WHERE status='active' OR status IS NULL OR status=''"
+    sql += " ORDER BY id"
+    return [_row(r) for r in db.query(sql)]
+
+
+def get_goal(gid: int) -> dict[str, Any] | None:
+    rows = db.query("SELECT * FROM travel_goals WHERE id=?", (gid,))
+    return _row(rows[0]) if rows else None
+
+
+def upsert_goal(data: dict[str, Any]) -> int:
+    now_ = now()
+    name = str(data.get("name") or "").strip()
+    if not name:
+        raise ValueError("目标名不能为空")
+    payload = {k: data.get(k, "") for k in GOAL_FIELDS}
+    payload["name"] = name
+    payload["duration_hours"] = float(payload.get("duration_hours") or 0)
+    payload["days"] = int(payload.get("days") or 1)
+    payload["start_hour"] = float(payload.get("start_hour") or 0)
+    payload["end_hour"] = float(payload.get("end_hour") or 24)
+    payload["needs_car"] = 1 if payload.get("needs_car") else 0
+    payload["needs_hotel"] = 1 if payload.get("needs_hotel") else 0
+    if not str(payload.get("status") or "").strip():
+        payload["status"] = "active"
+    rows = db.query("SELECT id FROM travel_goals WHERE name=?", (name,))
+    if rows:
+        gid = int(rows[0]["id"])
+        sets = ", ".join(f"{k}=?" for k in payload)
+        db.execute(f"UPDATE travel_goals SET {sets}, updated_at=? WHERE id=?",
+                   (*payload.values(), now_, gid))
+        return gid
+    cols = ", ".join(payload)
+    marks = ", ".join("?" for _ in payload)
+    db.execute(f"INSERT INTO travel_goals ({cols}, created_at, updated_at)"
+               f" VALUES ({marks}, ?, ?)", (*payload.values(), now_, now_))
+    row = db.query_one("SELECT id FROM travel_goals WHERE name=?", (name,))
+    return int(row["id"])
+
+
+def delete_goal(gid: int) -> None:
+    db.execute("DELETE FROM travel_goals WHERE id=?", (gid,))
+
+
+# ================================================================
+# 方案
+# ================================================================
+PLAN_FIELDS = ("title", "goal_id", "date_from", "date_to", "companions",
+               "vehicle_id", "timeline", "total_cost", "total_drive_km",
+               "total_drive_min", "summary", "ai_comment", "status")
+
+
+def create_plan(data: dict[str, Any]) -> int:
+    now_ = now()
+    payload = {k: data.get(k, "") for k in PLAN_FIELDS}
+    payload["title"] = str(payload.get("title") or "未命名方案")
+    for k in ("total_cost", "total_drive_km", "total_drive_min"):
+        payload[k] = float(payload.get(k) or 0)
+    if isinstance(payload.get("timeline"), (list, dict)):
+        payload["timeline"] = json.dumps(payload["timeline"], ensure_ascii=False)
+    cols = ", ".join(payload)
+    marks = ", ".join("?" for _ in payload)
+    db.execute(f"INSERT INTO travel_plans ({cols}, created_at, updated_at)"
+               f" VALUES ({marks}, ?, ?)", (*payload.values(), now_, now_))
+    row = db.query_one("SELECT id FROM travel_plans ORDER BY id DESC LIMIT 1")
+    return int(row["id"])
+
+
+def update_plan(plan_id: int, data: dict[str, Any]) -> None:
+    payload = {k: data.get(k) for k in PLAN_FIELDS if k in data}
+    if not payload:
+        return
+    if isinstance(payload.get("timeline"), (list, dict)):
+        payload["timeline"] = json.dumps(payload["timeline"], ensure_ascii=False)
+    sets = ", ".join(f"{k}=?" for k in payload)
+    db.execute(f"UPDATE travel_plans SET {sets}, updated_at=? WHERE id=?",
+               (*payload.values(), now(), plan_id))
+
+
+def get_plan(plan_id: int) -> dict[str, Any] | None:
+    rows = db.query("SELECT * FROM travel_plans WHERE id=?", (plan_id,))
+    if not rows:
+        return None
+    d = _row(rows[0])
+    d["items"] = list_plan_items(plan_id)
+    return d
+
+
+def list_plans(limit: int = 40) -> list[dict[str, Any]]:
+    rows = db.query("SELECT * FROM travel_plans ORDER BY id DESC LIMIT ?", (limit,))
+    return [_row(r) for r in rows]
+
+
+def delete_plan(plan_id: int) -> None:
+    db.execute("DELETE FROM travel_plan_items WHERE plan_id=?", (plan_id,))
+    db.execute("DELETE FROM travel_plans WHERE id=?", (plan_id,))
+
+
+def add_plan_item(plan_id: int, data: dict[str, Any]) -> int:
+    now_ = now()
+    payload = {
+        "plan_id": plan_id,
+        "place_id": data.get("place_id") or None,
+        "seq": int(data.get("seq") or 0),
+        "start_at": data.get("start_at", ""),
+        "duration_min": int(data.get("duration_min") or 0),
+        "title": str(data.get("title") or ""),
+        "category": data.get("category", ""),
+        "why": data.get("why", ""),
+        "cost": float(data.get("cost") or 0),
+        "drive_min": int(data.get("drive_min") or 0),
+        "note": data.get("note", ""),
+    }
+    cols = ", ".join(payload)
+    marks = ", ".join("?" for _ in payload)
+    db.execute(f"INSERT INTO travel_plan_items ({cols}) VALUES ({marks})",
+               tuple(payload.values()))
+    row = db.query_one("SELECT id FROM travel_plan_items ORDER BY id DESC LIMIT 1")
+    return int(row["id"])
+
+
+def list_plan_items(plan_id: int) -> list[dict[str, Any]]:
+    return [_row(r) for r in db.query(
+        "SELECT * FROM travel_plan_items WHERE plan_id=? ORDER BY seq, id",
+        (plan_id,))]
+
+
+# ================================================================
+# 爬取日志
+# ================================================================
+def add_crawl_log(city: str, categories: str, source: str, status: str,
+                  found: int, saved: int, message: str,
+                  started_at: str) -> int:
+    db.execute("INSERT INTO travel_crawl_log (city, categories, source, status,"
+               " found, saved, message, started_at, finished_at)"
+               " VALUES (?,?,?,?,?,?,?,?,?)",
+               (city, categories, source, status, found, saved, message,
+                started_at, now()))
+    row = db.query_one("SELECT id FROM travel_crawl_log ORDER BY id DESC LIMIT 1")
+    return int(row["id"])
+
+
+def list_crawl_log(limit: int = 20) -> list[dict[str, Any]]:
+    return [_row(r) for r in db.query(
+        "SELECT * FROM travel_crawl_log ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+# ================================================================
+# 收藏
+# ================================================================
+def list_wishlist(companion_id: int = 0) -> list[dict[str, Any]]:
+    if companion_id:
+        rows = db.query("SELECT * FROM travel_wishlist WHERE companion_id=?"
+                        " ORDER BY id DESC", (companion_id,))
+    else:
+        rows = db.query("SELECT * FROM travel_wishlist ORDER BY id DESC")
+    out = []
+    for r in rows:
+        d = _row(r)
+        p = get_place(int(d["place_id"])) if d.get("place_id") else None
+        if p:
+            d["place"] = p
+        out.append(d)
+    return out
+
+
+def toggle_wishlist(place_id: int, companion_id: int = 0,
+                    status: str = "want", rating: float = 0,
+                    note: str = "") -> int:
+    now_ = now()
+    rows = db.query("SELECT id FROM travel_wishlist WHERE place_id=? AND"
+                    " (companion_id=? OR companion_id IS NULL)",
+                    (place_id, companion_id or None))
+    if rows:
+        wid = int(rows[0]["id"])
+        db.execute("UPDATE travel_wishlist SET status=?, rating=?, note=?,"
+                   " updated_at=? WHERE id=?",
+                   (status, rating, note, now_, wid))
+        return wid
+    db.execute("INSERT INTO travel_wishlist (place_id, companion_id, status,"
+               " rating, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+               (place_id, companion_id or None, status, rating, note, now_, now_))
+    row = db.query_one("SELECT id FROM travel_wishlist ORDER BY id DESC LIMIT 1")
+    return int(row["id"])
+
+
+def remove_wishlist(wid: int) -> None:
+    db.execute("DELETE FROM travel_wishlist WHERE id=?", (wid,))

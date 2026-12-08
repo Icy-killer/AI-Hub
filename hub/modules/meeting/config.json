@@ -1,0 +1,23 @@
+{
+  "asr_provider": "minimax",
+  "asr_local_model": "large-v3",
+  "asr_local_compute": "auto",
+  "asr_local_beam": 5,
+  "asr_language": "zh",
+  "llm_provider": "hub",
+  "llm_cloud_model": "",
+  "llm_local_model": "",
+  "local_llm_url": "http://127.0.0.1:1235/v1/chat/completions",
+  "ima_kb_id": "ima_kb_61bSNf2J",
+  "ima_kb_name": "工作学习",
+  "ima_auto_push": true,
+  "output_dir": "/Users/jiahu/AI-Hub/data/meeting/纪要",
+  "html_style": "premium",
+  "custom_dictionary": "",
+  "dictionary_enabled": true,
+  "dictionary_extra": {},
+  "meeting_type": "auto",
+  "deep_extract": true,
+  "auto_variant": true,
+  "speaker_names": ""
+}

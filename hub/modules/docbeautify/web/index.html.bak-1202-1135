@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="docbeautify" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>文档美化</title>
+<!-- ★ v5 统一令牌（配色唯一真源，本模块不改这些文件）-->
+<link rel="stylesheet" href="/v5/v5-tokens.css">
+<link rel="stylesheet" href="/v5/v5-themes.css">
+<link rel="stylesheet" href="/v5/v5-core.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-module="docbeautify" data-theme="light">
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+
+<div class="app db-app">
+  <aside class="side db-side">
+    <div class="brand">
+      <div class="brand-logo">美</div>
+      <div>
+        <div class="brand-name">文档美化</div>
+        <div class="brand-sub">上传 · 风格 · 对象 · 检验</div>
+      </div>
+    </div>
+
+    <nav class="nav db-nav">
+      <button class="nav-i on" data-view="upload"><span class="ni">⬆</span>上传</button>
+      <button class="nav-i" data-view="style"><span class="ni">◐</span>风格</button>
+      <button class="nav-i" data-view="audience"><span class="ni">◎</span>汇报对象</button>
+      <button class="nav-i" data-view="result"><span class="ni">▤</span>生成结果</button>
+      <button class="nav-i" data-view="inspect"><span class="ni">🔍</span>AI 检验</button>
+      <button class="nav-i" data-view="anti"><span class="ni">✂</span>反 AI 味</button>
+      <button class="nav-i" data-view="history"><span class="ni">🕘</span>历史</button>
+    </nav>
+
+    <div class="side-foot">
+      <div class="db-env" id="envBox">环境探测中…</div>
+    </div>
+  </aside>
+
+  <main class="main db-main">
+    <header class="top db-top">
+      <div class="top-l">
+        <h1 id="topTitle">上传材料</h1>
+        <div class="top-sub" id="topSub">PPT / Word / Excel / 文字 → 更美观的成品</div>
+      </div>
+      <div class="top-r">
+        <button class="v5-theme-btn" data-v5-atmos-btn title="氛围">🎨</button>
+        <button class="v5-theme-btn" data-v5-theme-btn title="切换明暗" aria-label="切换明暗">🌗</button>
+      </div>
+    </header>
+
+    <div class="content db-content" id="content"></div>
+  </main>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-bg" data-close="1"></div>
+  <div class="modal-box">
+    <div class="modal-head">
+      <div class="modal-title" id="modalTitle">标题</div>
+      <button class="icon-btn" id="modalClose">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="/v5/v5-theme.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

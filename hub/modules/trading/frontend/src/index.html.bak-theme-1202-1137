@@ -1,0 +1,4745 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="trading" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>老虎炒股 · AI 交易驾驶舱</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23005BAC'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='white' font-family='sans-serif'%3E%F0%9F%90%AF%3C/text%3E%3C/svg%3E">
+<script src="/v5-runtime.js?v=7"></script>
+<script src="vendor/echarts.min.js?v=3.6"></script>
+<script src="vendor/tq-common.js?v=3.6"></script>
+<script src="vendor/tq-core.js?v=3.6"></script>
+<script src="vendor/tq-cmd.js?v=3.6"></script>
+<script src="vendor/tq-table.js?v=3.6"></script>
+<script src="vendor/tq-notify.js?v=3.6"></script>
+<script src="vendor/tq-docs.js?v=3.6"></script>
+<script src="vendor/tq-llm.js?v=3.6"></script>
+<script src="vendor/tq-backup.js?v=3.6"></script>
+<script src="vendor/tq-screener.js?v=3.6"></script>
+<script src="vendor/tq-position-panel.js?v=3.6"></script>
+<script src="vendor/tq-charts.js?v=3.9"></script>
+<script src="vendor/tq-trade.js?v=3.6"></script>
+<script src="vendor/tq-watchlist-filter.js?v=3.6"></script>
+<script src="vendor/tq-ai-advisor.js?v=3.8"></script>
+<!-- v5 主题切换器（暗/亮/跟随系统） -->
+<script src="/v5-theme.js?v=7"></script>
+<!-- ===== 文档中心：使用手册（与迁移包同源） ===== -->
+<script id="tqManualData" type="text/plain">
+# 📖 老虎炒股 · 使用手册
+
+## 一、六个工作台
+
+| 工作台 | 干什么 | 核心动作 |
+|---|---|---|
+| 🎯 **驾驶舱** | 全局总览 | 看大盘、持仓盈亏、自选股行情速览 |
+| ⭐ **自选股** | 我的股票池 | 搜索添加（A股/港股）、自动打行业标签 |
+| 🔬 **分析室** | 技术面 | K线、46项指标、支撑阻力、形态背离、七维评分 |
+| 📊 **深度研判** | 基本面 | 九维评分、多方法估值、公司新闻、产业链 |
+| 💹 **交易台** | 模拟操盘 | 持仓/委托/风控，港股支持碎股 |
+| 🕰 **历史推演** | 情景分析 | 16类情景×概率×产业链传导 |
+| 📚 **文档中心** | 全部资料 | 需求清单 + API 清单 + 迁移说明 |
+
+## 二、搜索怎么用（零等待）
+
+直接在自选股页输入框敲：
+
+- **代码**：\`600519\` / \`00700\` / \`700\`
+- **名称**：\`贵州茅台\` / \`minimax\` / \`tesla\`（**不区分大小写**）
+- **拼音**：\`gzmt\` / \`700\`
+
+匹配走本地索引，通常 **1–6 毫秒**出结果，不需要等。
+
+## 三、行情与财报数据从哪来
+
+| 数据 | 来源 | 说明 |
+|---|---|---|
+| 实时行情 | 新浪 \`hq.sinajs.cn\` | A股/港股/美股 |
+| K线(前复权) | AKShare(A股) / 腾讯(港股) | |
+| 港股财报三表 | 东方财富 \`stock_financial_hk_report_em\` | 资产负债表/利润表/现金流量表 |
+| 港股财务指标 | 东方财富 36指标×9期 | ROE/ROIC/杜邦 |
+| 个股新闻 | 东方财富搜索接口 | |
+| 董通日报 | 本机内置 | 5 期，随包携带 |
+| 行业分类 | 东方财富 \`f100\` | 自动打标 |
+
+## 四、AI 研判怎么工作
+
+**三个模型，各司其职**（\`LLM_ROUTING_MODE\` 决定路由）：
+
+| 模型 | 底层 | 用途 |
+|---|---|---|
+| **本地模型** | LM Studio / Ollama / vLLM（OpenAI 兼容） | 快速筛选、盘中推演、离线可用 |
+| **在线模型 1** | MiniMax M3.1-Flash | 深度研报、复杂推演（额度更省） |
+| **在线模型 2** | MiniMax M3 | 深度研报、复杂推演（质量更高） |
+
+两个在线模型是**独立通道**（各带各的 API Key）：
+- 各自探活、分别显示状态，单个额度耗尽不影响另一个
+- 引擎池按顺序轮转消耗额度，某个 Key 报额度错误会自动禁用并切下一个
+- **本地模型需先启动 LM Studio 并在 GUI 里开启 Local Server**（新版 lms CLI 需先加载模型才能起服务）
+
+**路由模式**：
+- \`auto\`（推荐）：按任务类型自动选，本地优先 / 深度研判走在线
+- \`local\`：只用本地模型（完全离线）
+- \`cloud\`：只用在线模型
+
+**配置格式**（\`.env\`）：
+\`\`\`
+MINIMAX_ENGINES=MiniMax-M3.1-Flash:sk-cp-xxx,MiniMax-M3:sk-cp-yyy
+#             ↑ 在线模型 1 的模型与 Key      ↑ 在线模型 2 的模型与 Key
+\`\`\`
+顺序即槽位顺序：第一个是「在线模型 1」，第二个是「在线模型 2」。
+
+## 五、风控参数（可在配置里改）
+
+| 参数 | 默认 | 含义 |
+|---|---|---|
+| 单只最大仓位 | 20% | 超过拦截 |
+| 日内最大亏损 | 10% | 熔断 |
+| 总仓位上限 | 80% | 超过拦截 |
+| 单行业最大占比 | 40% | 行业集中度告警（分散幻觉） |
+| 佣金费率 | 万2.5 | 双边 |
+| 印花税 | 千0.5 | 卖出单向 |
+
+**行业集中度**为什么重要：10 只股票看起来分散，但如果 8 只都是同一个行业
+（白酒/银行/半导体），本质是一笔押注 —— 行业系统性下跌时会一起亏。
+单股 20% 上限挡不住这种情况。交易台顶部「仓位风控」面板会实时显示。
+
+
+
+## 五之二、深度研判的缓存机制
+- 研判结果缓存 **30 分钟**，同一只票重复研判**秒回**（不消耗 AI 额度）
+- 缓存键含「最新K线日期 + 收盘价」→ **盘中价格变了会自动失效重算**，不会给过期结论
+- 命中缓存时横幅显示「⚡ 缓存 · Ns 前」，通知也会提示未消耗额度
+- 想强制重算：研判接口加 \`?no_cache=true\`，或点「清空研判缓存」
+- 研判全程 8 个阶段实时进度：拉行情 → 算指标 → 读财报 → 九维评分 → 扫风险 → 汇新闻 → AI 推理 → 出报告
+
+## 五之三、录入已持仓（真实账户）
+
+真实账户的持仓是**买之前就有的**，成本与股数都是既成事实，
+不能靠"模拟下单 → 成交"来产生。交易台顶部有「📥 录入已持仓」：
+
+| 字段 | 说明 |
+|---|---|
+| 代码 | 港股可写 \`00700\` / \`00700.HK\` / \`hk00700\`，自动归一化 |
+| 股数 | 固定值，不随模拟交易变动 |
+| 成本价 | 按「成本币种」填 |
+| 成本币种 | \`CNY\` 人民币（默认）/ \`HKD\` 港币 |
+
+**批量粘贴**：每行 \`代码,股数,成本价[,币种]\`
+\`\`\`
+00700.HK,100,384.0524
+600519.SH,200,1450
+03690.HK,500,88,HKD
+\`\`\`
+
+### ★ 港股成本为什么用人民币
+
+券商 App 显示的港股成本是**人民币**口径（如腾讯 396.2 港币 ≈ 335.0861 人民币），
+但行情是港币 → 必须换算才能算盈亏。
+
+- 录入时按实时汇率折算，并把汇率**锁定**进 \`cost_fx_rate\`
+- 锁定后汇率波动**不会改写你的历史成本**（否则会看到"昨天赚今天亏"的假象）
+- 成本用锁定汇率、现价用实时汇率 —— 与券商 App 完全一致
+- 内部所有口径统一人民币：成本/现价/市值/盈亏/手续费/现金扣减
+
+持仓表同时显示两种口径：\`384.0524\` / \`451.4843 港币\`。
+
+## 五之四、双账户：实仓 vs 虚拟仓（v3.4）
+
+系统把账户分成两个**完全独立**的视图：
+
+| | 💭 虚拟账户 | 💰 实际账户 |
+|---|---|---|
+| 持仓来源 | 模拟交易产生 | 你手工「录入已持仓」 |
+| 现金 | 初始 100 万，可设置、**可一键重置** | 你填真实券商账户的可用资金 |
+| 作用 | 练手、验证策略 | 看真钱 |
+
+**为什么必须分开**：虚拟盘的浮盈是「纸上」的，跟你真实账户的钱没关系。
+混在一起看会误导 —— 纸上赚 10% 但实盘亏钱时，一个大数字会让人误判真实收益。
+
+- 驾驶舱顶部：两张并排卡片（绿框=实仓，蓝框=虚拟）
+- 交易台：分段 Tab 切换「💰 实仓 / 💭 虚拟仓」
+- 虚拟账户重置只影响虚拟仓，实仓纹丝不动
+
+## 五之五、LLM 引擎设置（v3.4）
+
+文档中心 → 分区选「🤖 LLM 引擎设置」→ 点「➕ 录入新模型」。
+
+可接入任意 **OpenAI 兼容** 服务（DeepSeek / Kimi / 通义 / 智谱 / OpenAI…）、
+**本地 Ollama**、**Anthropic Claude**。填四项即可：
+
+| 字段 | 说明 |
+|---|---|
+| 名称 | 显示名，如「我的DeepSeek」 |
+| 模型名 | 如 \`deepseek-chat\` / \`qwen3:8b\` |
+| 协议 | \`openai\` / \`ollama\` / \`anthropic\` |
+| 接口地址 | 如 \`https://api.deepseek.com/v1\` |
+
+Key 脱敏保存与展示。点「🔌 探活」会真实调接口，并列出该服务可用的模型清单。
+
+## 五之六、实仓操作建议与情景推演（v3.6.2）
+
+### 实仓的操作参考
+交易台「💰 实仓」表现在有 **12 列**，除持仓数字外还给每只股票：
+| 列 | 含义 |
+|---|---|
+| 技术分 | 7 维加权总分（0-100）+ 等级 |
+| 目标价区间 | 支撑位 ~ 压力位（60 日关键位） |
+| 止损位 | 现价 - 2×ATR（跌破就走） |
+| 操作建议 | 建仓/持有/观望/减仓 + 最强维度 |
+
+**点表头可排序**（标的/成本/现价/市值/盈亏/比例/技术分/目标/止损）—— 排序是「观察」的方式：
+按技术分降序 = 技术面最强的排前面；按浮亏降序 = 亏得最多的排前面。
+
+### 历史推演：先选情景，再推演
+1. 进「历史推演」页 → 自动先算 **16 类情景概率**（基于新闻）
+2. **点任意情景选中**（概率低的也能选，比如 0.9% 的「流动性危机」）
+3. 点「🚀 开始推演」→ 推演就按你选的那一类情景来
+4. 结果区顶部会显示「**本次推演使用的情景**」，确认没跑偏
+
+「⚡ 快速推演」默认勾选 —— 跳过 AI 推理，几秒出结果；想看完整 AI 分析就取消勾选。
+
+---
+
+## 五之七、不同情景的推演结果为什么不同（v3.6.3）
+
+### 以前为什么会「趋同」
+同一只票、同一段历史，**量化指标是固定的**（区间涨跌、最高最低、回撤都一模一样）。
+而提示词里只给了一张「情景概率列表」，没有任何东西要求 AI **按不同情景换判断口径**
+→ 每次都写成同一套「区间复盘 + 通用纪律」。
+
+### 现在怎么改的
+| 改动 | 效果 |
+|---|---|
+| 选中的情景**排第一**且一定进提示词 | 原来只给 top5，你选中的常被漏掉 |
+| 每个情景一段**专属推演指令**（16 条） | 强制 AI 按该情景特有的口径分析 |
+| 每个情景一套**预期与纪律** | 预期收益 / 容忍回撤 / 仓位上限 / 重点指标 —— 数字层面就不同 |
+
+结果区会显示这四个数字。比如同一只茅台同一区间：
+- **流动性危机**：预期 -30%~-12%、容忍回撤 30%、仓位上限 8%
+- **消费刺激**：预期 +10%~+30%、容忍回撤 16%、仓位上限 20%
+- **AI 算力链**：预期 +10%~+40%、容忍回撤 28%、仓位上限 18%
+
+### 推演结果紧跟按钮
+「开始推演」按钮和推演结果在**同一张卡片**里，推演完自动滚动到按钮位置，
+结果就在按钮正下方 —— 不用再翻到页面最底。
+
+---
+
+## 六、常见问题
+
+**Q：双击没反应？**
+A：首次启动要解包运行时，约 10–30 秒。看「活动监视器」里有没有「老虎炒股」进程。
+若端口被占会自动顺延（8971 起），日志在 \`~/Library/Application Support/老虎炒股/logs/\`。
+
+**Q：搜不到某只港股？**
+A：先试代码（如 \`00700\`）；再试名称（不区分大小写）。
+仍搜不到说明本地符号表缺它，会自动走腾讯兜底。
+
+**Q：深度研判很慢？**
+A：在线引擎排队时可达 2 分钟。可切本地引擎或用 \`local\` 模式。
+
+**Q：数据存在哪？**
+A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可迁移。
+
+---
+
+⚠️ 本软件输出的一切分析结论均由 AI 辅助生成，**仅供参考，不构成投资建议**。
+
+</script>
+
+<link rel="stylesheet" href="vendor/tq-style.css?v=3.6">
+<link rel="stylesheet" href="vendor/tq-v5.css?v=1">
+<!-- ★ v5 统一令牌（配色唯一真源）-->
+<link rel="stylesheet" href="/v5-tokens.css?v=7">
+<link rel="stylesheet" href="/v5-themes.css?v=7">
+<link rel="stylesheet" href="/v5-core.css?v=7">
+</head>
+<body data-module="trading" data-theme="dark">
+<!-- ★ v5 主题切换（暗/亮）-->
+<button class="v5-theme-btn" data-v5-theme-btn title="切换明暗" aria-label="切换明暗">🌗</button>
+
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+
+<div class="top">
+  <div class="top-row">
+    <div class="logo">🐯 老虎炒股 <small>TigerStock</small></div>
+    <div class="top-acts">
+      <button class="icon-btn" id="notifyBtn" title="通知中心" style="position:relative">
+        🔔<span id="notifyBadge" style="display:none;position:absolute;top:-4px;right:-6px;min-width:16px;height:16px;
+          background:var(--red);color:#fff;border-radius:8px;font-size:var(--fs-10);font-weight:700;
+          align-items:center;justify-content:center;padding:0 4px;font-size:var(--fs-10)">0</span>
+      </button>
+      <div class="engine-pill" id="enginePill" title="LLM 双引擎状态" onclick="showEngineConfig()" style="cursor:pointer">
+        <span class="dot off"></span><span id="engineTxt">引擎检测中</span>
+      </div>
+      <button class="icon-btn" onclick="showLogin()" title="登录" id="loginBtn">👤</button>
+      <button class="icon-btn" onclick="openExportCenter()" title="一键导出" id="exportBtn">📤</button>
+      <button class="icon-btn" data-v5-atmos-btn title="氛围">🎨</button>
+      <button class="icon-btn" onclick="openModal('refreshModal')" title="大盘刷新设置">⚙</button>
+    </div>
+  </div>
+  <div class="tabs">
+    <div class="tab on" data-v="cockpit">🎯 驾驶舱</div>
+    <div class="tab" data-v="watchlist">⭐ 自选股</div>
+    <div class="tab" data-v="analysis">🔬 分析室</div>
+    <div class="tab" data-v="deep">📊 深度研判</div>
+    <div class="tab" data-v="trade">💹 交易台</div>
+    <div class="tab" data-v="replay">🕰 历史推演</div>
+    <div class="tab" data-v="docs">📚 文档中心</div>
+  </div>
+</div>
+
+<div class="wrap">
+
+<!-- ================= 驾驶舱 ================= -->
+<div class="view on" id="v-cockpit">
+  <!-- ★ v3.4 双账户 KPI：虚拟账户 vs 实际账户 并排展示 -->
+  <div class="acct-split">
+    <div class="acct-card acct-virtual">
+      <div class="acct-h">
+        <div>
+          <div class="acct-t">💭 虚拟账户</div>
+          <div class="acct-s">纸上交易 · 可设置资金 · 可一键重置</div>
+        </div>
+        <div class="row" style="gap:6px">
+          <button class="btn plain sm" onclick="openVirtualCapital()">设置资金</button>
+          <button class="btn ghost sm" onclick="resetVirtualAccount()">重置</button>
+        </div>
+      </div>
+      <div class="acct-kpis">
+        <div class="acct-kpi"><div class="ak-l">总资产</div>
+          <div class="ak-v" id="vAsset">¥—</div>
+          <div class="ak-s" id="vRet">—</div></div>
+        <div class="acct-kpi"><div class="ak-l">可用现金</div>
+          <div class="ak-v" id="vCash">¥—</div>
+          <div class="ak-s" id="vCashPct">—</div></div>
+        <div class="acct-kpi"><div class="ak-l">持仓市值</div>
+          <div class="ak-v" id="vMv">¥—</div>
+          <div class="ak-s" id="vPosPct">—</div></div>
+        <div class="acct-kpi"><div class="ak-l">浮动盈亏</div>
+          <div class="ak-v" id="vPnl">¥—</div>
+          <div class="ak-s" id="vPnlPct">—</div></div>
+      </div>
+    </div>
+
+    <div class="acct-card acct-real">
+      <div class="acct-h">
+        <div>
+          <div class="acct-t">💰 实际账户</div>
+          <div class="acct-s" id="realDesc">真实持仓 · 由你在交易台录入</div>
+        </div>
+        <div class="row" style="gap:6px">
+          <button class="btn plain sm" onclick="openRealAccount()">设置账户</button>
+          <button class="btn ghost sm" onclick="go('trade')">去录入持仓 →</button>
+        </div>
+      </div>
+      <div class="acct-kpis">
+        <div class="acct-kpi"><div class="ak-l">总资产</div>
+          <div class="ak-v" id="rAsset">¥—</div>
+          <div class="ak-s" id="rRet">—</div></div>
+        <div class="acct-kpi"><div class="ak-l">可用现金</div>
+          <div class="ak-v" id="rCash">¥—</div>
+          <div class="ak-s" id="rCashPct">—</div></div>
+        <div class="acct-kpi"><div class="ak-l">持仓市值</div>
+          <div class="ak-v" id="rMv">¥—</div>
+          <div class="ak-s" id="rPosPct">—</div></div>
+        <div class="acct-kpi"><div class="ak-l">浮动盈亏</div>
+          <div class="ak-v" id="rPnl">¥—</div>
+          <div class="ak-s" id="rPnlPct">—</div></div>
+      </div>
+      <div id="realEmpty" class="acct-empty" style="display:none">
+        还没有实仓。到「交易台」用「📥 录入已持仓」把真实持仓录进来，
+        这里就会显示你的真实资产与盈亏。
+      </div>
+    </div>
+  </div>
+
+  <!-- 大盘实时监控 -->
+  <div class="card">
+    <div class="card-h">
+      <div class="card-t">📊 大盘实时监控 <span class="sub" id="idxUpdated">—</span></div>
+      <div class="row">
+        <span class="sub" id="idxFreq">刷新 3s</span>
+        <button class="btn ghost sm" onclick="loadIndices()">刷新</button>
+      </div>
+    </div>
+    <div class="card-b">
+      <div id="idxBox" class="idx-grid">
+        <div class="empty" style="grid-column:1/-1"><span class="spin dark"></span><br>加载大盘数据…</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow">
+    <div class="step" onclick="go('analysis')">
+      <div class="step-h"><span class="step-n">📡 情报采集</span><span class="sdot" id="f1"></span></div>
+      <div class="step-m" id="f1m">五源情报<br>等待启动</div></div>
+    <div class="step" onclick="go('analysis')">
+      <div class="step-h"><span class="step-n">🔍 候选初筛</span><span class="sdot wait" id="f2"></span></div>
+      <div class="step-m" id="f2m">技术面+基本面<br>过滤</div></div>
+    <div class="step" onclick="go('analysis')">
+      <div class="step-h"><span class="step-n">🧠 LLM 推演</span><span class="sdot run" id="f3"></span></div>
+      <div class="step-m" id="f3m">7维雷达评分<br>第 0 轮</div></div>
+    <div class="step" onclick="go('trade')">
+      <div class="step-h"><span class="step-n">🎯 触价监控</span><span class="sdot wait" id="f4"></span></div>
+      <div class="step-m" id="f4m">已发布 0 笔<br>等待触发</div></div>
+    <div class="step" onclick="go('trade')">
+      <div class="step-h"><span class="step-n">⚡ 区间执行器</span><span class="sdot wait" id="f5"></span></div>
+      <div class="step-m" id="f5m">T+0/T+1<br>今日成交 0 笔</div></div>
+    <div class="step" onclick="go('trade')">
+      <div class="step-h"><span class="step-n">📊 T+3 复评</span><span class="sdot wait" id="f6"></span></div>
+      <div class="step-m" id="f6m">强制复盘<br>待复评 0 笔</div></div>
+  </div>
+
+  <!-- ★ v3.6.0 自选股技术评分 TOP5（技术面速览上方）-->
+  <div class="card">
+    <div class="card-h">
+      <div class="card-t">🎯 技术面速览 <span class="sub" id="radarRound">—</span></div>
+      <div class="row">
+        <select class="inp" id="radarPicker" style="width:200px;padding:0 30px 0 10px;font-size:var(--fs-13);height:28px"
+                onchange="loadRadarSummary()">
+          <option value="">加载自选股…</option>
+        </select>
+        <button class="btn plain sm" onclick="loadRadarSummary()">刷新</button>
+        <button class="btn sm" onclick="goDeepForRadar()">深度研判 →</button>
+      </div>
+    </div>
+    <div class="card-b">
+      <div id="radarVerdict"></div>
+      <div class="radar-wrap">
+        <svg viewBox="0 0 300 300" style="width:100%;max-width:290px;margin:0 auto;display:block">
+          <g id="radarGrid"></g><polygon id="radarData" fill="rgba(0,91,172,.18)" stroke="#005BAC" stroke-width="2"/>
+          <g id="radarLabels"></g>
+        </svg>
+        <div id="radarBars"></div>
+      </div>
+      <div id="radarReason" class="kv-list" style="margin-top:var(--sp-4)">
+        <div class="sub">选择标的后自动加载技术面 7 维评分（趋势 · 动量 · 位置 · 量价 · 形态 · 背离 · 波动），不消耗 LLM 额度。
+        需要投研级结论请点右上角「深度研判」。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="btm">
+    <!-- ★ v3.6.0：原「当前持仓」改为「自选股技术评分排名」 -->
+    <div class="card">
+      <div class="card-h"><div class="card-t">🏆 自选股技术评分排名 <span class="sub" id="rankSub">—</span></div>
+        <div class="row">
+          <span class="sub" id="rankUpdated">—</span>
+          <button class="btn plain sm" onclick="loadScreenerAll()">🔄 刷新</button>
+        </div></div>
+      <div class="scroll-hint">← 左右滑动查看更多列 →</div>
+      <div class="scroll rank-scroll"><table>
+        <thead><tr><th>排名 / 标的</th><th class="num">总分</th><th>等级</th>
+        <th>最强 / 最弱</th><th>建议操作</th></tr></thead>
+        <tbody id="rankBody"><tr><td colspan="5"><div class="empty sm"><div class="empty-ico">🏆</div>加载中…</div></td></tr></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><div class="card-t">⚡ 实时事件流</div>
+        <button class="btn ghost sm" onclick="loadEvents()">刷新</button></div>
+      <div class="card-b" style="max-height:400px;overflow-y:auto" id="evBox">
+        <div class="empty sm"><div class="empty-ico">📡</div>等待事件推送</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 自选股 ================= -->
+<div class="view" id="v-watchlist">
+  <div class="card">
+    <div class="card-h">
+      <div class="card-t">➕ 添加到股池</div>
+      <span class="sub">代码 / 名称 / 拼音首字母均可（600519 · 茅台 · gzmt · 00700）</span>
+    </div>
+    <div class="card-b">
+      <div class="form-grid c2" style="align-items:end">
+        <div class="fld" style="position:relative;margin-bottom:0">
+          <label>股票代码或名称 *</label>
+          <input class="inp" id="wCode" autocomplete="off"
+                 placeholder="600519 / 贵州茅台 / gzmt / 00700（回车快速添加）"
+                 oninput="onSearchInput(this.value)" onkeydown="if(event.key==='Enter') onCodeEnter()">
+          <div id="searchBox" class="search-box"></div>
+        </div>
+        <div class="row" style="justify-content:flex-end">
+          <button class="btn" id="wAddBtn" onclick="addWatch()" disabled>添加到自选股</button>
+          <button class="btn plain sm" onclick="toggleAdvanced()">高级设置</button>
+          <button class="btn plain sm" onclick="toggleBatch()">批量导入</button>
+        </div>
+      </div>
+      <div id="wPreview" style="display:none;margin-top:var(--sp-3);padding:var(--sp-3) var(--sp-4);background:var(--blue-l);border:1px solid #CFE1F3;border-radius:var(--r)">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:10px">
+          <div>
+            <div style="font-size:var(--fs-15);font-weight:700" id="wPvName">—</div>
+            <div class="sub" id="wPvCode">—</div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:var(--fs-18);font-weight:700;font-variant-numeric:tabular-nums" id="wPvPrice">—</div>
+            <div class="sub" id="wPvChg">—</div>
+          </div>
+        </div>
+      </div>
+      <div id="wAdvanced" style="display:none;margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--line)">
+        <div class="form-grid c3">
+          <div class="fld"><label>行业分类（可选，留空自动识别）</label>
+            <input class="inp" id="wIndustry" placeholder="如 白酒 / 半导体"></div>
+        </div>
+        <div class="hint" style="margin-top:var(--sp-2)">
+          ★ 自选股就是<b>股池</b>：只管「关注哪些标的」，不记持仓与成本。
+          想记录真实持仓请到「交易台 → 💰 实仓 → 录入已持仓」。
+        </div>
+      </div>
+      <div id="batchBox" style="display:none;margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--line)">
+        <div class="fld">
+          <label>批量导入（每行一只，可用「代码」或「代码:行业」，支持从 Excel 直接粘贴）</label>
+          <textarea class="inp" id="batchArea" rows="5" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace"
+                    placeholder="600519&#10;000858:白酒&#10;gzmt&#10;平安银行&#10;00700:互联网&#10;09988.HK:互联网"></textarea>
+          <div class="hint">支持 A 股（600519 / gzmt / 茅台）与港股（00700 / hk00700 / 00700.HK / 腾讯），港股自动补零为 5 位代码</div>
+        </div>
+        <button class="btn sm" onclick="batchImport()">批量导入</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">⭐ 我的股池 <span class="sub" id="wCount">0 只</span></div>
+      <div class="row">
+        <span class="sub" id="wUpdated">—</span>
+        <button class="btn plain sm" id="wFillIndBtn" onclick="fillWatchIndustry()">🏷 补全行业</button>
+        <button class="btn plain sm" onclick="loadWatchlist(true)">🔄 刷新行情</button>
+      </div></div>
+    <!-- ★ v3.6.6 股池多维筛选器（主题 / 行业 / 涨跌 / 排序） -->
+    <div class="card-b" id="wlFilterBar" style="padding:var(--sp-3) var(--sp-4) 0"></div>
+    <div class="tbl-toolbar" id="wToolbar"></div>
+    <div class="scroll-hint">← 左右滑动查看更多列 →</div>
+    <div class="scroll"><table>
+      <!-- ★ v3.4 自选股 = 股池，只看标的与行情，不看持仓盈亏 -->
+      <thead><tr><th>代码</th><th>名称</th><th>行业</th><th class="num">现价</th>
+      <th class="num">涨跌幅</th><th>操作</th></tr></thead>
+      <tbody id="wBody"><tr><td colspan="6"><div class="empty sm"><div class="empty-ico">⭐</div>还没有自选股<br><span class="sub">在上方输入代码或名称即可添加</span></div></td></tr></tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">📊 行业分布</div></div>
+    <div class="card-b"><div id="industryChart" class="empty">暂无数据</div></div>
+  </div>
+</div>
+
+
+<!-- ================= 深度研判（v1.5 并入驾驶舱） ================= -->
+<div class="view" id="v-deep">
+
+
+<div class="deep-toolbar">
+  <div class="ctrls">
+    <div style="position:relative;flex:0 1 auto;max-width:250px;min-width:160px">
+      <select class="inp" id="dcodePicker" style="width:100%;height:28px;padding:0 30px 0 11px;font-size:var(--fs-12)"
+              onchange="onPickerChange('dcodePicker','dManualWrap','dManual','dcode')">
+        <option value="">加载自选股…</option>
+      </select>
+    </div>
+    <input type="hidden" id="dcode" value="">
+    <div id="dManualWrap" style="display:none">
+      <input class="inp" id="dManual" style="width:150px;height:28px;padding:0 11px;font-size:var(--fs-12)"
+             placeholder="输入代码 如 00700"
+             oninput="onManualInput('dManual','dcode')" onblur="onManualBlur('dManual','dcode')">
+    </div>
+    <select class="inp" id="dengine" style="width:190px;height:28px;padding:0 30px 0 11px;font-size:var(--fs-12)">
+      <option value="">智能路由（云端优先）</option>
+      <option value="local">本地 LM Studio Qwen3.6-35B</option>
+      <option value="cloud">在线 MiniMax M3</option>
+    </select>
+    <button class="btn" id="dbtnRun" onclick="runDeepAnalysis(true)">🔍 开始深度研判</button>
+    <button class="btn plain" onclick="go('cockpit')">← 返回驾驶舱</button>
+  </div>
+  <div class="hint" style="margin-top:var(--sp-2)" id="dPickHint">
+    先选标的 → 再点「开始深度研判」。（云端约 20-70 秒 / 本地约 3-5 分钟；同一标的 30 分钟内重复研判走缓存，秒回不耗额度）
+  </div>
+</div>
+
+  <div id="dprogress" style="display:none"></div>
+  <div id="dverdict"></div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">🧠 LLM 深度研判</div><span class="sub" id="dllmSub">—</span></div>
+    <div class="card-b" id="dllmOut">
+      <div class="empty sm"><div class="empty-ico">🧠</div>运行后显示 9 维拆解、风险清单与操作纪律</div>
+    </div>
+  </div>
+
+  <!-- ==================== 公司新闻 + 产业链传导（v2.6） ==================== -->
+  <div class="card" id="dnewsCard" style="display:none">
+    <div class="card-h">
+      <div class="card-t">📰 公司新闻与产业链传导</div>
+      <span class="sub" id="dnewsSub">—</span>
+    </div>
+    <div class="card-b">
+      <div id="dnewsBody"></div>
+      <div id="dchainBody" style="margin-top:var(--sp-4)"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">📐 九维框架化评分</div>
+      <span class="sub">技术15% · 估值20% · 基本面18% · 财务健康12% · 护城河10% · 资金12% · 情绪5% · 政策5% · 大盘3%</span></div>
+    <div class="card-b"><div class="dim-grid" id="ddims">
+      <div class="empty sm" style="grid-column:1/-1">点击「开始深度研判」加载</div>
+    </div></div>
+  </div>
+
+  <div class="grid g23">
+    <div class="card">
+      <div class="card-h"><div class="card-t">📈 K线与均线系统</div><span class="sub" id="dkSub">—</span></div>
+      <div class="card-b"><div class="chart lg" id="dcKline"></div></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><div class="card-t">🎯 九维雷达</div></div>
+      <div class="card-b"><div class="chart lg" id="dcRadar"></div></div>
+    </div>
+  </div>
+
+  <div class="grid g2">
+    <div class="card">
+      <div class="card-h"><div class="card-t">📈 价格位置 · 支撑压力</div><span class="sub" id="dcrSub">—</span></div>
+      <div class="card-b"><div class="chart" id="dcReturn"></div></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><div class="card-t">🔊 成交量与量能</div><span class="sub" id="dvolSub">—</span></div>
+      <div class="card-b"><div class="chart" id="dcVolume"></div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">📋 全量技术指标</div></div>
+    <div class="card-b"><div class="ind-grid" id="dinds"></div></div>
+  </div>
+
+  <!-- ==================== 财报基本面 ==================== -->
+  <div class="card" id="dfundCard" style="display:none">
+    <div class="card-h">
+      <div class="card-t">📊 财报基本面（估值 · 杜邦 · 财务健康 · 护城河）</div>
+      <span class="sub" id="dfundSub">—</span>
+    </div>
+    <div class="card-b">
+      <div id="dfundKpis" class="kpis" style="margin-bottom:var(--sp-3)"></div>
+
+      <div class="sec-title">杜邦 ROE 拆解</div>
+      <div class="chart" id="dcDupont" style="height:210px"></div>
+
+      <div class="grid g2" style="margin-top:var(--sp-3)">
+        <div>
+          <div class="sec-title">ROE 走势（近10期）</div>
+          <div class="chart sm" id="dcRoeTrend"></div>
+        </div>
+        <div>
+          <div class="sec-title">单季毛利率 vs 净利率</div>
+          <div class="chart sm" id="dcMarginTrend"></div>
+        </div>
+      </div>
+
+      <div class="sec-title" style="margin-top:var(--sp-4)">同业横向对标（ROE）</div>
+      <div class="chart sm" id="dcPeerCompare"></div>
+
+      <div class="grid g2" style="margin-top:var(--sp-4)">
+        <div>
+          <div class="sec-title">财务健康信号（《财务诡计》十三项扫描）</div>
+          <div id="dfundHealth" class="scroll" style="max-height:280px"></div>
+        </div>
+        <div>
+          <div class="sec-title">护城河证据链</div>
+          <div id="dfundMoat" style="font-size:var(--fs-13);line-height:1.75"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid g2">
+    <div class="card">
+      <div class="card-h"><div class="card-t">⚠️ 风险信号扫描</div><span class="sub" id="driskSub">—</span></div>
+      <div class="scroll"><table>
+        <thead><tr><th>级别</th><th>信号</th><th>判定依据</th><th>出处</th></tr></thead>
+        <tbody id="drisks"><tr><td colspan="4"><div class="empty sm">等待研判结果</div></td></tr></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><div class="card-t">💰 估值方法匹配</div><span class="sub">按公司特征自动选择</span></div>
+      <div class="scroll"><table>
+        <thead><tr><th>方法</th><th>适用理由</th><th>适用边界</th></tr></thead>
+        <tbody id="dvals"><tr><td colspan="3"><div class="empty sm">等待研判结果</div></td></tr></tbody>
+      </table></div>
+    </div>
+  </div>
+</div>
+
+
+
+
+
+<!-- ================= 分析室（v2.6：纯图表技术分析工作台） ================= -->
+<div class="view" id="v-analysis">
+  <div class="card">
+    <div class="card-h">
+      <div class="card-t">📊 图表工作台 · 技术面</div>
+      <div class="row">
+        <select class="inp" id="anCodePicker" style="width:210px;max-width:40vw;padding:0 30px 0 10px;font-size:var(--fs-13);height:28px"
+                onchange="onPickerChange('anCodePicker','anManualWrap','anManual','anCode')">
+          <option value="">加载自选股…</option>
+        </select>
+        <input type="hidden" id="anCode" value="">
+        <div id="anManualWrap" style="display:none">
+          <input class="inp" id="anManual" style="width:130px;height:28px;padding:0 10px;font-size:var(--fs-13)"
+                 placeholder="代码 如 00700" oninput="onManualInput('anManual','anCode')"
+                 onblur="onManualBlur('anManual','anCode')">
+        </div>
+        <button class="btn sm" id="anBtn" onclick="analyzeNow()">📈 加载图表</button>
+        <button class="btn plain sm" id="fundBtn" onclick="loadFundamentals()">📊 财报基本面</button>
+      </div>
+    </div>
+    <div class="card-b">
+      <div id="anStatus" class="status-line">选择自选股后点击「加载图表」</div>
+      <div id="anSummary"></div>
+    </div>
+  </div>
+
+  <!-- 支撑阻力 / 形态 / 背离量价（图表分析专属） -->
+  <div id="anAnalysisExtra"></div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">📈 K线图（MA5/10/20 + 布林带 + 成交量）</div>
+      <span class="sub" id="kSub">—</span></div>
+    <div class="card-b"><div class="chart lg" id="cKline"></div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="card">
+      <div class="card-h"><div class="card-t">🎯 九维雷达</div>
+        <span class="sub" id="radarSub">技术面评分</span></div>
+      <div class="card-b"><div class="chart" id="cRadar"></div></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><div class="card-t">📈 价格位置 · 支撑压力</div><span class="sub" id="crSub">—</span></div>
+      <div class="card-b"><div class="chart" id="cReturn"></div></div>
+    </div>
+  </div>
+
+  <div class="card" id="fundCard2" style="display:none">
+    <div class="card-h">
+      <div class="card-t">📊 财报基本面（估值 · 杜邦 · 财务健康 · 护城河）</div>
+      <span class="sub" id="fundSub2">—</span>
+    </div>
+    <div class="card-b">
+      <div id="fundKpis2" class="kpis" style="margin-bottom:var(--sp-3)"></div>
+      <div class="grid g2">
+        <div>
+          <div class="sec-title">杜邦 ROE 拆解</div>
+          <div class="chart sm" id="cDupont2"></div>
+        </div>
+        <div>
+          <div class="sec-title">单季毛利率 vs 净利率</div>
+          <div class="chart sm" id="cMarginTrend2"></div>
+        </div>
+      </div>
+      <div style="margin-top:var(--sp-3)" id="fundHealth2"></div>
+      <div class="kv-list" style="margin-top:var(--sp-3);font-size:var(--fs-13);line-height:1.7" id="fundMoat2"></div>
+    </div>
+  </div>
+
+  <div class="grid g2">
+    <div class="card">
+      <div class="card-h"><div class="card-t">🔊 成交量与量能</div><span class="sub" id="volSub">—</span></div>
+      <div class="card-b"><div class="chart" id="cVolume"></div></div>
+    </div>
+    <div class="card">
+      <div class="card-h"><div class="card-t">📋 全量技术指标</div></div>
+      <div class="card-b"><div class="ind-grid" id="anInds"></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 模拟操盘 + 交易记录（v2.6 合并为同一页） ================= -->
+<div class="view" id="v-trade">
+  <!-- ★ v3.4 交易台分「实仓 / 虚拟仓」两个独立视图 -->
+  <div class="seg-bar" id="tradeSeg">
+    <div class="seg on" data-acc="real" onclick="switchTradeAcc('real')">💰 实仓 <span class="seg-sub" id="segRealSub">真实持仓</span></div>
+    <div class="seg" data-acc="virtual" onclick="switchTradeAcc('virtual')">💭 虚拟仓 <span class="seg-sub" id="segVirtSub">纸上交易</span></div>
+  </div>
+
+  <!-- ★ v3.6.6 统一持仓面板：实仓 / 虚拟仓共用同一套渲染（图表 + 趋势 + 风险） -->
+  <div class="card" id="posPanelCard">
+    <div class="card-h"><div class="card-t">📊 持仓分析 · 仓位风险 / 行业 / 趋势</div>
+      <div class="row">
+        <span class="sub" id="posPanelSub">—</span>
+        <button class="btn plain sm" onclick="refreshPosPanel()">🔄 刷新</button>
+      </div></div>
+    <div class="card-b">
+      <div id="posPanel">
+        <div class="empty sm"><span class="spin dark"></span><br>加载持仓分析…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 实仓 ========== -->
+  <div id="acc-real">
+  <div class="card" id="entryCard">
+    <div class="card-h"><div class="card-t">📥 录入已持仓</div>
+      <div class="row">
+        <span class="sub" id="fxHint">价格与股数固定，不走模拟撮合</span>
+        <button class="btn plain sm" onclick="toggleEntryForm()">收起</button>
+      </div></div>
+    <div class="card-b" id="entryForm">
+      <div class="form-grid c4">
+        <div class="fld">
+          <label>代码 *</label>
+          <input class="inp" id="eCode" placeholder="600519 或 00700.HK"
+                 oninput="onEntryCodeInput()" autocomplete="off">
+          <div class="sub2" id="eName" style="margin-top:3px">支持 A 股 / 港股</div>
+        </div>
+        <div class="fld">
+          <label>股数 *</label>
+          <input class="inp" id="eQty" type="number" step="1" min="1" placeholder="如 100">
+        </div>
+        <div class="fld">
+          <label>成本价 *</label>
+          <input class="inp" id="eCost" type="number" step="0.0001" min="0"
+                 placeholder="如 384.0524" oninput="onEntryPreview()">
+        </div>
+        <div class="fld">
+          <label>成本币种 *</label>
+          <select class="inp" id="eCurrency" onchange="onEntryPreview()">
+            <option value="CNY">人民币 CNY</option>
+            <option value="HKD">港币 HKD</option>
+          </select>
+        </div>
+      </div>
+      <div class="entry-preview" id="ePreview"></div>
+      <div class="row" style="margin-top:var(--sp-3);gap:var(--sp-2)">
+        <button class="btn" onclick="submitPositionEntry()">✓ 录入持仓</button>
+        <button class="btn plain" onclick="bulkEntryMode()">📋 批量粘贴</button>
+        <span class="sub" id="entryMsg"></span>
+      </div>
+      <div id="bulkEntryBox" style="display:none;margin-top:var(--sp-3)">
+        <div class="fld">
+          <label>每行一条：代码,股数,成本价[,币种]（币种默认人民币）</label>
+          <textarea class="inp" id="bulkText" rows="5" style="width:100%;font-family:var(--mono);font-size:var(--fs-12)"
+            placeholder="00700.HK,100,384.0524&#10;600519.SH,200,1450&#10;09988.HK,500,120,HKD"></textarea>
+        </div>
+        <button class="btn" style="margin-top:var(--sp-2)" onclick="submitBulkEntry()">✓ 批量录入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 实仓持仓表（只读 + 可改/可删） -->
+  <div class="card">
+    <div class="card-h"><div class="card-t">💰 实仓持仓与操作建议</div>
+      <div class="row">
+        <span class="sub" id="realSummary">—</span>
+        <button class="btn plain sm" onclick="loadPositionAdvice(true)">🔄 刷新建议</button>
+        <span class="sub2" id="adviceState">—</span>
+      </div></div>
+    <div class="scroll-hint">← 左右滑动查看更多列 → 点表头可排序</div>
+    <div class="scroll real-scroll"><table id="realTable">
+      <thead><tr>
+        <th class="sortable" data-sort="stock_name" onclick="sortRealPositions('stock_name')">标的</th>
+        <th class="num">数量</th>
+        <th class="num sortable" data-sort="avg_cost" onclick="sortRealPositions('avg_cost')">成本价</th>
+        <th class="num sortable" data-sort="current_price" onclick="sortRealPositions('current_price')">现价</th>
+        <th class="num sortable" data-sort="market_value" onclick="sortRealPositions('market_value')">市值</th>
+        <th class="num sortable" data-sort="unrealized_pnl" onclick="sortRealPositions('unrealized_pnl')">浮动盈亏</th>
+        <th class="num sortable" data-sort="unrealized_pnl_pct" onclick="sortRealPositions('unrealized_pnl_pct')">盈亏比例</th>
+        <th class="num sortable" data-sort="_today_pnl" onclick="sortRealPositions('_today_pnl')">今日盈亏</th>
+        <th class="num">今日涨跌</th>
+        <th class="num">成交量额</th>
+        <th class="num sortable" data-sort="_score" onclick="sortRealPositions('_score')">技术分</th>
+        <th class="num sortable" data-sort="_target" onclick="sortRealPositions('_target')">目标价区间</th>
+        <th class="num sortable" data-sort="_stop" onclick="sortRealPositions('_stop')">止损位</th>
+        <th>操作建议</th>
+        <th>操作</th>
+      </tr></thead>
+      <tbody id="realBody"><tr><td colspan="14"><div class="empty sm"><div class="empty-ico">💰</div>暂无实仓<br><span class="sub">用上方「📥 录入已持仓」添加</span></div></td></tr></tbody>
+    </table></div>
+  </div>
+  </div><!-- /acc-real -->
+
+  <!-- ========== 虚拟仓 ========== -->
+  <div id="acc-virtual" style="display:none">
+  <!-- ★ v3.6.8 AI 交易建议：一键同意 / 忽略 -->
+  <div class="card" id="aiAdvisorCard">
+    <div class="card-h"><div class="card-t">🤖 AI 操作建议</div>
+      <div class="row">
+        <span class="sub" id="aiAdvisorSub">虚拟仓 · 持仓+股池+新闻+行情</span>
+        <button class="btn plain sm" onclick="refreshAiAdvisor()">🔄 重新分析</button>
+      </div></div>
+    <div class="card-b" id="aiAdvisorBox">
+      <div class="empty sm"><span class="spin dark"></span><br>加载 AI 建议…</div>
+    </div>
+  </div>
+  <div class="card" id="riskCard">
+    <div class="card-h"><div class="card-t">🛡 仓位风控</div>
+      <div class="row">
+        <span class="sub" id="riskSub">—</span>
+        <button class="btn plain sm" onclick="loadRiskStatus()">🔄 刷新</button>
+      </div></div>
+    <div class="card-b" id="riskBody">
+      <div class="empty sm"><div class="empty-ico">🛡</div>加载中…</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">💹 模拟操盘 · 委托录入</div>
+      <div class="row">
+        <span class="sub">虚拟盘，不影响真实资金 · 支持 A 股 / 港股</span>
+        <button class="btn plain sm" onclick="loadTradeAll()">🔄 刷新</button>
+      </div></div>
+    <div class="card-b">
+      <div class="form-grid c3">
+        <div class="fld" style="grid-column:span 1">
+          <label>标的 *</label>
+          <select class="inp" id="tCodePicker" onchange="onTradePickerChange()">
+            <option value="">加载自选股…</option>
+          </select>
+          <input class="inp" id="tCode" placeholder="或直接输入代码 如 00700"
+                 style="margin-top:var(--sp-1)" oninput="onTradeCodeInput()">
+        </div>
+        <div class="fld"><label>方向 *</label>
+          <select class="inp" id="tDir"><option value="buy">买入</option><option value="sell">卖出</option></select></div>
+        <div class="fld"><label>委托价 *（留空 = 市价单）</label>
+          <div class="row" style="flex-wrap:nowrap;gap:6px">
+            <input class="inp" id="tPrice" type="number" step="0.01" placeholder="留空按市价成交" style="flex:1;min-width:0">
+            <button class="btn plain sm" id="tMktBtn" onclick="useMarketPrice()">用现价</button>
+          </div></div>
+        <div class="fld"><label>数量（股）*</label>
+          <input class="inp" id="tQty" type="number" min="1" step="1" value="100">
+          <span class="hint" id="tLotHint">A股按 100 股（1手）递增</span></div>
+        <div class="fld"><label>策略标签</label>
+          <input class="inp" id="tStrategy" placeholder="如 LLM智能策略 v3.2"></div>
+        <div class="fld"><label>委托类型</label>
+          <select class="inp" id="tType"><option value="limit">限价单</option><option value="market">市价单</option></select></div>
+      </div>
+      <div class="row" style="margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--line)">
+        <button class="btn" onclick="createOrder()">提交委托</button>
+        <button class="btn plain" onclick="resetTradeForm()">清空</button>
+        <span class="sub" id="tQuoteHint">选择标的后显示现价</span>
+      </div>
+    </div>
+  </div>
+
+
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">💭 虚拟仓持仓</div>
+      <span class="sub" id="recSummary">—</span></div>
+    <div class="tbl-toolbar" id="recToolbar"></div>
+    <div class="scroll-hint">← 左右滑动查看更多列 →</div>
+    <div class="scroll"><table>
+      <thead><tr><th>标的</th><th class="num">数量 / 成本</th><th class="num">现价</th>
+      <th class="num">市值</th><th class="num">盈亏</th><th class="num">今日</th>
+      <th>操作</th></tr></thead>
+      <tbody id="recBody"><tr><td colspan="7"><div class="empty sm"><div class="empty-ico">💼</div>暂无虚拟持仓</div></td></tr></tbody>
+    </table></div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">📋 委托记录</div>
+      <div class="row">
+        <span class="sub" id="ordSummary">—</span>
+        <button class="btn ghost sm" id="ordClearBtn" onclick="clearAllOrders()">🗑 清空历史</button>
+      </div></div>
+    <div class="tbl-toolbar" id="ordToolbar"></div>
+    <div class="scroll-hint">← 左右滑动查看更多列 →</div>
+    <div class="scroll"><table>
+      <thead><tr><th>时间</th><th>标的</th><th>方向</th><th class="num">委托价</th>
+      <th class="num">成交价</th><th class="num">数量</th><th class="num">金额</th><th>状态</th><th>策略</th><th></th></tr></thead>
+      <tbody id="ordBody"><tr><td colspan="10"><div class="empty"><div class="empty-ico">📭</div>暂无委托</div></td></tr></tbody>
+    </table></div>
+  </div>
+
+  <!-- ★ v3.6.6 条件单（虚拟仓）· v3.6.9 修复：原来被嵌在另一个 .card 里 → 嵌套卡片导致布局重叠 -->
+  <div class="card">
+    <div class="card-h"><div class="card-t">⚡ 条件单 · 自动盯盘</div>
+      <div class="row">
+        <span class="sub">价格/涨跌幅触发后自动成交</span>
+        <button class="btn plain sm" onclick="loadConditionalOrders()">🔄 刷新</button>
+      </div></div>
+    <div class="card-b" id="condOrderBox">
+      <div class="empty sm"><span class="spin dark"></span><br>加载条件单…</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t">🤖 AI 推演记录</div>
+      <div class="row"><input class="inp" id="recCode" value="600519.SH" style="width:130px;padding:6px 10px;font-size:var(--fs-13)">
+      <button class="btn ghost sm" onclick="loadDeductions()">查询</button></div></div>
+    <div class="scroll"><table>
+      <thead><tr><th>轮次</th><th>决策</th><th class="num">置信度</th><th>引擎</th>
+      <th>核心判断</th><th>反面证据</th><th>时间</th></tr></thead>
+      <tbody id="dedBody"><tr><td colspan="7"><div class="empty"><div class="empty-ico">🤖</div>暂无推演记录</div></td></tr></tbody>
+    </table></div>
+  </div>
+  </div><!-- /acc-virtual -->
+</div>
+
+<!-- ================= 历史推演 ================= -->
+<div class="view" id="v-replay">
+  <div class="card">
+    <div class="card-h"><div class="card-t">🕰 历史情景推演</div>
+      <div class="row">
+        <span class="sub">时光机模式 · 情景概率 + 产业链传导</span>
+        <button class="btn plain sm" onclick="estimateScenarios()">🎯 刷新情景概率</button>
+      </div></div>
+    <div class="card-b">
+      <div class="form-grid c4">
+        <div class="fld"><label>目标标的 *</label>
+          <select class="inp" id="rCodePicker" onchange="onReplayPickerChange()">
+            <option value="">加载自选股…</option>
+          </select>
+          <input class="inp" id="rCode" value="600519.SH" style="margin-top:var(--sp-1)"
+                 placeholder="或直接输入代码 如 00700" oninput="onReplayCodeInput()">
+        </div>
+        <div class="fld"><label>起始日期 *</label>
+          <input class="inp" id="rStart" type="date" value="2026-08-01"></div>
+        <div class="fld"><label>结束日期 *</label>
+          <input class="inp" id="rEnd" type="date" value="2026-11-03"></div>
+        <div class="fld"><label>历史区间预设</label>
+          <select class="inp" id="rScene">
+            <option value="">自定义区间</option>
+            <option value="2015">2015 股灾（6月-8月）</option>
+            <option value="2020">2020 疫情冲击（1月-3月）</option>
+            <option value="2024">2024 政策底行情（1月-2月）</option>
+            <option value="2018">2018 贸易战（3月-10月）</option>
+          </select>
+          <div class="hint">情景预设只改日期区间；<b>情景概率</b>由新闻实时推算（16 类）</div>
+        </div>
+      </div>
+      <div class="hint" style="margin-top:var(--sp-3)">
+        操作顺序：① 看下方情景概率 → ② <b>点击任一情景选中</b>（概率低的也能选）→ ③ 点「开始推演」，<b>结果就在按钮下方</b>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="scenCard" style="display:none">
+    <div class="card-h"><div class="card-t">🎯 情景概率分布</div>
+      <span class="sub" id="scenSub">—</span></div>
+    <div class="card-b">
+      <div id="scenSelected" style="margin-bottom:var(--sp-4)"></div>
+      <div id="scenList"></div>
+    </div>
+  </div>
+
+  <!-- ★ v3.6.3 推演按钮与结果合并到一张卡：结果紧跟按钮，一眼看到 -->
+  <div class="card" id="replayRunCard">
+    <div class="card-h"><div class="card-t">📊 推演结果</div>
+      <span class="sub" id="replaySub">—</span></div>
+    <div class="card-b">
+      <div class="row" style="padding-bottom:var(--sp-3);margin-bottom:var(--sp-3);border-bottom:1px solid var(--line)">
+        <button class="btn" id="replayBtn" onclick="runReplay()">🚀 开始推演</button>
+        <button class="btn plain" onclick="estimateScenarios()">🎯 重看情景概率</button>
+        <label class="sub" style="display:flex;align-items:center;gap:5px;cursor:pointer;user-select:none">
+          <input type="checkbox" id="rFast" checked style="width:auto;margin:0">
+          ⚡ 快速推演（跳过 AI 推理，几秒出结果）
+        </label>
+      </div>
+      <div id="replayOut">
+        <div class="empty sm"><div class="empty-ico">🕰</div>选好情景后点「开始推演」<br>
+          <span class="sub">系统回放历史行情，结合新闻给情景概率与产业链传导，交由 LLM 模拟当时的决策过程</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="chainCard" style="display:none">
+    <div class="card-h"><div class="card-t">🔗 产业链传导推理</div>
+      <span class="sub" id="chainSub">—</span></div>
+    <div class="card-b">
+      <div id="chainSummary" style="margin-bottom:var(--sp-3)"></div>
+      <div id="chainBody"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 文档中心 ================= -->
+<div class="view" id="v-docs">
+  <div class="card">
+    <div class="card-h"><div class="card-t">📚 老虎炒股 · 文档中心</div>
+      <div class="row">
+        <span class="sub" id="docVer">—</span>
+        <button class="btn plain sm" onclick="loadDocs()">🔄 刷新</button>
+      </div></div>
+    <div class="card-b">
+      <div class="form-grid c3">
+        <div class="fld"><label>搜索</label>
+          <input class="inp" id="docSearch" placeholder="搜需求项 / 接口路径 / 模块"
+                 oninput="renderDocs()"></div>
+        <div class="fld"><label>分区</label>
+          <select class="inp" id="docSection" onchange="renderDocs()">
+            <option value="req">📋 需求项清单</option>
+            <option value="api">🔌 API 清单</option>
+            <option value="manual">📖 使用手册</option>
+            <option value="runtime">⚙️ 运行时信息</option>
+            <option value="llm">🤖 LLM 引擎设置</option>
+            <option value="backup">💾 备份与恢复</option>
+          </select></div>
+        <div class="fld"><label>操作</label>
+          <div class="row">
+            <button class="btn sm" onclick="exportBundle()">📦 导出整机迁移包</button>
+            <button class="btn plain sm" onclick="copyDocs()">📋 复制当前清单</button>
+          </div>
+          <div class="hint">迁移包 = 数据库 + 快照 + 董通日报 + 需求清单 + API 规格 + 配置</div>
+        </div>
+      </div>
+      <div class="row" style="margin-top:var(--sp-3);padding-top:var(--sp-3);border-top:1px solid var(--line)">
+        <span class="sub" id="docStat">—</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="docReqCard">
+    <div class="card-h"><div class="card-t">📋 需求项全清单</div>
+      <span class="sub" id="docReqSub">—</span></div>
+    <div class="card-b" id="docReqBody">
+      <div class="empty sm"><div class="empty-ico">📚</div>加载中…</div>
+    </div>
+  </div>
+
+  <div class="card" id="docApiCard" style="display:none">
+    <div class="card-h"><div class="card-t">🔌 API 路由全清单</div>
+      <span class="sub" id="docApiSub">—</span></div>
+    <div class="card-b" id="docApiBody">
+      <div class="empty sm"><div class="empty-ico">🔌</div>加载中…</div>
+    </div>
+  </div>
+
+  <div class="card" id="docManualCard" style="display:none">
+    <div class="card-h"><div class="card-t">📖 使用手册与迁移说明</div></div>
+    <div class="card-b" id="docManualBody">
+      <div class="empty sm"><div class="empty-ico">📖</div>加载中…</div>
+    </div>
+  </div>
+
+  <div class="card" id="docRunCard" style="display:none">
+    <div class="card-h"><div class="card-t">⚙️ 运行时信息</div>
+      <span class="sub">当前实例配置快照</span></div>
+    <div class="card-b" id="docRunBody">
+      <div class="empty sm"><div class="empty-ico">⚙️</div>加载中…</div>
+    </div>
+  </div>
+
+  <!-- ★ v3.4.1 备份与恢复 -->
+  <div class="card" id="docBackupCard" style="display:none">
+    <div class="card-h"><div class="card-t">💾 备份与恢复</div>
+      <div class="row">
+        <span class="sub" id="docBackupSub">—</span>
+        <button class="btn plain sm" onclick="loadBackupStatus()">🔄 刷新</button>
+        <button class="btn sm" onclick="runBackupNow()">📦 立即备份</button>
+      </div></div>
+    <div class="card-b" id="docBackupBody">
+      <div class="empty sm"><div class="empty-ico">💾</div>加载中…</div>
+    </div>
+  </div>
+
+  <!-- ★ v3.4 LLM 引擎设置（可录入新模型） -->
+  <div class="card" id="docLlmCard" style="display:none">
+    <div class="card-h"><div class="card-t">🤖 LLM 引擎设置</div>
+      <div class="row">
+        <span class="sub" id="docLlmSub">内置三档 + 你自定义的模型</span>
+        <button class="btn plain sm" onclick="loadLlmProviders()">🔄 刷新</button>
+        <button class="btn sm" onclick="openProviderForm()">➕ 录入新模型</button>
+      </div></div>
+    <div class="card-b" id="docLlmBody">
+      <div class="empty sm"><div class="empty-ico">🤖</div>加载中…</div>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<!-- ===== 大盘刷新设置 ===== -->
+<div class="mask" id="refreshModal">
+  <div class="modal">
+    <div class="modal-h">⚙️ 大盘刷新设置</div>
+    <div class="modal-b">
+      <div class="fld"><label>全局刷新频率</label>
+        <select class="inp" id="rfGlobal">
+          <option value="1">1 秒（Tick 级，最耗资源）</option>
+          <option value="3" selected>3 秒</option>
+          <option value="5">5 秒</option>
+          <option value="15">15 秒</option>
+          <option value="60">60 秒（最低频）</option>
+        </select></div>
+      <div class="fld"><label>LLM 推演频率</label>
+        <select class="inp" id="rfLLM">
+          <option value="60">每分钟</option>
+          <option value="300" selected>每 5 分钟</option>
+          <option value="900">每 15 分钟</option>
+          <option value="0">仅手动触发</option>
+        </select></div>
+      <div class="fld"><label>订阅指数（大盘监控）</label>
+        <input class="inp" id="rfIdx" value="上证指数,深证成指,创业板指,恒生指数"></div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:var(--fs-13);margin:var(--sp-1) 0">
+        <input type="checkbox" id="rfLow" style="width:16px;height:16px"> 低功耗模式（非交易时段降频）</label>
+      <label style="display:flex;align-items:center;gap:8px;font-size:var(--fs-13)">
+        <input type="checkbox" id="rfPush" style="width:16px;height:16px"> 关键信号推送通知</label>
+    </div>
+    <div class="modal-f">
+      <button class="btn ghost" onclick="closeModal('refreshModal')">取消</button>
+      <button class="btn" onclick="saveRefresh()">保存设置</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- ===== LLM 三引擎状态 ===== -->
+<div class="mask" id="engineModal">
+  <div class="modal">
+    <div class="modal-h">🧠 LLM 引擎状态</div>
+    <div class="modal-b">
+      <div class="kv-list" id="engList">
+        <div class="kv"><span>本地模型</span><b id="engLocal">检测中…</b></div>
+        <div class="kv"><span>在线模型 1</span><b id="engCloud1">检测中…</b></div>
+        <div class="kv"><span>在线模型 2</span><b id="engCloud2">检测中…</b></div>
+        <div class="kv"><span>路由策略</span><b id="engRoute">智能路由（云端优先）</b></div>
+        <div class="kv"><span>当前可用</span><b id="engPick">—</b></div>
+      </div>
+      <div class="hint" style="margin-top:var(--sp-3)">
+        <b>在线模型 1 / 2</b> 是两个独立的 MiniMax 通道（各带各的 API Key），轮转消耗额度；
+        单个通道额度耗尽会自动切到另一个，不影响研判。<br>
+        <b>本地模型</b> 需先启动 LM Studio 并加载模型（约 3-5 分钟）。<br>
+        深度研判默认走在线（约 20-50 秒）；图表类分析不消耗任何 LLM 额度。
+      </div>
+    </div>
+    <div class="modal-f">
+      <button class="btn ghost" onclick="closeModal('engineModal')">关闭</button>
+      <button class="btn" onclick="checkEngines()">重新检测</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 一键导出中心 ===== -->
+<div class="mask" id="exportModal">
+  <div class="modal" style="max-width:560px">
+    <div class="modal-h">📤 一键导出</div>
+    <div class="modal-b">
+      <div class="sub" style="margin-bottom:var(--sp-3)">
+        导出当前账户的自选股、交易记录与研判结论。Excel 带样式与涨跌幅着色，HTML 报告可直接打印成 PDF。
+      </div>
+      <div id="exportList" class="dim-grid" style="grid-template-columns:1fr 1fr;gap:var(--sp-3)">
+        <div class="empty sm" style="grid-column:1/-1"><span class="spin dark"></span><br>加载导出项…</div>
+      </div>
+      <div id="exportTip" class="hint" style="margin-top:var(--sp-3)"></div>
+    </div>
+    <div class="modal-f">
+      <button class="btn plain" onclick="closeModal('exportModal')">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 快捷键帮助 ===== -->
+<div class="mask" id="helpModal">
+  <div class="modal" style="max-width:520px">
+    <div class="modal-h">⌨️ 快捷键</div>
+    <div class="modal-b">
+      <div class="help-grid">
+        <div class="kv"><span>Cmd / Ctrl + K</span><b>命令面板</b></div>
+        <div class="kv"><span>/</span><b>聚焦搜索框</b></div>
+        <div class="kv"><span>1 - 7</span><b>切换 Tab</b></div>
+        <div class="kv"><span>R</span><b>刷新当前页</b></div>
+        <div class="kv"><span>F</span><b>聚焦自选股搜索</b></div>
+        <div class="kv"><span>Esc</span><b>关闭弹层</b></div>
+        <div class="kv"><span>?</span><b>本帮助</b></div>
+      </div>
+      <div class="sub" style="margin-top:var(--sp-3);text-align:center">
+        命令面板里直接输入股票代码 / 名称 / 拼音首字母，回车即可加入自选股
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<script>
+/* ==========================================================================
+   🐯 老虎炒股 · 驾驶舱
+   公共能力（API/登录/搜索/图表）见 vendor/tq-common.js
+   ========================================================================== */
+const { $, fmt, money, pct, cls, decB, decC, timeStr, esc, toast, api } = TQ;
+const S = TQ.S;
+S.base = TQ.API;
+
+// ==================== 本地状态 ====================
+let refreshTimer = null;
+const RF = { global: 3, llm: 300, idx: '', low: false, push: false };
+
+// ==================== 骨架屏（v2.1） ====================
+const SKEL = {
+  kpi: `<div class="kpi skel"><div class="skel-l"></div><div class="skel-v"></div><div class="skel-s"></div></div>`,
+  row: (n) => `<tr>${'<td><div class="skel-b"></div></td>'.repeat(n)}</tr>`,
+  card: `<div class="skel-block"></div>`,
+};
+
+function showSkeleton(containerId, kind, count = 4) {
+  const el = $(containerId);
+  if (!el) return;
+  if (kind === 'kpi') {
+    el.innerHTML = Array.from({ length: count }, () => SKEL.kpi).join('');
+  } else if (kind === 'row') {
+    el.innerHTML = Array.from({ length: count }, () => SKEL.row(6)).join('');
+  } else {
+    el.innerHTML = SKEL.card;
+  }
+}
+
+// ==================== 表格实例（v1.8 排序/搜索/列控制） ====================
+const TBL = {};
+
+function initTables() {
+  // ---------- 自选股 ----------
+  TBL.watch = TQTable.create({
+    tbodyId: 'wBody', toolbarId: 'wToolbar', name: '自选股',
+    groupBy: 'industry',   // v2.2 · 按行业分组
+    columns: [
+      { key: 'stock_code', label: '代码' },
+      { key: 'stock_name', label: '名称' },
+      { key: 'industry', label: '行业' },
+      { key: 'current_price', label: '现价', type: 'num' },
+      { key: 'change_pct', label: '涨跌幅', type: 'num' },
+      { key: 'id', label: '操作', sortable: false },
+    ],
+    emptyMsg: '还没有自选股',
+    onRow: (i) => {
+      // ★ v3.4 自选股 = 股池：只看标的与行情，不看持仓/市值/盈亏
+      const p = i.change_pct;
+      const isHK = /\.HK$/i.test(i.stock_code || '');
+      const isUS = /\.US$/i.test(i.stock_code || '');
+      const mkt = isHK ? '<span class="bdg h">港</span>' : (isUS ? '<span class="bdg n">美</span>' : '');
+      return [
+        `<td class="code">${esc(i.stock_code)} ${mkt}</td>`,
+        `<td>${esc(i.stock_name || '—')}</td>`,
+        `<td><span class="bdg n">${esc(i.industry || '未分类')}</span></td>`,
+        `<td class="num">${TQ.priceCell(i.stock_code, i.current_price)}</td>`,
+        `<td class="num ${cls(p)}">${pct(p)}</td>`,
+        `<td><div class="row" style="gap:6px;flex-wrap:nowrap">
+            <button class="btn plain sm" onclick="analyzeFromWatch('${esc(i.stock_code)}')">研判</button>
+            <button class="btn plain danger sm" onclick="delWatch(${i.id})">删除</button></div></td>`,
+      ];
+    },
+  });
+
+  // ---------- 持仓 ----------
+  TBL.rec = TQTable.create({
+    tbodyId: 'recBody', toolbarId: 'recToolbar', name: '持仓',
+    // ★ v3.6.8 虚仓表简化（7 列）
+    columns: [
+      { key: 'stock_code', label: '标的' },
+      { key: 'quantity', label: '数量 / 成本', type: 'num' },
+      { key: 'current_price', label: '现价', type: 'num' },
+      { key: 'market_value', label: '市值', type: 'num' },
+      { key: 'unrealized_pnl', label: '盈亏', type: 'num' },
+      { key: 'today_pnl', label: '今日', type: 'num' },
+      { key: 'id', label: '操作', sortable: false },
+    ],
+    emptyMsg: '暂无持仓',
+    onRow: (p) => {
+      const pnl = p.unrealized_pnl;
+      const rate = p.unrealized_pnl_pct ?? (p.avg_cost ? (p.current_price - p.avg_cost) / p.avg_cost * 100 : null);
+      const isHK = /\.HK$/i.test(p.stock_code || '') || p.is_hk;
+      const mkt = isHK ? '<span class="bdg h">港</span>' : '';
+      // ★ v3.3：港股显示原币 + 人民币双价（成本用锁定汇率、现价用实时汇率）
+      const costCell = isHK && p.cost_price_native
+        ? `<td class="num">${fmtCost(p.avg_cost)}<div class="sub2">${fmtCost(p.cost_price_native)} 港币</div></td>`
+        : `<td class="num">${fmtCost(p.avg_cost)}</td>`;
+      const priceCell = isHK && p.current_price_native
+        ? `<td class="num">${fmt(p.current_price)}<div class="sub2">${fmt(p.current_price_native)} 港币</div></td>`
+        : `<td class="num">${TQ.priceCell(p.stock_code, p.current_price)}</td>`;
+      // 手工录入的持仓 → 加个标记
+      const manual = p.entry_source === 'manual'
+        ? '<span class="bdg" style="margin-left:4px" title="手工录入的真实持仓">录</span>' : '';
+      // ★★★ v3.6.8 虚仓表简化：11 列 → 7 列
+      //   原来：标的/数量/成本/现价/市值/浮动盈亏/盈亏比例/今日盈亏/今日涨跌/成交量额/操作
+      //   现在：标的 / 数量·成本(合一) / 现价 / 市值 / 盈亏(金额·比例合一) / 今日(盈亏·涨跌合一) / 操作
+      //   ★ 简化是为了「看得清、点得到」，不是砍信息 —— 每个格子用 sub2 折叠次要数字
+      const q = p.quote || {};
+      const chg = q.change_pct;
+      // ★★ v3.6.8 中文名兜底链：顶层 stock_name → quote.stock_name → 空
+      //   （模拟成交建的持仓以前不存 stock_name → 只显示编码）
+      const sname = p.stock_name || q.stock_name || '';
+      const todayCell = `<td class="num ${cls(p.today_pnl)}">${p.today_pnl != null ? (p.today_pnl > 0 ? '+' : '') + money(p.today_pnl) : '—'}<div class="sub2">${chg != null ? (chg > 0 ? '+' : '') + chg.toFixed(2) + '%' : ''}</div></td>`;
+      // 操作：只留 买 / 卖 / 条件 三个（改/删 移到「更多」弹窗或直接去掉）
+      const actCell = `<td><div class="row-act">
+        <button class="btn plain xs" onclick="openTrade('${esc(p.stock_code)}','${esc(sname)}',${p.current_price || 0},${p.quantity || 0},'buy')">买</button>
+        <button class="btn plain xs" onclick="openTrade('${esc(p.stock_code)}','${esc(sname)}',${p.current_price || 0},${p.quantity || 0},'sell')">卖</button>
+        <button class="btn plain xs" onclick="openCondition('${esc(p.stock_code)}','${esc(sname)}',${p.current_price || 0},${p.quantity || 0})">条件</button>
+      </div></td>`;
+      return [
+        `<td class="code">${esc(p.stock_code)} ${mkt}${manual}<div class="sub2">${esc(sname)}</div></td>`,
+        `<td class="num">${fmt(p.quantity, 0)}<div class="sub2">${fmtCost(p.avg_cost)}</div></td>`,
+        priceCell,
+        `<td class="num">${money(p.market_value)}</td>`,
+        `<td class="num ${cls(pnl)}">${pnl != null ? money(pnl) : '—'}<div class="sub2">${pct(rate)}</div></td>`,
+        todayCell,
+        actCell,
+      ];
+    },
+  });
+
+  // ---------- 委托 ----------
+  TBL.ord = TQTable.create({
+    tbodyId: 'ordBody', toolbarId: 'ordToolbar', name: '委托',
+    columns: [
+      { key: 'created_at', label: '时间' },
+      { key: 'stock_code', label: '标的' },
+      { key: 'direction', label: '方向' },
+      { key: 'price', label: '委托价', type: 'num' },
+      { key: 'filled_price', label: '成交价', type: 'num' },
+      { key: 'quantity', label: '数量', type: 'num' },
+      { key: 'amount', label: '金额', type: 'num' },
+      { key: 'status', label: '状态' },
+      { key: 'strategy_name', label: '策略' },
+      { key: 'id', label: '操作', sortable: false },
+    ],
+    emptyMsg: '暂无委托',
+    onRow: (o) => {
+      const st = { pending: ['等待成交', 'h'], filled: ['已成交', 'b'], cancelled: ['已撤销', 'n'],
+        partial_fill: ['部分成交', 'h'], rejected: ['已拒绝', 's'] };
+      const s = st[o.status] || [o.status, 'n'];
+      const dir = o.direction === 'buy';
+      const isHK = /\.HK$/i.test(o.stock_code || '');
+      const mkt = isHK ? '<span class="bdg h">港</span>' : '';
+      const fillPx = o.filled_price || o.price || 0;
+      return [
+        `<td class="mono">${timeStr(o.created_at)}</td>`,
+        `<td class="code">${esc(o.stock_code)} ${mkt}</td>`,
+        `<td><span class="bdg ${dir ? 'b' : 's'}">${dir ? '买入' : '卖出'}</span></td>`,
+        `<td class="num">${fmt(o.price)}</td>`,
+        `<td class="num">${o.filled_price ? fmt(o.filled_price) : '<span class="flat">—</span>'}</td>`,
+        `<td class="num">${fmt(o.quantity, 0)}</td>`,
+        `<td class="num">${money(fillPx * (o.filled_quantity || o.quantity || 0))}</td>`,
+        `<td><span class="bdg ${s[1]}">${s[0]}</span></td>`,
+        `<td class="sub2">${esc(o.strategy_name || '—')}</td>`,
+        `<td class="row" style="gap:5px">
+           ${o.status === 'pending' ? `<button class="btn ghost sm" onclick="cancelOrder(${o.id})">撤单</button>` : ''}
+           <button class="btn danger sm" onclick="deleteOrder(${o.id})">删除</button>
+         </td>`,
+      ];
+    },
+  });
+}
+
+// ==================== 标签切换 ====================
+document.querySelectorAll('.tab[data-v]').forEach(t => {
+  t.onclick = () => {
+    document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
+    t.classList.add('on');
+    go(t.dataset.v);
+  };
+});
+
+function go(v) {
+  document.querySelectorAll('.view').forEach(x => x.classList.remove('on'));
+  const el = $('v-' + v);
+  if (el) el.classList.add('on');
+  window.scrollTo(0, 0);   // 切页回到顶部，避免残留滚动位置
+  if (v === 'cockpit') {
+    // 驾驶舱：刷新技术面速览的标的选择器
+    refreshRadarPicker().then(() => loadRadarSummary());
+    // ★ v3.6.0 自选股技术评分榜（TOP5 + 完整排名）
+    if (window.loadScreenerAll) loadScreenerAll();   // ★ v3.6.2 去掉 TOP5，直接渲染完整排名表
+    if (window.loadScreenerAll) loadScreenerAll();
+  }
+  if (v === 'watchlist') { loadWatchlist(true); loadIndustry(); }
+  if (v === 'trade') {
+    // ★ v3.4 交易台：初始化实仓/虚拟仓 Tab
+    switchTradeAcc(_tradeAcc);
+    updateTradeSegSub();
+    loadTradeAll();
+    // ★ v3.6.6 统一持仓面板
+    if (window.renderPosPanel) renderPosPanel(_tradeAcc);
+    // ★ v3.6.8 AI 操作建议（进入交易台自动加载）
+    if (window.loadAiSuggestions) loadAiSuggestions(false);
+    // ★ v3.6.2 加载实仓操作建议（技术分/目标价/止损）
+    loadPositionAdvice(false);
+  }
+  if (v === 'records') { loadPositions('virtual'); }
+  if (v === 'replay') {
+    // 历史推演：刷新标的并自动计算情景概率
+    refreshReplayPicker().then(() => {
+      const c = ($('rCode') || {}).value;
+      if (c && c.trim()) estimateScenarios();
+    });
+  }
+  if (v === 'analysis') {
+    // 分析室：刷新自选股选择器，默认选中第一只
+    refreshStockPicker('anCodePicker', true).then(() => {
+      const c = getPickerCode('anCodePicker', 'anManual');
+      if (c) $('anCode').value = c;
+    });
+  }
+  if (v === 'deep') {
+    // 深度研判：刷新自选股选择器（不再写死 600519）
+    refreshStockPicker('dcodePicker', true).then(() => {
+      const c = getPickerCode('dcodePicker', 'dManual');
+      if (c) $('dcode').value = c;
+      // ★ v3.3：不再「点开就跑」。
+      //   以前进入页面自动分析第一只自选股（茅台）→ 每次切页面都烧一次 AI 额度，
+      //   而且用户还没确认标的就被算了一遍。
+      //   现在只准备好标的与按钮，等用户主动点「开始深度研判」。
+      const vd = $('dverdict');
+      if (vd) {
+        vd.dataset.done = '0';
+        vd.dataset.running = '0';
+        if (!vd.dataset.everRan) {
+          vd.innerHTML = `<div class="verdict"><div class="verdict-l">
+            <div class="v-label">待开始</div>
+            <div class="v-dec">🎯 ${esc(c || '未选择标的')}</div>
+            <div class="v-sum">选好标的后点「🔍 开始深度研判」。云端约 20-70 秒，本地约 3-5 分钟。</div>
+          </div></div>`;
+        }
+      }
+    });
+  }
+  if (v === 'docs') {
+    // 文档中心：懒加载（首次进入才拉 meta 数据）
+    if (window.loadDocs) loadDocs();
+  }
+  TQ.resizeCharts();
+}
+
+// ==================== 刷新当前页（快捷键 R） ====================
+function refreshCurrent() {
+  const active = document.querySelector('.tab.on');
+  const v = active ? active.dataset.v : 'cockpit';
+  const fns = {
+    cockpit: () => { loadIndices(); loadAccount(); },
+    watchlist: () => { loadWatchlist(true); loadIndustry(); },
+    analysis: () => { loadFundamentals(); },
+    deep: () => { runDeepAnalysis(true); },
+    trade: () => { loadTradeAll(); },
+    records: () => { loadPositions('virtual'); },
+    replay: () => {},
+  };
+  (fns[v] || fns.cockpit)();
+  toast('已刷新', 'ok');
+}
+
+// ==================== 数据导出（v1.8 基础版） ====================
+function downloadCsv(filename, rows) {
+  if (!rows || !rows.length) { toast('没有可导出的数据', 'err'); return; }
+  const csv = rows.map(r => r.map(c => {
+    const s = String(c ?? '');
+    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }).join(',')).join('\n');
+  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast(`已导出 ${filename}`, 'ok');
+}
+
+async function exportAll() {
+  const wl = await api('/api/v1/watchlist?with_quote=true');
+  const items = (wl.data || {}).items || [];
+  if (items.length) {
+    downloadCsv(`自选股_${new Date().toISOString().slice(0, 10)}.csv`, [
+      ['代码', '名称', '行业', '现价', '涨跌幅%', '持仓', '市值', '浮动盈亏', '浮动盈亏%'],
+      ...items.map(i => [i.stock_code, i.stock_name, i.industry, i.current_price,
+        i.change_pct, i.quantity, i.market_value, i.unrealized_pnl, i.unrealized_pnl_pct]),
+    ]);
+  }
+  const pos = await api('/api/v1/trade/positions');
+  const plist = (pos.data || {}).positions || (pos.data || {}).items || [];
+  if (plist.length) {
+    downloadCsv(`持仓_${new Date().toISOString().slice(0, 10)}.csv`, [
+      ['代码', '名称', '持仓', '成本价', '现价', '市值', '浮动盈亏', '浮动盈亏%'],
+      ...plist.map(p => [p.stock_code, p.stock_name, p.quantity, p.avg_cost,
+        p.current_price, p.market_value, p.unrealized_pnl, p.unrealized_pnl_pct]),
+    ]);
+  }
+  const ord = await api('/api/v1/trade/orders');
+  const olist = (ord.data || {}).orders || (ord.data || {}).items || [];
+  if (olist.length) {
+    downloadCsv(`委托记录_${new Date().toISOString().slice(0, 10)}.csv`, [
+      ['时间', '代码', '方向', '价格', '数量', '金额', '状态', '策略'],
+      ...olist.map(o => [o.created_at, o.stock_code, o.direction === 'buy' ? '买入' : '卖出',
+        o.price, o.quantity, (o.price * o.quantity || 0).toFixed(2), o.status, o.strategy_name]),
+    ]);
+  }
+  if (!items.length && !plist.length && !olist.length) {
+    toast('没有可导出的数据', 'err');
+  }
+}
+
+// ==================== 刷新设置 ====================
+function openModal(id) { $(id).classList.add('on'); }
+function closeModal(id) { $(id).classList.remove('on'); }
+document.querySelectorAll('.mask').forEach(m => {
+  m.addEventListener('click', e => { if (e.target === m) m.classList.remove('on'); });
+});
+
+function saveRefresh() {
+  RF.global = +$('rfGlobal').value;
+  RF.llm = +$('rfLLM').value;
+  RF.idx = $('rfIdx').value;
+  RF.low = $('rfLow').checked;
+  RF.push = $('rfPush').checked;
+  localStorage.setItem('tq_refresh', JSON.stringify(RF));
+  closeModal('refreshModal');
+  toast('刷新设置已保存', 'ok');
+  restartTimer();
+}
+
+function restartTimer() {
+  clearInterval(refreshTimer);
+  const ms = Math.max(1, RF.global || 3) * 1000;
+  refreshTimer = setInterval(() => {
+    if (document.hidden) return;          // 页面不可见时暂停，省资源
+    if (S.refreshing) return;             // 上一轮未结束则跳过，避免堆积
+    refreshAll();
+  }, ms);
+}
+
+// ==================== 并行刷新 ====================
+async function refreshAll() {
+  S.refreshing = true;
+  try {
+    const tasks = [loadIndices()];
+    if (S.token) tasks.push(loadWatchlist(true), loadPositions('real'), loadPositions('virtual'), loadAccount());
+    await Promise.allSettled(tasks);     // 并行 + 互不阻塞
+  } finally {
+    S.refreshing = false;
+  }
+}
+
+// ==================== 大盘指数 ====================
+async function loadIndices() {
+  const box = $('idxBox');
+  const j = await api('/api/v1/market/indices');
+  const list = (j.data || {}).indices || [];
+  if (TQCore.isNetworkError(j)) {
+    if (box) box.innerHTML = `<div class="empty" style="grid-column:1/-1;color:var(--amber)">
+      📡 后端未连接，请确认服务已启动</div>`;
+    return;
+  }
+  if (!list.length) {
+    if (box) box.innerHTML = `<div class="empty" style="grid-column:1/-1">${esc(j.message || '暂无大盘数据')}</div>`;
+    return;
+  }
+  box.innerHTML = list.map(i => {
+    const p = i.change_pct;
+    const c = p > 0 ? 'var(--red)' : (p < 0 ? 'var(--green)' : 'var(--ink3)');
+    const w = Math.min(Math.abs(p) / 2 * 50, 50);
+    const left = p >= 0 ? 50 : 50 - w;
+    return `<div class="idx-item">
+      <div class="idx-n">${esc(i.index_name)}</div>
+      <div class="idx-v" style="color:${c}">${fmt(i.current, 2)}</div>
+      <div class="idx-c" style="color:${c}">${i.change >= 0 ? '+' : ''}${fmt(i.change, 2)}  ${pct(p)}</div>
+      <div class="idx-bar"><span class="mid"></span><i style="left:${left}%;width:${w}%;background:${c}"></i></div>
+    </div>`;
+  }).join('');
+  $('idxUpdated').textContent = '更新于 ' + timeStr(new Date());
+}
+
+// ==================== 技术面速览（驾驶舱雷达） ====================
+const TECH_COLORS = ['#005BAC', '#0891B2', '#00A86B', '#E8890C', '#7C3AED', '#C8102E', '#3A424E'];
+
+/** 绘制 7 维雷达（纯 SVG，无外部依赖） */
+function renderTechRadar(scores) {
+  const g = $('radarGrid'), lbl = $('radarLabels'), poly = $('radarData');
+  if (!g || !lbl || !poly || !scores || !scores.length) return;
+  const CX = 150, CY = 150, R = 106, n = scores.length;
+  const ang = i => -Math.PI / 2 + i * 2 * Math.PI / n;
+  const pt = (i, r) => [CX + Math.cos(ang(i)) * r, CY + Math.sin(ang(i)) * r];
+
+  let grid = '';
+  [0.25, 0.5, 0.75, 1].forEach(k => {
+    const pts = scores.map((_, i) => pt(i, R * k).map(v => v.toFixed(1)).join(',')).join(' ');
+    grid += `<polygon points="${pts}" fill="none" stroke="#E5E6EB" stroke-width="1"/>`;
+  });
+  scores.forEach((_, i) => {
+    const [x, y] = pt(i, R);
+    grid += `<line x1="${CX}" y1="${CY}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#EFF0F3"/>`;
+  });
+  g.innerHTML = grid;
+
+  const dp = scores.map((s, i) =>
+    pt(i, R * Math.max(0.04, (s.score || 0) / 10)).map(v => v.toFixed(1)).join(',')).join(' ');
+  poly.setAttribute('points', dp);
+  // 各维度数据点
+  g.innerHTML += scores.map((s, i) => {
+    const [x, y] = pt(i, R * Math.max(0.04, (s.score || 0) / 10));
+    const c = TECH_COLORS[i % TECH_COLORS.length];
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="${c}" stroke="#fff" stroke-width="1.4"/>`;
+  }).join('');
+
+  // 标签只放维度名（分数在右侧列表中，避免重复）
+  lbl.innerHTML = scores.map((s, i) => {
+    const [x, y] = pt(i, R + 22);
+    const anchor = Math.abs(x - CX) < 8 ? 'middle' : (x > CX ? 'start' : 'end');
+    const dy = y < CY - 6 ? -2 : (y > CY + 6 ? 11 : 4);
+    return `<text x="${x.toFixed(1)}" y="${(y + dy).toFixed(1)}" text-anchor="${anchor}"
+      font-size="11" font-weight="600" fill="#3A424E">${esc(s.label)}</text>`;
+  }).join('');
+}
+
+/** 加载驾驶舱技术面速览（带缓存，避免重复计算） */
+const _radarCache = new Map();   // code → 数据
+const _radarPending = new Set(); // 正在请求的 code
+async function loadRadarSummary() {
+  const picker = $('radarPicker');
+  const code = (picker && picker.value) || (picker && picker.dataset.code) || '';
+  const bars = $('radarBars'), reason = $('radarReason');
+  if (!code) {
+    if (bars) bars.innerHTML = '<div class="empty sm">请先选择标的</div>';
+    return;
+  }
+  // 命中缓存 → 直接渲染，不发请求
+  if (_radarCache.has(code)) {
+    renderRadarData(_radarCache.get(code));
+    return;
+  }
+  if (_radarPending.has(code)) return;
+  _radarPending.add(code);
+  if (bars) bars.innerHTML = '<div class="empty sm"><span class="spin dark"></span><br>计算技术面评分…</div>';
+  const j = await api(`/api/v1/analysis/chart/${encodeURIComponent(code)}`);
+  _radarPending.delete(code);
+  if (j.code !== 0) {
+    if (bars) bars.innerHTML = `<div class="empty sm" style="color:var(--red)">加载失败：${esc(j.message || '')}</div>`;
+    return;
+  }
+  const d = j.data || {};
+  _radarCache.set(code, d);
+  // 若用户已切走标的，丢弃本次渲染
+  const cur = ($('radarPicker') || {}).value;
+  if (cur !== code) return;
+  renderRadarData(d);
+}
+
+/** 渲染技术面速览 */
+function renderRadarData(d) {
+  const bars = $('radarBars'), reason = $('radarReason');
+  const scores = d.tech_scores || [];
+  renderTechRadar(scores);
+
+  // ★ v3.4 技术面总评：总分 + 等级 + 总建议操作 + 操作纪律
+  const verdict = d.tech_verdict || {};
+  const vb = $('radarVerdict');
+  if (vb) {
+    if (!verdict.score && verdict.score !== 0) {
+      vb.innerHTML = '';
+    } else {
+      const sc = verdict.score;
+      const color = sc >= 62 ? 'var(--red)' : (sc >= 45 ? 'var(--amber)' : 'var(--green)');
+      const levels = (verdict.key_levels || []).join(' · ');
+      vb.innerHTML = `<div class="radar-verdict" style="border-left-color:${color}">
+        <div class="rv-score">
+          <div class="rv-num" style="color:${color}">${sc.toFixed(0)}</div>
+          <div class="rv-grade" style="color:${color}">${esc(verdict.grade || '')}</div>
+        </div>
+        <div class="rv-main">
+          <div class="rv-act">🎯 ${esc(verdict.action || '')}</div>
+          <div class="rv-why">${esc(verdict.summary || '')}</div>
+          <div class="rv-op">
+            <span class="rv-op-item">建议仓位 <b>${verdict.position_pct || 0}%</b></span>
+            ${verdict.stop_loss ? `<span class="rv-op-item">止损参考 <b>${esc(verdict.stop_loss)}</b></span>` : ''}
+            ${levels ? `<span class="rv-op-item">关键位 <b>${esc(levels)}</b></span>` : ''}
+            ${verdict.worst ? `<span class="rv-op-item">短板 <b>${esc(verdict.worst.label)} ${verdict.worst.score}</b></span>` : ''}
+          </div>
+        </div>
+      </div>`;
+    }
+  }
+
+  if (bars) {
+    bars.innerHTML = `<div class="radar-bars">` + scores.map((s, i) => {
+      const c = TECH_COLORS[i % TECH_COLORS.length];
+      const w = Math.max(2, Math.min(100, (s.score || 0) * 10));
+      return `<div class="radar-item">
+        <div class="radar-top">
+          <span class="radar-n">${esc(s.label)}</span>
+          <span class="radar-s" style="color:${c}">${(s.score || 0).toFixed(1)}</span>
+        </div>
+        <div class="bar"><i style="width:${w}%;background:${c}"></i></div>
+        <div class="sub2">${esc(s.basis || '')}</div>
+      </div>`;
+    }).join('') + `</div>`;
+  }
+
+  const q = d.quote || {};
+  const kl = d.key_levels || {};
+  if (reason) {
+    const avg = scores.length ? (scores.reduce((a, b) => a + (b.score || 0), 0) / scores.length) : 0;
+    const tone = avg >= 6.5 ? 'ok' : (avg <= 4 ? 'err' : '');
+    reason.className = 'status-line ' + tone;
+    reason.innerHTML = `<span style="font-weight:650">${esc(d.stock_name || '')} ${esc(d.stock_code || '')}</span>
+      <span>现价 ${fmt(q.close)}（${pct(q.change_pct)}）</span>
+      <span>技术面综合 ${avg.toFixed(1)}/10</span>
+      <span>${esc(kl.suggestion || '')}</span>`;
+  }
+  const rt = $('radarRound');
+  if (rt) rt.textContent = `${d.stock_name || ''} · ${d.data_points || 0} 根K线 · ${d.date_range ? d.date_range.start + ' ~ ' + d.date_range.end : ''}`;
+}
+
+/** 技术面速览 → 深度研判 */
+function goDeepForRadar() {
+  const picker = $('radarPicker');
+  const code = (picker && picker.value) || '';
+  if (!code) { toast('请先选择标的', 'err'); return; }
+  const dp = $('dcodePicker');
+  if (dp) {
+    dp.dataset.code = code;
+    dp.dataset.mode = 'watch';
+    if ([...dp.options].some(o => o.value === code)) dp.value = code;
+  }
+  const di = $('dcode');
+  if (di) di.value = code;
+  go('deep');
+  setTimeout(() => runDeepAnalysis(true), 700);
+}
+
+/** 刷新驾驶舱的标的下拉 */
+async function refreshRadarPicker() {
+  const p = $('radarPicker');
+  if (!p) return;
+  try {
+    const j = await api('/api/v1/watchlist?with_quote=true');
+    const items = (j.data && j.data.items) || [];
+    if (!items.length) {
+      p.innerHTML = '<option value="">自选股为空</option>';
+      return;
+    }
+    const cur = p.value || p.dataset.code;
+    p.innerHTML = '<option value="">— 选择标的 —</option>' + items.map(i => {
+      const chg = i.change_pct;
+      const chgTxt = (chg == null) ? '' : ` ${chg > 0 ? '+' : ''}${Number(chg).toFixed(2)}%`;
+      return `<option value="${esc(i.stock_code)}">${esc(i.stock_name || i.stock_code)}${chgTxt}</option>`;
+    }).join('');
+    if (cur && items.some(i => i.stock_code === cur)) p.value = cur;
+    else p.value = items[0].stock_code;
+  } catch (e) { /* 忽略 */ }
+}
+
+// ==================== 账户 KPI ====================
+/**
+ * 双账户加载（v3.4）
+ *
+ * 虚拟账户（纸上交易，可重置）与实际账户（真实持仓）分开显示。
+ * ★ 为什么分开：虚拟盘的浮盈是「纸上」的，跟真实账户的钱没关系。
+ *   混在一起看会误导 —— 纸上赚 10% 但实盘亏钱时，一个大数字会让人误判真实收益。
+ */
+async function loadAccount() {
+  if (!S.token) return;
+  const j = await api('/api/v1/account/dual');
+  if (j.code !== 0) return;
+  const d = j.data || {};
+  renderDualAccount(d.virtual || {}, 'v');
+  renderDualAccount(d.real || {}, 'r');
+
+  // 实仓为空 → 显示引导
+  const real = d.real || {};
+  const empty = $('realEmpty');
+  if (empty) {
+    const has = (real.position_count || 0) > 0 || (real.available_cash || 0) > 0;
+    empty.style.display = has ? 'none' : '';
+  }
+  const desc = $('realDesc');
+  if (desc) {
+    desc.textContent = real.configured
+      ? `真实持仓 ${real.position_count} 只 · 本金 ${money(real.initial_capital || 0)}`
+      : '真实持仓 · 由你在交易台录入';
+  }
+}
+
+function renderDualAccount(a, p) {
+  const set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
+  set(p + 'Asset', money(a.total_asset || 0));
+  set(p + 'Cash', money(a.available_cash || 0));
+  set(p + 'Mv', money(a.market_value || 0));
+
+  const r = a.total_return_pct || 0;
+  set(p + 'Ret', `${r >= 0 ? '↑' : '↓'} ${pct(r)} 累计收益`);
+  set(p + 'CashPct', `现金占比 ${fmt(a.cash_ratio, 1)}%`);
+  set(p + 'PosPct', `仓位 ${fmt(a.position_ratio, 1)}% · ${a.position_count || 0} 只`);
+
+  const pnl = a.unrealized_pnl || 0;
+  set(p + 'Pnl', (pnl >= 0 ? '+' : '-') + '¥' + fmt(Math.abs(pnl)));
+  const pe = $(p + 'Pnl');
+  if (pe) pe.className = 'ak-v ' + cls(pnl);
+  set(p + 'PnlPct', `浮动盈亏 ${pnl >= 0 ? '+' : ''}${fmt(pnl)} · ${pct(a.unrealized_pnl_pct || 0)}`);
+}
+
+/**
+ * 交易台 Tab 切换（v3.4）：实仓 / 虚拟仓
+ *
+ * 两个视图完全独立：
+ *   实仓   —— 录入真实持仓、查看真实盈亏（不参与模拟撮合）
+ *   虚拟仓 —— 模拟下单、风控、委托记录、推演记录
+ */
+let _tradeAcc = 'real';
+
+function switchTradeAcc(acc) {
+  if (!acc) return;
+  _tradeAcc = acc;
+  document.querySelectorAll('#tradeSeg .seg').forEach(el => {
+    el.classList.toggle('on', el.dataset.acc === acc);
+  });
+  const real = $('acc-real'), virt = $('acc-virtual');
+  if (real) real.style.display = acc === 'real' ? '' : 'none';
+  if (virt) virt.style.display = acc === 'virtual' ? '' : 'none';
+
+  if (acc === 'real') {
+    loadPositions('real');
+  } else {
+    loadPositions('virtual');
+    loadRiskStatus();
+    loadOrders();
+    // ★ v3.6.6 虚拟仓加载条件单
+    if (window.loadConditionalOrders) loadConditionalOrders();
+  }
+
+  // ★ v3.6.6 统一持仓面板跟着切换（实仓虚仓共用同一套渲染）
+  if (window.renderPosPanel) {
+    const sub = $('posPanelSub');
+    if (sub) sub.textContent = acc === 'real' ? '💰 实仓' : '💭 虚拟仓';
+    renderPosPanel(acc);
+  }
+
+  // ★ v3.6.9 容器从隐藏变可见 → ECharts 需要重新 resize 才能画出 canvas
+  if (window.redrawPosCharts) window.redrawPosCharts();
+
+  // ★ v3.6.9 容器从隐藏变可见 → ECharts 需要重新 resize 才能画出 canvas
+  if (window.redrawPosCharts) window.redrawPosCharts();
+
+  // ★ v3.6.8 AI 建议（卡片在 acc-virtual 容器内 → 实仓自动隐藏）
+  //   切到虚拟仓时刷新一次；切到实仓不做任何事
+  if (window.loadAiSuggestions && acc === 'virtual') {
+    const abox = $('aiAdvisorBox');
+    if (abox) abox.dataset.loaded = '';
+    loadAiSuggestions(true);
+  }
+}
+
+/** 交易台 Tab 副标题（显示各自持仓数） */
+async function updateTradeSegSub() {
+  try {
+    const j = await api('/api/v1/trade/positions');
+    const list = (j.data || {}).positions || [];
+    const r = list.filter(x => x.account_type === 'real').length;
+    const v = list.filter(x => x.account_type !== 'real').length;
+    const rs = $('segRealSub'), vs = $('segVirtSub');
+    if (rs) rs.textContent = r ? `${r} 只` : '暂无';
+    if (vs) vs.textContent = v ? `${v} 只` : '暂无';
+  } catch (e) { /* 忽略 */ }
+}
+
+/** 设置虚拟账户初始资金 */
+function openVirtualCapital() {
+  const cur = $('vCash') ? $('vCash').textContent : '';
+  const v = prompt('设置虚拟账户可用资金（元）\n\n提示：这只改可用现金，已有虚拟持仓不受影响。', '1000000');
+  if (v === null) return;
+  const n = parseFloat(v);
+  if (!n || n <= 0) { toast('金额必须大于 0', 'err'); return; }
+  api('/api/v1/account/virtual', { method: 'POST', body: { capital: n } }).then(j => {
+    if (j.code === 0) {
+      toast(j.message || '已设置', 'ok');
+      loadAccount();
+    } else toast(j.message || '设置失败', 'err');
+  });
+}
+
+/** 重置虚拟账户 */
+function resetVirtualAccount() {
+  if (!confirm('重置虚拟账户？\n\n· 可用现金恢复 100 万\n· 清空全部虚拟持仓\n· 交易记录保留\n\n（实际账户不受影响）')) return;
+  api('/api/v1/account/virtual/reset', { method: 'POST', body: { keep_positions: false } }).then(j => {
+    if (j.code === 0) {
+      toast(j.message || '已重置', 'ok');
+      loadAccount(); loadPositions(_tradeAcc); loadRiskStatus(); updateTradeSegSub();
+    } else toast(j.message || '重置失败', 'err');
+  });
+}
+
+/** 设置实际账户（现金 + 本金基数） */
+function openRealAccount() {
+  const cash = prompt('实际账户可用现金（元）\n\n填你券商账户里的可用资金，填 0 也可以。', '0');
+  if (cash === null) return;
+  const base = prompt('实际账户本金基数（元）\n\n用于计算实际收益率（本金 + 盈亏），建议填你投入的总资金。', '0');
+  if (base === null) return;
+  const body = { cash: Math.max(0, parseFloat(cash) || 0), capital_base: Math.max(0, parseFloat(base) || 0) };
+  api('/api/v1/account/real', { method: 'POST', body }).then(j => {
+    if (j.code === 0) {
+      toast(j.message || '已更新', 'ok');
+      loadAccount();
+    } else toast(j.message || '设置失败', 'err');
+  });
+}
+
+// ==================== 自选股：搜索联想 ====================
+let selectedStock = null;
+let searchSeq = 0;      // 请求序号，避免旧结果覆盖新结果
+let searchResults = []; // 最近一次搜索结果（独立保存，不依赖 DOM 时序）
+
+// v2.5：本地即时匹配 —— 输入即出结果，零等待
+// 本地索引（A股 5578 + 港股 4738）在页面启动时已加载完毕
+const doSearch = TQ.debounceSearch(async (kw) => {
+  const box = $('searchBox');
+  if (!kw || kw.length < 1) { box.innerHTML = ''; box.style.display = 'none'; return; }
+
+  const seq = ++searchSeq;
+
+  // ① 本地同步匹配（< 5ms，无网络往返）
+  const local = TQ.localSearch(kw, 12);
+  if (local.length) {
+    renderSearchResults(local);
+    const autoSelected = local.length === 1;
+    if (autoSelected) await pickStock(0);
+    // ② 后台补一次远程（覆盖新上市/冷门标的），有增量才刷新
+    try {
+      const remote = await TQ.searchStocks(kw, 12);
+      if (seq !== searchSeq) return;
+      const extra = (remote || []).filter(r => !local.some(l => l.code === r.code));
+      // 已自动选中时不再弹回联想框（避免"选好了又冒出来"）
+      if (extra.length && !autoSelected) renderSearchResults([...local, ...extra].slice(0, 12));
+    } catch (e) { /* 本地已有结果，忽略远程失败 */ }
+    return;
+  }
+
+  // ③ 本地无命中 → 走远程（可能索引未就绪）
+  box.innerHTML = '<div class="search-loading" style="color:var(--ink3);padding:9px 13px">搜索中…</div>';
+  box.style.display = 'block';
+  positionSearchBox();   // v3.4 遮挡修复：fixed 定位后需实时计算位置
+  $('wAddBtn').disabled = true;
+
+  let items = [];
+  try {
+    items = await TQ.searchStocks(kw, 12);
+  } catch (e) {
+    items = [];
+  }
+  if (seq !== searchSeq) return;   // 已有更新的请求，丢弃本次结果
+
+  if (items && items.indexing) {
+    box.innerHTML = '<div class="search-loading" style="color:var(--amber);padding:9px 13px">⏳ 股票索引构建中…首次约需 5-10 秒，请稍候</div>';
+    box._items = [];
+    return;
+  }
+  if (!items || !items.length) {
+    box.innerHTML = '<div class="search-loading" style="color:var(--ink3);padding:9px 13px">未找到匹配「' +
+      esc(kw) + '」<br><span class="sub">试试完整代码（600519 / 00700）、名称（茅台 / 腾讯）或拼音首字母（gzmt / txkg）</span></div>';
+    box._items = [];
+    return;
+  }
+  renderSearchResults(items);
+  if (items.length === 1) await pickStock(0);
+}, 120);
+
+function renderSearchResults(items) {
+  const box = $('searchBox');
+  box._items = items;
+  searchResults = items;
+  box.style.display = 'block';
+  box.innerHTML = items.map((x, i) =>
+    `<div class="search-item" onclick="pickStock(${i})">
+       <div><b>${esc(x.code)}</b> <span style="margin-left:var(--sp-1)">${esc(x.name)}</span></div>
+       <div class="sub">${esc(x.market || '')}${x.initials ? ' · 拼音 ' + esc(x.initials) : ''}</div>
+     </div>`).join('');
+  positionSearchBox();
+}
+
+/**
+ * 定位搜索联想弹层（v3.4 遮挡修复）
+ *
+ * 弹层改用 position:fixed 后，必须按输入框的实际位置计算 left/top/width，
+ * 否则会错位。同时监听滚动与窗口缩放，保证跟随。
+ */
+function positionSearchBox() {
+  const box = $('searchBox');
+  const inp = $('wCode');
+  if (!box || !inp) return;
+  if (box.style.display === 'none') return;
+  const r = inp.getBoundingClientRect();
+  const vh = window.innerHeight || document.documentElement.clientHeight;
+  const boxH = Math.min(300, box.scrollHeight || 300);
+  let top = r.bottom + 5;
+  // 下方空间不够 → 往上弹
+  if (top + boxH > vh - 8) {
+    const up = r.top - boxH - 5;
+    top = up > 8 ? up : Math.max(8, vh - boxH - 8);
+  }
+  box.style.left = r.left + 'px';
+  box.style.top = top + 'px';
+  box.style.width = r.width + 'px';
+}
+
+// 滚动 / 缩放时重新定位
+window.addEventListener('scroll', () => {
+  const b = $('searchBox');
+  if (b && b.style.display !== 'none') positionSearchBox();
+}, true);
+window.addEventListener('resize', () => {
+  const b = $('searchBox');
+  if (b && b.style.display !== 'none') positionSearchBox();
+});
+
+function onSearchInput(v) {
+  doSearch(v);
+  $('wAddBtn').disabled = true;
+  $('wPreview').style.display = 'none';
+  selectedStock = null;
+  searchResults = [];   // 输入已变，旧的联想结果作废
+}
+
+// 输入框回车：已选中则直接添加，否则尝试唯一匹配
+async function onCodeEnter() {
+  if (selectedStock) { await addWatch(); return; }
+  const kw = $('wCode').value.trim();
+  if (!kw) return;
+
+  // 先走本地（零等待）
+  let items = TQ.localSearch(kw, 12);
+  if (!items.length) {
+    try { items = await TQ.searchStocks(kw, 12); } catch (e) { items = []; }
+  }
+  if (items && items.length === 1) {
+    renderSearchResults(items);
+    await pickStock(0);
+    toast('已选中，点「添加到自选股」确认', 'ok');
+  } else if (items && items.length > 1) {
+    renderSearchResults(items);
+    toast(`匹配到 ${items.length} 只，请从联想列表中选择`, 'ok');
+  } else {
+    toast('未找到该股票，请检查输入', 'err');
+  }
+}
+
+async function pickStock(i) {
+  const box = $('searchBox');
+  const items = (searchResults && searchResults.length) ? searchResults : (box._items || []);
+  const x = items[i];
+  if (!x) {
+    toast('搜索结果尚未就绪，请稍候再试', 'err');
+    return;
+  }
+  selectedStock = x;
+  $('wCode').value = x.code;
+  searchResults = [];
+  box.innerHTML = ''; box.style.display = 'none';
+
+  // 显示预览（现价 + 名称）
+  const pv = $('wPreview');
+  pv.style.display = 'block';
+  $('wPvName').textContent = x.name;
+  $('wPvCode').textContent = `${x.code} · ${x.market}`;
+  $('wPvPrice').textContent = '载入中…';
+  $('wPvChg').textContent = '';
+
+  // 本地索引已确定标的是否存在 → 立即放开添加按钮，不等行情网络往返
+  $('wAddBtn').disabled = false;
+
+  const q = await api(`/api/v1/market/quote/${encodeURIComponent(x.code)}`);
+  if (q.code === 0 && q.data) {
+    $('wPvPrice').textContent = fmt(q.data.close);
+    $('wPvPrice').className = cls(q.data.change_pct);
+    $('wPvChg').textContent = pct(q.data.change_pct);
+    $('wPvChg').className = 'sub ' + cls(q.data.change_pct);
+  } else {
+    $('wPvPrice').textContent = '—';
+    $('wPvChg').textContent = '暂无行情';
+  }
+}
+
+// 分析室代码联想
+const doAnSearch = TQ.debounceSearch(async (kw) => {
+  if (!kw || kw.length < 2) return;
+  const items = await TQ.searchStocks(kw, 8);
+  if (items.length === 1) {
+    $('anCode').value = items[0].code;
+  }
+}, 260);
+function anSearch(v) { doAnSearch(v); }
+
+// ==================== 标的选择器（自选股优先） ====================
+// v2.5：分析室 / 深度研判改为「选择自选股」逻辑
+//   - 下拉列出全部自选股（含现价 / 涨跌幅）
+//   - 可切到「临时标的」手动输入（不入自选股也能分析）
+//   - 默认选中第一只自选股，不再写死 600519
+let stockPickerCache = [];   // 最近一次拉到的自选股
+const pickerMode = {};       // { pickerId: 'watch' | 'manual' }
+
+/**
+ * 拉取自选股并刷新选择器
+ * @param {string} pickerId 选择器 id
+ * @param {boolean} keepSelection 是否保留当前选中项
+ */
+async function refreshStockPicker(pickerId, keepSelection) {
+  try {
+    const j = await api('/api/v1/watchlist?with_quote=true');
+    stockPickerCache = (j.data && j.data.items) || [];
+  } catch (e) {
+    stockPickerCache = [];
+  }
+  renderStockPicker(pickerId, keepSelection);
+  return stockPickerCache;
+}
+
+/** 渲染选择器 */
+function renderStockPicker(pickerId, keepSelection) {
+  const el = document.getElementById(pickerId);
+  if (!el) return;
+  const prev = keepSelection ? (el.dataset.code || '') : '';
+  const mode = pickerMode[pickerId] || 'watch';
+
+  if (!stockPickerCache.length) {
+    el.innerHTML = `<option value="">— 自选股为空，请先到「⭐ 自选股」页添加 —</option>`;
+    el.dataset.code = '';
+    el.dataset.mode = 'watch';
+    return;
+  }
+
+  const watchOpts = stockPickerCache.map(i => {
+    const chg = i.change_pct;
+    const chgTxt = (chg === null || chg === undefined) ? '' :
+      ` ${chg > 0 ? '+' : ''}${Number(chg).toFixed(2)}%`;
+    return `<option value="${esc(i.stock_code)}">${esc(i.stock_name || i.stock_code)} · ${esc(i.stock_code)}${chgTxt}</option>`;
+  }).join('');
+
+  el.innerHTML = `
+    <option value="">📌 从自选股中选择…</option>
+    ${watchOpts}
+    <option value="__manual__"${mode === 'manual' ? ' selected' : ''}>✏️ 临时标的（手动输入）</option>`;
+
+  // 复原选中项
+  if (mode === 'manual' && prev) {
+    const manual = el.querySelector('option[value="__manual__"]');
+    if (manual) manual.selected = true;
+    el.dataset.code = prev;
+    el.dataset.mode = 'manual';
+  } else if (prev && stockPickerCache.some(i => i.stock_code === prev)) {
+    el.value = prev;
+    el.dataset.code = prev;
+    el.dataset.mode = 'watch';
+  } else {
+    // 默认选第一只自选股（不是占位项）
+    const first = stockPickerCache[0];
+    el.value = first.stock_code;
+    el.dataset.code = first.stock_code;
+    el.dataset.mode = 'watch';
+  }
+}
+
+/** 取当前选择器的标的代码（临时模式读手工输入框） */
+function getPickerCode(pickerId, manualInputId) {
+  const el = document.getElementById(pickerId);
+  if (!el) return '';
+  if (el.dataset.mode === 'manual' && manualInputId) {
+    return (document.getElementById(manualInputId).value || '').trim();
+  }
+  return el.dataset.code || el.value || '';
+}
+
+/** 选择器变更处理 */
+function onPickerChange(pickerId, manualWrapId, manualInputId, targetInputId) {
+  const el = document.getElementById(pickerId);
+  if (!el) return;
+  const wrap = document.getElementById(manualWrapId);
+  if (el.value === '__manual__') {
+    pickerMode[pickerId] = 'manual';
+    if (wrap) wrap.style.display = 'block';
+    el.dataset.mode = 'manual';
+    el.dataset.code = (document.getElementById(manualInputId).value || '').trim();
+  } else if (el.value === '') {
+    // 回到占位项 → 清空当前标的
+    pickerMode[pickerId] = 'watch';
+    if (wrap) wrap.style.display = 'none';
+    el.dataset.mode = 'watch';
+    el.dataset.code = '';
+  } else {
+    pickerMode[pickerId] = 'watch';
+    if (wrap) wrap.style.display = 'none';
+    el.dataset.mode = 'watch';
+    el.dataset.code = el.value;
+    if (targetInputId) {
+      const t = document.getElementById(targetInputId);
+      if (t) t.value = el.value;
+    }
+  }
+}
+
+/** 临时标的输入框变化 → 同步隐藏的目标输入框 */
+function onManualInput(manualInputId, targetInputId) {
+  const v = (document.getElementById(manualInputId).value || '').trim();
+  const t = document.getElementById(targetInputId);
+  if (t) t.value = v;
+  const el = document.getElementById(targetInputId + 'Picker');
+  if (el) el.dataset.code = v;
+}
+
+/** 临时标的输入框失焦 → 代码归一化（700 → 00700.HK） */
+async function onManualBlur(manualInputId, targetInputId) {
+  const inp = document.getElementById(manualInputId);
+  const v = (inp.value || '').trim();
+  if (!v) return;
+  // 已经是标准格式就不动
+  if (/^[A-Za-z0-9]+\.[A-Z]{2}$/i.test(v)) {
+    const t = document.getElementById(targetInputId);
+    if (t) t.value = v.toUpperCase();
+    return;
+  }
+  try {
+    const n = await TQ.normalizeCode(v);
+    if (n && n.code) {
+      inp.value = n.code;
+      const t = document.getElementById(targetInputId);
+      if (t) t.value = n.code;
+      const el = document.getElementById(targetInputId + 'Picker');
+      if (el) el.dataset.code = n.code;
+      if (n.name) toast(`已识别：${n.name}（${n.code}）`, 'ok');
+    }
+  } catch (e) { /* 归一化失败保持原样 */ }
+}
+
+function toggleAdvanced() {
+  const el = $('wAdvanced');
+  el.style.display = el.style.display === 'none' ? 'block' : 'none';
+}
+function toggleBatch() {
+  const el = $('batchBox');
+  el.style.display = el.style.display === 'none' ? 'block' : 'none';
+}
+
+// ==================== 自选股 CRUD ====================
+async function addWatch() {
+  const code = $('wCode').value.trim();
+  if (!code) { toast('请输入股票代码或名称', 'err'); return; }
+
+  // 优先使用联想选中的股票
+  let std = selectedStock ? selectedStock.code : '';
+  let name = selectedStock ? selectedStock.name : null;
+  let industry = selectedStock ? (selectedStock.industry || null) : null;
+
+  if (!std) {
+    // 未从联想选中 → 归一化并严格校验（防止把 "NDSD" 这类原始输入当代码入库）
+    const n = await TQ.normalizeCode(code);
+    if (!n || !n.valid || !n.code) {
+      toast('未找到该股票，请从下方联想列表中点击选择', 'err');
+      doSearch(code);            // 重新拉联想，帮用户定位
+      return;
+    }
+    std = n.code;
+    name = n.name || null;
+  }
+
+  const body = {
+    stock_code: std,
+    stock_name: name,
+    industry: $('wIndustry').value.trim() || industry || null,
+    // ★ v3.4 自选股 = 股池：不再录持仓数量与成本价
+    //   真实持仓去「交易台 → 💰 实仓 → 录入已持仓」
+  };
+  const j = await api('/api/v1/watchlist', { method: 'POST', body: JSON.stringify(body) });
+  if (j.code === 0) {
+    toast(`已添加 ${body.stock_name || std}`, 'ok');
+    $('wCode').value = ''; $('wIndustry').value = '';
+    selectedStock = null;
+    $('wPreview').style.display = 'none';
+    $('wAddBtn').disabled = true;
+    $('searchBox').innerHTML = ''; $('searchBox').style.display = 'none';
+    loadWatchlist(true); loadIndustry();
+  } else {
+    toast(j.message || '添加失败', 'err');
+  }
+}
+
+async function delWatch(id) {
+  if (!confirm('确认从自选股中删除？')) return;
+  const j = await api('/api/v1/watchlist/' + id, { method: 'DELETE' });
+  if (j.code === 0) { toast('已删除', 'ok'); loadWatchlist(true); loadIndustry(); }
+  else toast(j.message || '删除失败', 'err');
+}
+
+/** 从自选股表格直接发起深度研判（跳到深度研判页并锁定该标的） */
+function analyzeFromWatch(code) {
+  const c = (code || '').trim();
+  if (!c) return;
+  // 深度研判选择器切到该标的
+  const picker = $('dcodePicker');
+  if (picker) {
+    pickerMode['dcodePicker'] = 'watch';
+    const wrap = $('dManualWrap');
+    if (wrap) wrap.style.display = 'none';
+    picker.dataset.mode = 'watch';
+    picker.dataset.code = c;
+    // 若该标的不在列表中（刚添加/列表未刷新），先刷新再选中
+    if (!stockPickerCache.some(i => i.stock_code === c)) {
+      refreshStockPicker('dcodePicker', true).then(() => {
+        picker.dataset.code = c;
+        $('dcode').value = c;
+      });
+    } else {
+      picker.value = c;
+    }
+  }
+  $('dcode').value = c;
+  go('deep');
+  setTimeout(() => runDeepAnalysis(true), 600);
+}
+
+/** 批量回填自选股行业分类 */
+async function fillWatchIndustry() {
+  const btn = $('wFillIndBtn');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 识别中'; }
+  const j = await api('/api/v1/watchlist/fill-industry', { method: 'POST' });
+  if (btn) { btn.disabled = false; btn.textContent = '🏷 补全行业'; }
+  if (j.code === 0) {
+    const d = j.data || {};
+    toast(j.message || `已回填 ${d.filled}/${d.total} 只行业标签`, 'ok', { duration: 3600 });
+    loadWatchlist(true); loadIndustry();
+  } else {
+    toast(j.message || '行业回填失败', 'err');
+  }
+}
+
+/**
+ * v2.2 · 批量导入（增强）
+ * 支持格式（每行一只，也可逗号/分号分隔）：
+ *   600519              仅代码
+ *   600519:白酒          代码 + 行业
+ *   贵州茅台             中文名称
+ *   gzmt                拼音首字母
+ *   600519,100,1400     代码 + 数量 + 成本价
+ */
+async function batchImport() {
+  const raw = $('batchArea').value;
+  const lines = raw.split(/[\n;；,，]+/).map(x => x.trim()).filter(Boolean);
+  if (!lines.length) { toast('请输入要导入的代码', 'err'); return; }
+  if (!S.token) { TQ.requireLogin('批量导入需要先登录'); return; }
+
+  const btn = $('batchArea').parentElement.querySelector('button');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 导入中'; }
+
+  let ok = 0, dup = 0, fail = 0;
+  const failed = [];
+
+  // 并行导入（每批 8 个，避免打爆后端）
+  const BATCH = 8;
+  for (let i = 0; i < lines.length; i += BATCH) {
+    const chunk = lines.slice(i, i + BATCH);
+    const results = await Promise.all(chunk.map(async line => {
+      // 解析「代码:行业」或「代码,数量,成本」
+      const seg = line.split(/[:：|]/).map(x => x.trim());
+      const codeRaw = seg[0];
+      const industry = seg[1] || null;
+      const n = await TQ.normalizeCode(codeRaw);
+      if (!n.code || !n.valid) return { ok: false, line, reason: '无法识别' };
+      const body = { stock_code: n.code, stock_name: n.name || null, industry: industry };
+      const j = await api('/api/v1/watchlist', { method: 'POST', body: JSON.stringify(body) });
+      if (j.code === 0) return { ok: true };
+      if (/已在自选股/.test(j.message || '')) return { ok: false, line, reason: '已存在' };
+      return { ok: false, line, reason: j.message || '添加失败' };
+    }));
+    results.forEach(r => {
+      if (r.ok) ok++;
+      else if (r.reason === '已存在') dup++;
+      else { fail++; failed.push(`${r.line}(${r.reason})`); }
+    });
+  }
+
+  if (btn) { btn.disabled = false; btn.textContent = '批量导入'; }
+  const msg = `导入完成：成功 ${ok} 只` + (dup ? `，跳过 ${dup} 只（已存在）` : '') + (fail ? `，失败 ${fail} 只` : '');
+  toast(msg, fail ? 'err' : 'ok', { duration: 4200 });
+  if (failed.length) console.warn('[批量导入失败]', failed);
+  $('batchArea').value = '';
+  loadWatchlist(true); loadIndustry();
+}
+
+async function loadWatchlist(withQuote = true) {
+  const tb = $('wBody');
+  if (!TBL.watch || !TBL.watch.data.length) showSkeleton('wBody', 'row', 4);
+  if (!S.token) {
+    tb.innerHTML = `<tr><td colspan="9"><div class="empty"><div class="empty-ico">🔒</div>登录后查看自选股
+      <div style="margin-top:var(--sp-2)"><button class="btn" onclick="TQ.requireLogin()">立即登录</button></div></div></td></tr>`;
+    return;
+  }
+  const j = await api('/api/v1/watchlist?with_quote=' + withQuote);
+  if (TQCore.isNetworkError(j)) {
+    TBL.watch.setData([], 'offline', '后端未连接，请确认服务已启动',
+      { actionText: '重试', onAction: () => loadWatchlist(withQuote) });
+    return;
+  }
+  if (j.code !== 0) {
+    TBL.watch.setData([], 'error', j.message || '加载失败',
+      { actionText: '重试', onAction: () => loadWatchlist(withQuote) });
+    return;
+  }
+  const items = (j.data || {}).items || [];
+  $('wCount').textContent = items.length + ' 只';
+  $('wUpdated').textContent = '更新于 ' + timeStr(new Date());
+  if (!items.length) {
+    TBL.watch.setData([], 'empty', '还没有自选股 —— 在上方输入代码/名称/拼音首字母即可添加');
+    if (window.wlFilter) window.wlFilter.setData([]);
+    return;
+  }
+  // ★ v3.6.6 把全量数据交给筛选器（有筛选条件时按筛选结果渲染）
+  if (window.wlFilter) {
+    window.wlFilter.setData(items);
+    const hasFilter = document.getElementById('wlFilterStat');
+    if (hasFilter && hasFilter.textContent.includes('/')) {
+      window.wlFilter.applyFilter();
+      return;
+    }
+  }
+  TBL.watch.setData(items, 'ok');
+}
+
+async function loadIndustry() {
+  const j = await api('/api/v1/watchlist/industry-summary');
+  const box = $('industryChart');
+  if (TQCore.isNetworkError(j)) {
+    if (box) { box.className = ''; TQCore.stateBlock('industryChart', 'offline', '后端未连接',
+      { actionText: '重试', onAction: loadIndustry }); }
+    return;
+  }
+  if (j.code !== 0 || !(j.data || []).length) {
+    if (box) { box.className = ''; TQCore.stateBlock('industryChart', 'empty', '暂无行业数据（添加自选股后自动统计）'); }
+    return;
+  }
+  box.className = '';
+  const max = Math.max(...j.data.map(d => d.count));
+  const colors = ['#005BAC', '#C8102E', '#00A86B', '#E8890C', '#7C3AED', '#0891B2'];
+  box.innerHTML = j.data.map((d, idx) => {
+    const w = (d.count / max * 100).toFixed(1);
+    return `<div class="radar-item">
+      <div class="radar-top"><span class="radar-n">${esc(d.industry)}</span>
+        <span class="radar-s">${d.count} 只 · ${fmt(d.quantity, 0)}股</span></div>
+      <div class="bar"><i style="width:${w}%;background:${colors[idx % colors.length]}"></i></div>
+    </div>`;
+  }).join('');
+}
+
+
+// ==================== 一键导出中心 ====================
+const EXPORT_FMT_LABEL = { csv: 'CSV', xlsx: 'Excel', html: 'HTML', json: 'JSON' };
+
+/** 打开导出中心并加载可导出项 */
+async function openExportCenter() {
+  openModal('exportModal');
+  const list = $('exportList');
+  list.innerHTML = '<div class="empty sm" style="grid-column:1/-1"><span class="spin dark"></span><br>加载导出项…</div>';
+  try {
+    const j = await api('/api/v1/export/kinds');
+    const kinds = (j.data && j.data.kinds) || {};
+    const entries = Object.entries(kinds);
+    list.innerHTML = entries.map(([key, k]) => `
+      <div class="panel" style="background:#fff">
+        <div class="panel-h" style="font-size:var(--fs-13);color:var(--ink)">
+          ${esc(k.name || key)}
+          <span class="badge n" style="margin-left:6px;font-weight:500">${esc(k.count_label || '')}</span>
+        </div>
+        <div class="scn-d" style="margin-bottom:var(--sp-2)">${esc(k.desc || '')}</div>
+        <div class="row" style="gap:6px">
+          ${(k.formats || []).map(f => `
+            <button class="btn plain sm" onclick="doExport('${key}','${f}')">
+              ${EXPORT_FMT_LABEL[f] || f}
+            </button>`).join('')}
+        </div>
+      </div>`).join('');
+    $('exportTip').textContent = '';
+  } catch (e) {
+    list.innerHTML = `<div class="empty sm" style="grid-column:1/-1;color:var(--red)">加载失败：${esc(e.message || e)}</div>`;
+  }
+}
+
+/** 执行导出下载 */
+async function doExport(kind, fmt) {
+  const tip = $('exportTip');
+  tip.textContent = '⏳ 正在生成…';
+  try {
+    let res;
+    if (kind === 'report' && fmt === 'html' && window.__lastDeepData) {
+      // 导出「当前这一次」研判（含新闻 / 产业链 / 财报）
+      res = await fetch('/api/v1/export/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(window.__lastDeepData),
+      });
+    } else {
+      res = await fetch(`/api/v1/export/${kind}?format=${fmt}`);
+    }
+    if (!res.ok) {
+      const msg = await res.text();
+      tip.innerHTML = `<span style="color:var(--red)">导出失败：${esc(msg || res.status)}</span>`;
+      return;
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get('Content-Disposition') || '';
+    let name = `老虎炒股导出_${kind}.${fmt}`;
+    const m = cd.match(/filename\*=UTF-8''([^;]+)/);
+    if (m) { try { name = decodeURIComponent(m[1]); } catch (e) { name = m[1]; } }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    tip.innerHTML = `<span style="color:var(--green)">✅ 已导出 ${esc(name)}（${(blob.size / 1024).toFixed(1)} KB）</span>`;
+    TQNotify.push(`导出完成：${name}`, 'ok', { tag: '一键导出' });
+  } catch (e) {
+    tip.innerHTML = `<span style="color:var(--red)">导出异常：${esc(e.message || e)}</span>`;
+  }
+}
+
+// ==================== 财报基本面（驾驶舱） ====================
+async function loadFundamentals() {
+  const code = getPickerCode('anCodePicker', 'anManual') || $('anCode').value.trim();
+  if (!code) { toast('请先选择自选股标的', 'err'); return; }
+  $('anCode').value = code;
+  const btn = $('fundBtn');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 加载财报';
+  $('fundCard2').style.display = 'block';
+
+  const j = await api(`/api/v1/fundamentals/${encodeURIComponent(code)}`);
+  btn.disabled = false; btn.textContent = '📊 财报基本面';
+  if (j.code !== 0) {
+    $('fundSub2').innerHTML = `<span style="color:var(--red)">${esc(j.message || '财报获取失败')}</span>`;
+    $('fundKpis2').innerHTML = `<div class="sub" style="font-size:var(--fs-13)">${
+      esc(j.message || '财报获取失败')
+    }</div>`;
+    return;
+  }
+  const f = j.data || {};
+  const val = f.valuation || {}, prof = f.profitability || {}, grow = f.growth || {};
+  const qual = f.quality || {}, health = f.health || {}, moat = f.moat || {};
+  const peer = f.peer_benchmark || {};
+
+  $('fundSub2').textContent = `报告期 ${f.report_period_label || '未知'}` +
+    (f.currency ? ` · ${f.currency}` : '') +
+    (f.market === '港股' ? ' · 东方财富港股 F10 三表' : '');
+
+  const kpis = [
+    { l: 'PE(TTM)', v: val.pe_ttm, hint: val.pe_level || '' },
+    { l: 'PB', v: val.pb, hint: '市净率' },
+    { l: 'PEG', v: val.peg, hint: '成长匹配' },
+    { l: 'ROE', v: prof.roe != null ? prof.roe + '%' : null, hint: '净资产收益率' },
+    { l: '毛利率', v: prof.gross_margin != null ? prof.gross_margin + '%' : null, hint: '定价权' },
+    { l: '净利率', v: prof.net_margin != null ? prof.net_margin + '%' : null, hint: '盈利效率' },
+    { l: '营收YoY', v: grow.revenue_yoy != null ? grow.revenue_yoy + '%' : null, hint: 'TTM同比', pct: grow.revenue_yoy },
+    { l: '净利YoY', v: grow.profit_yoy != null ? grow.profit_yoy + '%' : null, hint: 'TTM同比', pct: grow.profit_yoy },
+    { l: '负债率', v: qual.debt_ratio != null ? qual.debt_ratio + '%' : null, hint: '杠杆' },
+    { l: '净现比', v: qual.cash_to_profit, hint: '现金含量' },
+  ];
+  $('fundKpis2').innerHTML = kpis.map(k => `
+    <div class="kpi">
+      <div class="kpi-l">${esc(k.l)}</div>
+      <div class="kpi-v ${k.pct != null ? cls(k.pct) : ''}">${k.v == null ? '—' : esc(String(k.v))}</div>
+      <div class="kpi-d sub">${esc(k.hint || '')}</div>
+    </div>`).join('');
+
+  TQ.renderDupont('cDupont2', f.dupont || {});
+  const ch = f.charts || {};
+  if (ch.margin_trend) TQ.renderMarginTrend('cMarginTrend2', ch.margin_trend);
+
+  const lv = { critical: ['b', '严重'], warning: ['h', '警告'], info: ['p', '提示'] };
+  const sigs = health.signals || [];
+  $('fundHealth2').innerHTML = sigs.length ? `
+    <div style="font-size:var(--fs-12);color:var(--ink3);font-weight:600;margin-bottom:7px">
+      财务健康 ${health.score}/100（${health.level}）· ${sigs.length} 项信号</div>
+    <div style="font-size:var(--fs-13);line-height:1.75">
+      ${sigs.map(s => `<div style="margin-bottom:var(--sp-1)"><span class="bdg ${(lv[s.level] || ['n'])[0]}">${(lv[s.level] || ['', s.level])[1]}</span> ${esc(s.signal)} <span class="sub2">${esc(s.basis || '')}</span></div>`).join('')}
+    </div>` :
+    `<div class="sub" style="font-size:var(--fs-13)">✅ 财务健康 ${health.score || '—'}/100，未触发危险信号</div>`;
+
+  const moatColor = moat.score >= 75 ? 'var(--green)' : (moat.score >= 60 ? 'var(--blue)' : 'var(--amber)');
+  $('fundMoat2').innerHTML = `
+    <div style="font-weight:650;margin-bottom:var(--sp-1)">
+      <span style="font-size:var(--fs-18);font-weight:700;color:${moatColor}">${moat.score ?? '—'}</span>
+      ${esc(moat.level || '')} · ${esc(moat.type || '')}
+      ${peer.roe_median != null ? `<span class="sub" style="margin-left:var(--sp-2)">同业ROE中位 ${peer.roe_median}%（${esc(peer.industry || '')}）</span>` : ''}
+    </div>
+    <ul style="margin:0;padding-left:17px;color:var(--ink2)">
+      ${(moat.evidence || []).slice(0, 5).map(e => `<li style="margin-bottom:3px">${esc(e)}</li>`).join('')}
+    </ul>`;
+
+  TQ.resizeCharts();
+}
+
+// ==================== 分析室 ====================
+const IND_LABELS = {
+  ma5: 'MA5', ma10: 'MA10', ma20: 'MA20', ma60: 'MA60', macd: 'MACD-DIF',
+  macd_signal: 'MACD-DEA', macd_hist: 'MACD柱', rsi14: 'RSI14', atr: 'ATR',
+  atr_pct: 'ATR%', boll_upper: '布林上轨', boll_mid: '布林中轨', boll_lower: '布林下轨',
+  volatility_annual: '年化波动率%', max_drawdown_60d: '60日最大回撤%',
+  return_5d: '5日收益%', return_20d: '20日收益%', return_60d: '60日收益%',
+  volume_ratio: '量比', volume_state: '量能状态', ma_alignment: '均线排列',
+  trend: '趋势', vol_state: '波动状态', data_points: 'K线样本', intraday_range: '日内振幅%',
+};
+
+async function analyzeNow() {
+  const code = getPickerCode('anCodePicker', 'anManual');
+  if (!code) { toast('请选择自选股，或切换到「临时标的」手动输入代码', 'err'); return; }
+  $('anCode').value = code;
+
+  // v2.6.1：分析室 = 图表技术分析工作台（不调 LLM，秒级返回）
+  const btn = $('anBtn');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 分析中';
+  $('anStatus').innerHTML = '<span class="spin dark"></span> 正在拉取行情、计算指标、识别形态与支撑阻力…';
+
+  const j = await api(`/api/v1/analysis/chart/${encodeURIComponent(code)}`);
+  btn.disabled = false; btn.textContent = '📈 加载图表';
+
+  if (j.code !== 0) {
+    $('anStatus').innerHTML = `<span style="color:var(--red)">分析失败：${esc(j.message || '未知错误')}</span>`;
+    toast(j.message || '分析失败', 'err');
+    return;
+  }
+  const d = j.data || {};
+  const ind = d.indicators || {};
+  const q = d.quote || {};
+
+  $('anStatus').innerHTML = `<span style="color:var(--green)">✅ ${esc(q.stock_name || '')} ${esc(d.stock_code)}</span>
+    <span class="sub"> · 现价 ${fmt(q.close)}（${pct(q.change_pct)}） · ${esc(d.date_range?.start || '')} ~ ${esc(d.date_range?.end || '')}
+    · ${d.data_points} 根K线 · 趋势 ${esc(ind.trend || '—')}</span>`;
+
+  renderChartAnalysis(d);
+  TQ.resizeCharts();
+  toast('图表分析完成', 'ok');
+}
+
+/** 渲染图表技术分析（支撑阻力 / 形态 / 背离 / 量价 / 位置） */
+function renderChartAnalysis(d) {
+  const ind = d.indicators || {};
+  const q = d.quote || {};
+  const sr = d.support_resistance || {};
+  const kl = d.key_levels || {};
+  const pos = d.position || {};
+  const vp = d.volume_price || {};
+  const div = d.divergence || {};
+
+  // ① 顶部概要卡
+  $('anSummary').innerHTML = `
+    <div class="stat-strip" style="margin-bottom:var(--sp-4)">
+      <div><div class="stat-l">现价</div>
+        <div class="stat-v ${cls(q.change_pct)}">${fmt(q.close)}</div>
+        <div class="stat-d">${pct(q.change_pct)}</div></div>
+      <div><div class="stat-l">趋势</div><div class="stat-v">${esc(ind.trend || '—')}</div>
+        <div class="stat-d">${esc(ind.ma_alignment || '')}</div></div>
+      <div><div class="stat-l">量价</div><div class="stat-v">${esc(vp.state || '—')}</div>
+        <div class="stat-d">量比 ${fmt(vp.ratio, 2)}</div></div>
+      <div><div class="stat-l">区间位置</div><div class="stat-v">${fmt(pos.position_pct, 0)}%</div>
+        <div class="stat-d">${esc(pos.zone || '')}</div></div>
+      <div><div class="stat-l">RSI14</div><div class="stat-v">${fmt(ind.rsi14, 1)}</div>
+        <div class="stat-d">${ind.rsi14 > 70 ? '超买区' : (ind.rsi14 < 30 ? '超卖区' : '中性区')}</div></div>
+      <div><div class="stat-l">年化波动</div><div class="stat-v">${fmt(ind.volatility_annual, 1)}%</div>
+        <div class="stat-d">${esc(ind.vol_state || '')}</div></div>
+      <div><div class="stat-l">60日回撤</div><div class="stat-v down">${fmt(ind.max_drawdown_60d, 1)}%</div>
+        <div class="stat-d">最大回撤</div></div>
+    </div>`;
+
+  // ② 支撑阻力 + 形态 + 背离 三卡
+  const srHtml = `
+    <div class="card">
+      <div class="card-h"><div class="card-t">🎯 支撑与阻力</div>
+        ${kl.rr_ratio ? `<span class="sub">风险收益比 ${kl.rr_ratio}</span>` : ''}</div>
+      <div class="card-b">
+        <div class="grid2" style="gap:var(--sp-3);align-items:start">
+          <div>
+            <div class="panel-h">📉 支撑位（下方）</div>
+            ${(sr.supports || []).map(s => `
+              <div class="lv-item" style="border-left:3px solid var(--green)">
+                <span><b class="lv-px">${fmt(s.price, 2)}</b> <span class="lv-tag">${esc(s.type)}</span></span>
+                <span class="lv-pct" style="color:var(--green)">${s.distance_pct > 0 ? '+' : ''}${fmt(s.distance_pct, 2)}%</span>
+              </div>`).join('') || '<div class="sub">未识别到明显支撑</div>'}
+          </div>
+          <div>
+            <div class="panel-h">📈 阻力位（上方）</div>
+            ${(sr.resistances || []).map(s => `
+              <div class="lv-item" style="border-left:3px solid var(--red)">
+                <span><b class="lv-px">${fmt(s.price, 2)}</b> <span class="lv-tag">${esc(s.type)}</span></span>
+                <span class="lv-pct" style="color:var(--red)">${s.distance_pct > 0 ? '+' : ''}${fmt(s.distance_pct, 2)}%</span>
+              </div>`).join('') || '<div class="sub">未识别到明显阻力</div>'}
+          </div>
+        </div>
+        ${kl.suggestion ? `<div class="hint" style="margin-top:var(--sp-3)">${esc(kl.suggestion)}</div>` : ''}
+      </div>
+    </div>`;
+
+  const patHtml = `
+    <div class="card">
+      <div class="card-h"><div class="card-t">🕯 形态识别</div>
+        <span class="sub">${(d.patterns || []).length} 个信号</span></div>
+      <div class="card-b">
+        ${(d.patterns || []).length ? (d.patterns || []).map(p => `
+          <div class="pat-item" style="border-left:3px solid ${p.bias === '看多' ? 'var(--red)' : (p.bias === '看空' ? 'var(--green)' : 'var(--ink3)')}">
+            <div class="pat-n">
+              <span class="bdg ${p.bias === '看多' ? 'b' : (p.bias === '看空' ? 's' : 'n')}">${esc(p.bias)}</span>
+              <span>${esc(p.name)}</span>
+              <span class="sub2">强度 ${esc(p.strength || '')}</span>
+            </div>
+            <div class="pat-d">${esc(p.desc)}</div>
+          </div>`).join('') : '<div class="empty sm">未识别到显著形态</div>'}
+      </div>
+    </div>`;
+
+  const divHtml = `
+    <div class="card">
+      <div class="card-h"><div class="card-t">⚡ 背离与量价</div>
+        <span class="sub">${esc(div.macd?.type || '无背离')}</span></div>
+      <div class="card-b">
+        <div class="panel" style="background:${div.macd?.warn ? 'var(--red-l)' : 'var(--green-l)'};border-color:transparent;font-size:var(--fs-13);line-height:1.65">
+          ${div.macd ? `<b>${esc(div.macd.type)}</b>（${esc(div.macd.direction)}）<br>${esc(div.macd.desc)}` : esc(div.summary || '无')}
+        </div>
+        <div class="panel" style="margin-top:var(--sp-2);font-size:var(--fs-13);line-height:1.65">
+          <b>${esc(vp.state || '—')}</b><br>${esc(vp.desc || '')}
+          ${vp.ratio ? `<div class="sub2" style="margin-top:var(--sp-1)">5日量比 ${fmt(vp.ratio, 2)} · 20日量比 ${fmt(vp.ratio20, 2)} · 当日涨跌 ${fmt(vp.price_chg, 2)}% · 5日 ${fmt(vp.price_5d, 2)}%</div>` : ''}
+        </div>
+        <div class="panel" style="margin-top:var(--sp-2);font-size:var(--fs-13);line-height:1.65">
+          <b>区间位置</b><br>${esc(pos.desc || '')}
+          ${pos.above_ma?.length ? `<div class="sub2" style="margin-top:var(--sp-1)">站上：${esc(pos.above_ma.join('、'))}</div>` : ''}
+          ${pos.below_ma?.length ? `<div class="sub2">站下：${esc(pos.below_ma.join('、'))}</div>` : ''}
+        </div>
+      </div>
+    </div>`;
+
+  const host = $('anAnalysisExtra');
+  if (host) {
+    host.innerHTML = `<div class="tri-grid">${srHtml}${patHtml}${divHtml}</div>`;
+  }
+
+  // ③ 图表渲染（K线 / 雷达 / 收益 / 量能）
+  const charts = d.charts || {};
+  if (charts.kline) {
+    TQ.renderKline('cKline', charts.kline);
+    $('kSub').textContent = `${charts.kline.data.length} 个交易日 · MA5/10/20 + 布林带`;
+  }
+  if (charts.radar) TQ.renderRadar('cRadar', charts.radar.dimensions);
+  if (charts.cumulative_return) {
+    TQ.renderPricePosition('cReturn', charts.price_position);
+    const last = charts.cumulative_return.values.slice(-1)[0];
+    $('crSub').textContent = '区间累计 ' + pct(last);
+  }
+  if (charts.volume) {
+    TQ.renderVolume('cVolume', charts.volume);
+    $('volSub').textContent = ind.volume_state || '';
+  }
+
+  // ③ 指标网格（含新增 KDJ/CCI/OBV/BIAS）
+  const skip = new Set(['current_price', 'change_pct', 'prev_close', 'amount']);
+  const order = [
+    'ma5', 'ma10', 'ma20', 'ma30', 'ma60', 'ma120', 'ma250',
+    'macd', 'macd_signal', 'macd_hist', 'rsi14', 'kdj_k', 'kdj_d', 'kdj_j',
+    'williams_r', 'cci14', 'atr', 'atr_pct',
+    'boll_upper', 'boll_mid', 'boll_lower',
+    'volatility_annual', 'max_drawdown_60d', 'return_5d', 'return_20d', 'return_60d',
+    'volume_ratio', 'bias6', 'bias12', 'bias24', 'obv',
+  ];
+  const LBL = {
+    ...IND_LABELS,
+    ma30: 'MA30', ma120: 'MA120', ma250: 'MA250',
+    kdj_k: 'KDJ-K', kdj_d: 'KDJ-D', kdj_j: 'KDJ-J',
+    williams_r: '威廉%R', cci14: 'CCI14', obv: 'OBV能量',
+    bias6: 'BIAS6%', bias12: 'BIAS12%', bias24: 'BIAS24%',
+  };
+  const entries = Object.entries(ind)
+    .filter(([k, v]) => v !== null && v !== undefined && !skip.has(k))
+    .sort((a, b) => {
+      const ia = order.indexOf(a[0]), ib = order.indexOf(b[0]);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+  $('anInds').innerHTML = entries.map(([k, v]) => {
+    const isPct = /return|pct|drawdown|volatility|bias/.test(k);
+    const isInt = /obv|volume|data_points/.test(k);
+    const disp = typeof v === 'number' ? (isPct ? pct(v) : fmt(v, isInt ? 0 : 2)) : v;
+    return `<div class="ind"><div class="ind-l">${esc(LBL[k] || k)}</div>
+      <div class="ind-v">${esc(disp)}</div></div>`;
+  }).join('');
+}
+
+function renderAnalysis(d) {
+  const r = d.reasoning || {};
+  const da = r.dimension_analysis || {};
+  const rs = d.dimension_scores || {};
+  const labels = d.dimension_labels || {};
+  const colors = ['#005BAC', '#00A86B', '#C8102E', '#E8890C', '#7C3AED', '#0891B2', '#DB2777', '#0891B2', '#6B7280'];
+  const q = d.quote || {};
+  const ind0 = d.indicators || {};
+
+  // 概要（分析室走 technical 端点，没有 LLM 决策，改用技术面摘要）
+  if (d.decision) {
+    $('anSummary').innerHTML = `
+      <div style="display:flex;gap:24px;flex-wrap:wrap;align-items:center;margin-bottom:var(--sp-3);padding:14px;background:var(--blue-l);border-radius:10px">
+        <div><div class="sub">决策</div>
+          <div style="font-size:var(--fs-22);font-weight:700">
+            <span class="bdg ${decC(d.decision)}" style="font-size:var(--fs-15);padding:4px 12px">${decB(d.decision)}</span>
+          </div></div>
+        <div><div class="sub">置信度</div><div style="font-size:var(--fs-22);font-weight:700">${fmt(d.confidence, 1)}</div></div>
+        <div><div class="sub">加权综合分</div><div style="font-size:var(--fs-22);font-weight:700">${fmt(d.weighted_score)}</div></div>
+        <div style="flex:1;min-width:240px"><div class="sub">核心判断</div>
+          <div style="font-size:var(--fs-13);line-height:1.6">${esc(r.summary || '—')}</div></div>
+      </div>`;
+  } else {
+    // 纯技术面摘要（分析室）
+    $('anSummary').innerHTML = `
+      <div style="display:flex;gap:22px;flex-wrap:wrap;align-items:center;margin-bottom:var(--sp-3);padding:14px;background:var(--blue-l);border-radius:10px">
+        <div><div class="sub">现价</div>
+          <div style="font-size:var(--fs-22);font-weight:700" class="${cls(q.change_pct)}">${fmt(q.close)}</div>
+          <div class="sub">${pct(q.change_pct)}</div></div>
+        <div><div class="sub">趋势</div><div style="font-size:var(--fs-18);font-weight:700">${esc(ind0.trend || '—')}</div></div>
+        <div><div class="sub">均线排列</div><div style="font-size:var(--fs-18);font-weight:700">${esc(ind0.ma_alignment || '—')}</div></div>
+        <div><div class="sub">量能</div><div style="font-size:var(--fs-18);font-weight:700">${esc(ind0.volume_state || '—')}</div></div>
+        <div><div class="sub">RSI14</div><div style="font-size:var(--fs-18);font-weight:700">${fmt(ind0.rsi14, 1)}</div></div>
+        <div><div class="sub">年化波动</div><div style="font-size:var(--fs-18);font-weight:700">${fmt(ind0.volatility_annual, 1)}%</div></div>
+        <div><div class="sub">60日回撤</div><div style="font-size:var(--fs-18);font-weight:700 down">${fmt(ind0.max_drawdown_60d, 1)}%</div></div>
+        <div><div class="sub">技术面综合分</div><div style="font-size:var(--fs-18);font-weight:700">${fmt(d.weighted_score, 1)}</div></div>
+      </div>`;
+  }
+
+  // 九维卡片
+  const dimsHtml = Object.entries(rs).map(([k, v], i) => {
+    const det = (d.dimension_details || {})[k] || {};
+    return `<div class="dim">
+      <div class="dim-h"><span class="dim-n">${esc(labels[k] || k)}</span>
+        <span class="dim-s" style="color:${colors[i % colors.length]}">${fmt(v, 1)}</span></div>
+      <div class="bar"><i style="width:${v * 10}%;background:${colors[i % colors.length]}"></i></div>
+      <div class="dim-b">${esc((det.basis || [])[0] || (da[k] || '数据不足'))}</div>
+    </div>`;
+  }).join('');
+  if (dimsHtml) {
+    $('anSummary').insertAdjacentHTML('beforeend',
+      `<div style="font-size:var(--fs-12);color:var(--ink3);font-weight:600;margin:var(--sp-3) 0 8px">九维框架化评分</div>
+       <div class="dim-grid">${dimsHtml}</div>`);
+  }
+
+  // 指标
+  const ind = d.indicators || {};
+  const skip = new Set(['current_price', 'change_pct', 'prev_close', 'amount']);
+  $('anInds').innerHTML = Object.entries(ind)
+    .filter(([k, v]) => v !== null && v !== undefined && !skip.has(k))
+    .map(([k, v]) => {
+      const isPct = /return|pct|drawdown|volatility/.test(k);
+      const disp = typeof v === 'number' ? (isPct ? pct(v) : fmt(v, 2)) : v;
+      return `<div class="ind"><div class="ind-l">${esc(IND_LABELS[k] || k)}</div>
+        <div class="ind-v">${esc(disp)}</div></div>`;
+    }).join('');
+
+  // 图表
+  const ch = d.charts || {};
+  if (ch.kline) {
+    TQ.renderKline('cKline', ch.kline);
+    $('kSub').textContent = `${ch.kline.data.length} 个交易日 · MA5/10/20 + 布林带`;
+  }
+  if (ch.radar) TQ.renderRadar('cRadar', ch.radar.dimensions);
+  if (ch.cumulative_return) {
+    TQ.renderPricePosition('cReturn', ch.price_position);
+    const last = ch.cumulative_return.values.slice(-1)[0];
+    $('crSub').textContent = '区间累计 ' + pct(last);
+  }
+  if (ch.volume) {
+    TQ.renderVolume('cVolume', ch.volume);
+    $('volSub').textContent = (ind.volume_state || '');
+  }
+  TQ.resizeCharts();
+}
+
+// ==================== 交易 ====================
+// ==================== 交易台（委托录入 + 持仓 + 记录，v2.6 合并） ====================
+/** 交易台标的：下拉选自选股 + 手动输入 */
+function onTradePickerChange() {
+  const p = $('tCodePicker');
+  const c = p.value;
+  if (!c || c === '__manual__') return;
+  $('tCode').value = c;
+  updateTradeQuoteHint(c);
+}
+
+/** 手动输入代码 → 查现价 + 判断 A股/港股 */
+async function onTradeCodeInput() {
+  const raw = $('tCode').value.trim();
+  if (!raw) { $('tQuoteHint').textContent = '选择标的后显示现价'; return; }
+  // 数字码快速推断市场
+  const n = await TQ.normalizeCode(raw);
+  const code = (n && n.code) ? n.code : raw;
+  const isHK = /\.HK$/i.test(code);
+  $('tLotHint').textContent = isHK
+    ? '港股支持碎股，按实际股数下单'
+    : 'A股按 100 股（1手）递增';
+  $('tQty').step = isHK ? '1' : '100';
+  $('tQty').min = isHK ? '1' : '100';
+  updateTradeQuoteHint(code);
+}
+
+/** 显示现价提示 */
+async function updateTradeQuoteHint(code) {
+  if (!code) return;
+  const hint = $('tQuoteHint');
+  hint.textContent = '载入现价…';
+  try {
+    const q = await api(`/api/v1/market/quote/${encodeURIComponent(code)}`);
+    if (q.code === 0 && q.data) {
+      const d = q.data;
+      hint.innerHTML = `现价 <b>${fmt(d.close)}</b> <span class="${cls(d.change_pct)}">${pct(d.change_pct)}</span> · ${esc(d.stock_name || '')}`;
+      // 市价单模式下自动带出委托价
+      if ($('tType').value === 'market' || !$('tPrice').value) {
+        $('tPrice').value = d.close;
+      }
+    } else {
+      hint.textContent = '未取到行情（可留空按市价下单）';
+    }
+  } catch (e) {
+    hint.textContent = '取行情失败';
+  }
+}
+
+/** 用现价填入委托价 */
+async function useMarketPrice() {
+  const code = $('tCode').value.trim();
+  if (!code) { toast('请先选择标的', 'err'); return; }
+  const q = await api(`/api/v1/market/quote/${encodeURIComponent(code)}`);
+  if (q.code === 0 && q.data) {
+    $('tPrice').value = q.data.close;
+    toast(`已填入现价 ${fmt(q.data.close)}`, 'ok');
+  } else {
+    toast('未取到现价', 'err');
+  }
+}
+
+/** 清空表单 */
+function resetTradeForm() {
+  $('tCode').value = '';
+  $('tPrice').value = '';
+  $('tQty').value = '100';
+  $('tStrategy').value = '';
+  $('tType').value = 'limit';
+  $('tQuoteHint').textContent = '选择标的后显示现价';
+  $('tLotHint').textContent = 'A股按 100 股（1手）递增';
+  $('tQty').step = '100';
+}
+
+/** 刷新交易台全部数据 */
+/**
+ * 📥 持仓录入（v3.3）
+ *
+ * 两个核心能力：
+ *   1. 录入已持仓（价格、股数固定，不走模拟撮合）
+ *   2. 港股成本可用**人民币**录入 —— 录入时锁定汇率，之后汇率变化不改写历史成本
+ */
+let _entryTimer = null;
+
+/**
+ * 成本价专用格式化（保留 4 位小数）
+ * 券商 App 的港股成本是 384.0524 这种精度，2 位会丢信息
+ */
+function fmtCost(n) {
+  if (n === null || n === undefined || isNaN(n)) return '—';
+  const v = Number(n);
+  return (Math.round(v * 10000) / 10000).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+function toggleEntryForm() {
+  const f = $('entryForm');
+  if (!f) return;
+  const on = f.style.display === 'none';
+  f.style.display = on ? '' : 'none';
+  const btn = document.querySelector('#entryCard .card-h .btn.plain');
+  if (btn) btn.textContent = on ? '收起' : '展开';
+  if (on) loadFxRate();
+}
+
+/** 拉汇率（显示当前 HKD/CNY） */
+async function loadFxRate() {
+  const el = $('fxHint');
+  if (!el) return;
+  try {
+    const j = await api('/api/v1/trade/positions/entry/preview?stock_code=00700.HK&cost_price=1');
+    const rate = (j.data || {}).fx_rate;
+    if (rate) el.textContent = `汇率 1 港币 = ${Number(rate).toFixed(4)} 人民币 · 价格与股数固定`;
+  } catch (e) { /* 忽略 */ }
+}
+
+/** 代码输入 → 自动判断币种 + 拉名称 */
+let _entryCodeTimer = null;
+function onEntryCodeInput() {
+  clearTimeout(_entryCodeTimer);
+  _entryCodeTimer = setTimeout(async () => {
+    const raw = ($('eCode') || {}).value || '';
+    const code = raw.trim().toUpperCase();
+    const nameEl = $('eName');
+    if (!nameEl) return;
+    if (!code) { nameEl.textContent = '支持 A 股 / 港股'; return; }
+    // 港股默认用人民币成本（券商 App 口径）
+    const isHK = /\.HK$/.test(code) || /^HK\d{5}$/.test(code) || /^\d{5}$/.test(code);
+    if (isHK && $('eCurrency')) $('eCurrency').value = 'CNY';
+    nameEl.textContent = isHK ? '港股（默认人民币成本）' : 'A 股';
+    onEntryPreview();
+  }, 320);
+}
+
+/** 录入前的换算预览（防抖） */
+function onEntryPreview() {
+  clearTimeout(_entryTimer);
+  _entryTimer = setTimeout(async () => {
+    const box = $('ePreview');
+    if (!box) return;
+    const code = ($('eCode') || {}).value || '';
+    const cost = parseFloat(($('eCost') || {}).value || '0');
+    const qty = parseInt(($('eQty') || {}).value || '0', 10);
+    const cur = ($('eCurrency') || {}).value || 'CNY';
+    if (!code.trim() || !cost || cost <= 0) { box.innerHTML = ''; return; }
+    try {
+      const url = `/api/v1/trade/positions/entry/preview?stock_code=${encodeURIComponent(code.trim())}`
+        + `&cost_price=${cost}&cost_currency=${cur}&quantity=${qty || 0}`;
+      const j = await api(url);
+      const d = j.data || {};
+      if (d.is_hk) {
+        const curLine = d.current_price_native
+          ? `<div class="ep-row"><span>实时价</span><b>${fmt(d.current_price_native)} 港币 ≈ ${fmt(d.current_price_cny)} 元</b></div>`
+          : `<div class="ep-row"><span>实时价</span><b class="dim">获取中…</b></div>`;
+        const pnlLine = d.pnl_pct != null
+          ? `<div class="ep-row"><span>浮动盈亏</span><b class="${d.pnl_pct >= 0 ? 'up' : 'down'}">${d.pnl_pct >= 0 ? '+' : ''}${d.pnl_pct}%</b></div>`
+          : '';
+        box.innerHTML = `<div class="ep-box">
+          <div class="ep-title">💱 换算预览（汇率 ${d.fx_rate_text}）</div>
+          <div class="ep-row"><span>录入成本</span><b>${fmtCost(d.cost_price_input)} ${d.cost_currency}</b></div>
+          <div class="ep-row"><span>折人民币成本</span><b>${fmtCost(d.cost_price_cny)} 元</b></div>
+          <div class="ep-row"><span>折原币成本</span><b>${fmtCost(d.cost_price_native)} 港币</b></div>
+          ${curLine}${pnlLine}
+          ${d.cost_total_cny ? `<div class="ep-row"><span>成本总额</span><b>${money(d.cost_total_cny)}</b></div>` : ''}
+          <div class="ep-note">⚠️ 录入时会锁定当前汇率（${d.fx_rate}），之后汇率波动不会改写你的历史成本。</div>
+        </div>`;
+      } else {
+        box.innerHTML = `<div class="ep-box">
+          <div class="ep-row"><span>录入成本</span><b>${fmtCost(d.cost_price_input)} 元</b></div>
+          ${d.current_price_native ? `<div class="ep-row"><span>实时价</span><b>${fmt(d.current_price_native)} 元</b></div>` : ''}
+          ${d.pnl_pct != null ? `<div class="ep-row"><span>浮动盈亏</span><b class="${d.pnl_pct >= 0 ? 'up' : 'down'}">${d.pnl_pct >= 0 ? '+' : ''}${d.pnl_pct}%</b></div>` : ''}
+        </div>`;
+      }
+    } catch (e) { box.innerHTML = ''; }
+  }, 400);
+}
+
+/** 提交录入 */
+async function submitPositionEntry() {
+  const msg = $('entryMsg');
+  const code = (($('eCode') || {}).value || '').trim();
+  const qty = parseInt(($('eQty') || {}).value || '0', 10);
+  const cost = parseFloat(($('eCost') || {}).value || '0');
+  const cur = ($('eCurrency') || {}).value || 'CNY';
+  if (!code) { toast('请填写股票代码', 'err'); return; }
+  if (!qty || qty <= 0) { toast('请填写股数', 'err'); return; }
+  if (!cost || cost <= 0) { toast('请填写成本价', 'err'); return; }
+  try {
+    const j = await api('/api/v1/trade/positions/entry', {
+      method: 'POST',
+      body: { stock_code: code, quantity: qty, cost_price: cost, cost_currency: cur },
+    });
+    if (j.code !== 0) { toast(j.message || '录入失败', 'err'); if (msg) msg.textContent = ''; return; }
+    toast(j.message || '录入成功', 'ok');
+    if (msg) msg.textContent = j.message || '';
+    $('eCode').value = ''; $('eQty').value = ''; $('eCost').value = '';
+    if ($('eName')) $('eName').textContent = '支持 A 股 / 港股';
+    if ($('ePreview')) $('ePreview').innerHTML = '';
+    await Promise.all([loadPositions(_tradeAcc), loadAccount(), loadRiskStatus(), updateTradeSegSub()]);
+  } catch (e) {
+    toast('录入失败：' + (e.message || e), 'err');
+  }
+}
+
+/** 批量粘贴模式 */
+function bulkEntryMode() {
+  const b = $('bulkEntryBox');
+  if (b) b.style.display = (b.style.display === 'none') ? '' : 'none';
+}
+
+/** 提交批量录入 */
+async function submitBulkEntry() {
+  const raw = ($('bulkText') || {}).value || '';
+  const lines = raw.split('\n').map(s => s.trim()).filter(Boolean);
+  if (!lines.length) { toast('请先粘贴持仓数据', 'err'); return; }
+  const items = [];
+  for (const line of lines) {
+    const parts = line.split(/[,\t，\s]+/).filter(Boolean);
+    if (parts.length < 3) continue;
+    items.push({
+      stock_code: parts[0],
+      quantity: parseInt(parts[1], 10) || 0,
+      cost_price: parseFloat(parts[2]) || 0,
+      cost_currency: (parts[3] || 'CNY').toUpperCase(),
+    });
+  }
+  if (!items.length) { toast('格式不对：每行「代码,股数,成本价[,币种]」', 'err'); return; }
+  try {
+    const j = await api('/api/v1/trade/positions/entry/batch', { method: 'POST', body: { items } });
+    toast(j.message || '批量录入完成', j.code === 0 ? 'ok' : 'err');
+    if (j.code === 0) {
+      const errs = (j.data || {}).errors || [];
+      if (errs.length) toast('失败：' + errs.join('；'), 'err');
+      $('bulkText').value = '';
+      await Promise.all([loadPositions(_tradeAcc), loadAccount(), loadRiskStatus(), updateTradeSegSub()]);
+    }
+  } catch (e) {
+    toast('批量录入失败：' + (e.message || e), 'err');
+  }
+}
+
+/** 修改持仓（复用录入框） */
+async function editPosition(id) {
+  try {
+    const j = await api('/api/v1/trade/positions');
+    const list = (j.data || {}).positions || [];
+    const p = list.find(x => x.id === id);
+    if (!p) { toast('持仓不存在', 'err'); return; }
+    const newQty = prompt(`修改 ${p.stock_name || p.stock_code} 的股数（当前 ${p.quantity}）`, p.quantity);
+    if (newQty === null) return;
+    const newCost = prompt(`修改成本价（人民币，当前 ${p.avg_cost}）`, p.avg_cost);
+    if (newCost === null) return;
+    const body = { quantity: parseInt(newQty, 10), cost_price: parseFloat(newCost), cost_currency: 'CNY' };
+    const r = await api(`/api/v1/trade/positions/${id}/entry`, { method: 'PUT', body });
+    if (r.code !== 0) { toast(r.message || '修改失败', 'err'); return; }
+    toast('已修改', 'ok');
+    await Promise.all([loadPositions(_tradeAcc), loadAccount(), loadRiskStatus(), updateTradeSegSub()]);
+  } catch (e) {
+    toast('修改失败：' + (e.message || e), 'err');
+  }
+}
+
+async function loadTradeAll() {
+  await Promise.all([
+    loadOrders(),
+    loadPositions(_tradeAcc),
+    loadRiskStatus(),
+    updateTradeSegSub(),
+    loadPositionAdvice(false),
+  ]);
+  await refreshTradePicker();
+}
+
+/**
+ * 仓位风控面板（v3.2）
+ *
+ * 展示三项：总敞口 / 单股上限 / 行业集中度
+ * ★ 行业集中度是新增的 —— 10 只票看着分散，但 8 只同一行业就是一笔押注，
+ *   单股 20% 上限挡不住这种「分散幻觉」。
+ */
+async function loadRiskStatus() {
+  const body = $('riskBody');
+  const sub = $('riskSub');
+  if (!body) return;
+  try {
+    const j = await api('/api/v1/risk/status');
+    if (!j || j.code !== 0) {
+      body.innerHTML = `<div class="empty sm"><div class="empty-ico">🛡</div>${esc((j && j.message) || '风控数据不可用')}</div>`;
+      return;
+    }
+    const d = j.data || {};
+    const pl = d.position_limits || {};
+    const sc = pl.sector_concentration || {};
+    const expo = pl.total_exposure || 0;
+    const expoPct = (expo * 100).toFixed(1);
+    const halt = d.is_trading_halted;
+
+    const sectors = sc.by_sector || [];
+    // ★ 单股最大仓位：pl.single_stock_ratio 是**上限**（恒为 0.2），不是实际值。
+    //   实际值用 actual_max_single（后端 v3.2 新增）；没有则退回 single_stock_limit。
+    let singleActual = null;
+    let singleName = '';
+    const ams = d.actual_max_single;
+    if (ams && typeof ams.ratio === 'number') {
+      singleActual = ams.ratio;
+      singleName = ams.stock_code || '';
+    }
+    const secRows = sectors.length
+      ? sectors.map((s) => {
+          const over = s.ratio_of_assets > (sc.limit_ratio || 0.4);
+          const w = Math.min(100, (s.ratio_of_assets / (sc.limit_ratio || 0.4)) * 100);
+          return `<div class="risk-sec">
+            <div class="rs-h"><span class="rs-name">${esc(s.sector)}</span>
+              <span class="rs-val${over ? ' over' : ''}">${(s.ratio_of_assets * 100).toFixed(1)}%</span></div>
+            <div class="rs-bar"><i style="width:${w.toFixed(1)}%;background:${over ? 'var(--red)' : 'var(--blue)'}"></i></div>
+            <div class="rs-sub">${s.stock_count} 只 · 市值 ${fmt(s.market_value, 0)}</div>
+          </div>`;
+        }).join('')
+      : `<div class="empty sm"><div class="empty-ico">📊</div>暂无持仓</div>`;
+
+    body.innerHTML = `
+      ${halt ? `<div class="risk-alert">⛔ 交易已熔断：${esc(d.halt_reason || '')}</div>` : ''}
+      <div class="risk-grid">
+        <div class="risk-kpi"><div class="rk-l">总持仓敞口</div>
+          <div class="rk-v${expo >= 0.8 ? ' bad' : ''}">${expoPct}%</div>
+          <div class="rk-s">上限 80%</div></div>
+        <div class="risk-kpi"><div class="rk-l">单股仓位上限</div>
+          <div class="rk-v">${((pl.single_stock_ratio || 0) * 100).toFixed(0)}%</div>
+          <div class="rk-s">${singleActual !== null
+            ? `实际最高 ${(singleActual * 100).toFixed(1)}%${singleName ? ' · ' + singleName : ''}`
+            : '单只持仓上限'}</div></div>
+        <div class="risk-kpi"><div class="rk-l">最大行业占比</div>
+          <div class="rk-v${sc.is_over_limit ? ' bad' : ''}">${((sc.top_ratio || 0) * 100).toFixed(1)}%</div>
+          <div class="rk-s">${esc(sc.top_sector || '—')} · 上限 ${((sc.limit_ratio || 0.4) * 100).toFixed(0)}%</div></div>
+        <div class="risk-kpi"><div class="rk-l">持仓行业数</div>
+          <div class="rk-v">${sc.sector_count || 0}</div>
+          <div class="rk-s">分散度</div></div>
+      </div>
+      <div class="sec-title" style="margin-top:var(--sp-4)">行业集中度明细</div>
+      <div class="risk-secs">${secRows}</div>`;
+
+    if (sub) {
+      sub.textContent = sc.is_over_limit
+        ? `⚠️ ${sc.top_sector} 集中度过高（${(sc.top_ratio * 100).toFixed(1)}%）`
+        : (sectors.length ? `${sc.sector_count} 个行业 · 最大 ${sc.top_sector} ${(sc.top_ratio * 100).toFixed(1)}%` : '暂无持仓');
+    }
+  } catch (e) {
+    body.innerHTML = `<div class="empty sm"><div class="empty-ico">🛡</div>风控数据加载失败</div>`;
+  }
+}
+
+/** 交易台标的下拉（自选股） */
+async function refreshTradePicker() {
+  const p = $('tCodePicker');
+  if (!p) return;
+  try {
+    const j = await api('/api/v1/watchlist?with_quote=true');
+    const items = (j.data && j.data.items) || [];
+    if (!items.length) {
+      p.innerHTML = '<option value="">自选股为空，请到「⭐ 自选股」页添加</option>';
+      return;
+    }
+    const cur = $('tCode').value.trim();
+    p.innerHTML = '<option value="">— 从自选股选择…</option>' + items.map(i => {
+      const chg = i.change_pct;
+      const chgTxt = (chg == null) ? '' : ` ${chg > 0 ? '+' : ''}${Number(chg).toFixed(2)}%`;
+      return `<option value="${esc(i.stock_code)}">${esc(i.stock_name || i.stock_code)} · ${esc(i.stock_code)}${chgTxt}</option>`;
+    }).join('');
+    if (cur && items.some(i => i.stock_code === cur)) p.value = cur;
+  } catch (e) { /* 忽略 */ }
+}
+
+/** 推演页标的下拉（自选股） */
+async function refreshReplayPicker() {
+  const p = $('rCodePicker');
+  if (!p) return;
+  try {
+    const j = await api('/api/v1/watchlist?with_quote=true');
+    const items = (j.data && j.data.items) || [];
+    if (!items.length) {
+      p.innerHTML = '<option value="">自选股为空，请到「⭐ 自选股」页添加</option>';
+      return;
+    }
+    const cur = $('rCode').value.trim();
+    p.innerHTML = '<option value="">— 从自选股选择…</option>' + items.map(i =>
+      `<option value="${esc(i.stock_code)}">${esc(i.stock_name || i.stock_code)} · ${esc(i.stock_code)}</option>`
+    ).join('');
+    if (cur && items.some(i => i.stock_code === cur)) p.value = cur;
+  } catch (e) { /* 忽略 */ }
+}
+
+async function createOrder() {
+  const code = $('tCode').value.trim();
+  if (!code) { toast('请选择或输入标的代码', 'err'); return; }
+  const qty = +$('tQty').value;
+  if (!qty || qty <= 0) { toast('请填写数量', 'err'); return; }
+  const isMkt = $('tType').value === 'market';
+  const price = isMkt ? null : (+$('tPrice').value || null);
+
+  const body = {
+    stock_code: code,
+    direction: $('tDir').value,
+    price: price,
+    quantity: qty,
+    order_type: $('tType').value,
+    strategy_name: $('tStrategy').value.trim() || '手动模拟',
+  };
+  if (!S.token) { TQ.requireLogin('下单需要先登录'); return; }
+  const j = await api('/api/v1/trade/orders', { method: 'POST', body: JSON.stringify(body) });
+  if (j.code === 0) {
+    const od = j.data || {};
+    TQNotify.push(`委托${od.direction === 'buy' ? '买入' : '卖出'} ${od.stock_code} ${fmt(od.quantity, 0)}股 @ ${fmt(od.filled_price || od.price)}（${od.status === 'filled' ? '已成交' : '待成交'}）`,
+      od.status === 'filled' ? 'ok' : 'info',
+      { tag: '交易台', action: { label: '查看', run: () => go('trade') } });
+    loadTradeAll(); loadAccount();
+  }
+  else toast(j.message || '委托失败', 'err');
+}
+
+async function loadOrders() {
+  const tb = $('ordBody');
+  if (!TBL.ord || !TBL.ord.data.length) showSkeleton('ordBody', 'row', 4);
+  if (!S.token) {
+    tb.innerHTML = `<tr><td colspan="10"><div class="empty"><div class="empty-ico">🔒</div>登录后查看委托</div></td></tr>`;
+    return;
+  }
+  const j = await api('/api/v1/trade/orders');
+  if (TQCore.isNetworkError(j)) {
+    TBL.ord.setData([], 'offline', '后端未连接，请确认服务已启动',
+      { actionText: '重试', onAction: loadOrders });
+    return;
+  }
+  if (j.code !== 0) {
+    TBL.ord.setData([], 'error', j.message || '加载失败',
+      { actionText: '重试', onAction: loadOrders });
+    return;
+  }
+  const list = (j.data || {}).orders || (j.data || {}).items || (Array.isArray(j.data) ? j.data : []);
+  const el = $('ordSummary');
+  if (el) {
+    const pending = list.filter(o => o.status === 'pending').length;
+    const filled = list.filter(o => o.status === 'filled').length;
+    el.textContent = `共 ${list.length} 条 · 待成交 ${pending} · 已成交 ${filled}`;
+  }
+  if (!list.length) {
+    TBL.ord.setData([], 'empty', '暂无委托记录');
+    return;
+  }
+  TBL.ord.setData(list, 'ok');
+}
+
+async function cancelOrder(id) {
+  const j = await api(`/api/v1/trade/orders/${id}/cancel`, { method: 'POST' });
+  if (j.code === 0) { TQNotify.push('委托已撤销', 'info', { tag: '交易台' }); loadOrders(); } else toast(j.message || '撤单失败', 'err');
+}
+
+/** 删除一条委托记录 */
+async function deleteOrder(id) {
+  if (!confirm('确认删除这条委托记录？')) return;
+  const j = await api(`/api/v1/trade/orders/${id}`, { method: 'DELETE' });
+  if (j.code === 0) { toast('委托记录已删除', 'ok'); loadOrders(); }
+  else toast(j.message || '删除失败', 'err');
+}
+
+/** 清空历史委托（保留待成交） */
+async function clearAllOrders() {
+  // ★ v3.4.1 加固：明确告知影响范围 + 二次确认
+  //   这个按钮会清掉全部历史成交委托，**虚拟仓持仓也会随之清空**（成交记录没了，
+  //   下次算平均成本就没依据了）。所以必须让人清楚知道自己在删什么。
+  const warn = `确认清空全部历史委托记录？
+
+· 已成交的委托会被删除（待成交的保留）
+· ⚠️ 虚拟仓的持仓记录也会受影响（成交记录是成本计算依据）
+· 💰 实际账户（实仓）不受影响
+· 此操作不可撤销（但可以从备份恢复）
+
+确定继续吗？`;
+  if (!confirm(warn)) return;
+  if (!confirm('再确认一次：真的要清空吗？')) return;
+  const btn = $('ordClearBtn');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 清空中'; }
+  const j = await api('/api/v1/trade/orders', { method: 'DELETE' });
+  if (btn) { btn.disabled = false; btn.textContent = '🗑 清空历史'; }
+  if (j.code === 0) { toast(j.message || '已清空', 'ok'); loadOrders(); loadPositions(_tradeAcc); loadAccount(); }
+  else toast(j.message || '清空失败', 'err');
+}
+
+/** 删除一条持仓记录 */
+async function deletePosition(id) {
+  if (!confirm('确认删除这条持仓记录？（不会返还资金）')) return;
+  const j = await api(`/api/v1/trade/positions/${id}`, { method: 'DELETE' });
+  if (j.code === 0) { toast('持仓记录已删除', 'ok'); loadPositions(); loadAccount(); }
+  else toast(j.message || '删除失败', 'err');
+}
+
+/**
+ * 加载持仓（v3.4：按账户类型分离）
+ *   account_type = 'virtual' → 虚拟仓持仓表（recBody）
+ *   account_type = 'real'    → 实仓持仓表（realBody）
+ */
+async function loadPositions(accountType) {
+  const at = accountType || 'virtual';
+  const tb = at === 'real' ? $('realBody') : $('recBody');
+  const table = at === 'real' ? null : TBL.rec;
+  if (table && !table.data.length) showSkeleton('recBody', 'row', 3);
+  if (!S.token) {
+    if (tb) tb.innerHTML = `<tr><td colspan="8"><div class="empty"><div class="empty-ico">🔒</div>登录后查看持仓</div></td></tr>`;
+    return;
+  }
+  const j = await api(`/api/v1/trade/positions?account_type=${at}`);
+  if (TQCore.isNetworkError(j)) {
+    if (table) table.setData([], 'offline', '后端未连接，请确认服务已启动', { actionText: '重试', onAction: () => loadPositions(at) });
+    return;
+  }
+  if (j.code !== 0) {
+    if (table) table.setData([], 'error', j.message || '加载失败', { actionText: '重试', onAction: () => loadPositions(at) });
+    return;
+  }
+  const list = (j.data || {}).positions || (j.data || {}).items || (Array.isArray(j.data) ? j.data : []);
+  const mv = (j.data || {}).total_market_value;
+  const pnl = (j.data || {}).total_unrealized_pnl;
+
+  if (at === 'real') {
+    renderRealPositions(list, mv, pnl);
+    return;
+  }
+
+  const sumEl = $('recSummary');
+  if (sumEl) {
+    sumEl.innerHTML = list.length
+      ? `${list.length} 只 · 市值 ${money(mv)} · 浮动盈亏 <span class="${cls(pnl)}">${pnl != null ? money(pnl) : '—'}</span>`
+      : '—';
+  }
+  if (!list.length) {
+    TBL.rec.setData([], 'empty', '暂无虚拟持仓 —— 在上方「模拟操盘」下单后会出现在这里');
+    return;
+  }
+  TBL.rec.setData(list, 'ok');
+}
+
+/**
+ * 实仓排序状态（v3.6.2）
+ *   虎哥需求：「可以排序观察」→ 表头点一下切换排序字段
+ */
+let _realSortKey = 'market_value';
+let _realSortDesc = true;
+let _realAdvice = {};     // stock_code → 建议数据（技术分/目标价/止损）
+
+/** 技术分配色（涨红跌绿：强=红 弱=绿） */
+function realScoreColor(s) {
+  if (s == null) return 'var(--ink3)';
+  if (s >= 62) return 'var(--red)';
+  if (s >= 45) return 'var(--amber)';
+  return 'var(--green)';
+}
+
+/** 给持仓行补充「建议字段」，让排序能按技术分/目标价/止损走 */
+function _withAdviceFields(list) {
+  return list.map(p => {
+    const ad = _realAdvice[p.stock_code] || null;
+    return Object.assign({}, p, {
+      _today_pnl: p.today_pnl != null ? p.today_pnl : null,
+      _score: ad && ad.score != null ? ad.score : null,
+      _target: ad && ad.target_high != null ? ad.target_high : (ad && ad.target_low != null ? ad.target_low : null),
+      _stop: ad && ad.stop_loss != null ? ad.stop_loss : null,
+    });
+  });
+}
+
+/** 按表头切换排序 */
+function sortRealPositions(key) {
+  if (_realSortKey === key) {
+    _realSortDesc = !_realSortDesc;
+  } else {
+    _realSortKey = key;
+    _realSortDesc = true;   // 数值默认从大到小
+  }
+  const tb = $('realBody');
+  if (tb && tb._raw) renderRealRows(tb._raw);
+  // 更新表头箭头
+  document.querySelectorAll('#realTable th.sortable').forEach(th => {
+    th.classList.toggle('sorted', th.dataset.sort === _realSortKey);
+    const base = th.dataset.label || (th.dataset.label = th.textContent.trim());
+    th.textContent = th.dataset.sort === _realSortKey
+      ? base + (_realSortDesc ? ' ↓' : ' ↑')
+      : base;
+  });
+}
+
+/**
+ * 加载实仓「操作建议」（技术分 / 目标价区间 / 止损位 / 建议操作）
+ *
+ * ★ 虎哥需求：「实仓目前没有任何操作的东西，是不是每只股票有建议和目标价位」
+ *   目标价区间 = 支撑位 ~ 压力位（60 日关键位），不是拍脑袋
+ *   止损位     = 现价 - 2×ATR（跌破就走）
+ */
+async function loadPositionAdvice(force) {
+  const at = _tradeAcc || 'real';
+  try {
+    const j = await api(`/api/v1/screener/positions?account_type=${at}`);
+    if (j.code !== 0) return;
+    const items = (j.data || {}).items || [];
+    _realAdvice = {};
+    items.forEach(x => { _realAdvice[x.stock_code] = x; });
+    const tb = $('realBody');
+    if (tb && tb._raw) renderRealRows(tb._raw);
+    const btn = $('adviceState');
+    if (btn) btn.textContent = items.length ? `建议已更新 ${items.length} 只` : '暂无建议';
+  } catch (e) { /* 忽略 */ }
+}
+
+/** 渲染实仓持仓表（含汇总行） */
+function renderRealPositions(list, mv, pnl) {
+  const sum = $('realSummary');
+  if (sum) {
+    sum.innerHTML = list.length
+      ? `${list.length} 只 · 市值 ${money(mv)} · 浮动盈亏 <span class="${cls(pnl)}">${pnl != null ? money(pnl) : '—'}</span>`
+      : '—';
+  }
+  if (!list.length) {
+    const tb0 = $('realBody');
+    if (tb0) tb0.innerHTML = `<tr><td colspan="14"><div class="empty sm"><div class="empty-ico">💰</div>暂无实仓<br><span class="sub">用上方「📥 录入已持仓」添加</span></div></td></tr>`;
+    return;
+  }
+  renderRealRows(list);
+}
+
+/** 渲染实仓行（带建议 + 排序） */
+function renderRealRows(list) {
+  const tb = $('realBody');
+  if (!tb) return;
+  tb._raw = _withAdviceFields(list);
+  const key = _realSortKey, desc = _realSortDesc;
+  const rows = tb._raw.slice().sort((a, b) => {
+    const av = a[key], bv = b[key];
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    const r = (typeof av === 'number' && typeof bv === 'number') ? av - bv : String(av).localeCompare(String(bv));
+    return desc ? -r : r;
+  });
+  tb.innerHTML = rows.map((p) => {
+    const isHK = /\.HK$/i.test(p.stock_code || '') || p.is_hk;
+    const costCell = isHK && p.cost_price_native
+      ? `<td class="num">${fmtCost(p.avg_cost)}<div class="sub2">${fmtCost(p.cost_price_native)} 港币</div></td>`
+      : `<td class="num">${fmtCost(p.avg_cost)}</td>`;
+    const priceCell = isHK && p.current_price_native
+      ? `<td class="num">${fmt(p.current_price)}<div class="sub2">${fmt(p.current_price_native)} 港币</div></td>`
+      : `<td class="num">${fmt(p.current_price)}</td>`;
+    const ad = _realAdvice[p.stock_code] || null;
+    const scoreCell = ad && ad.score != null
+      ? `<td class="num" style="font-weight:700;color:${realScoreColor(ad.score)}">${(ad.score).toFixed(1)}<div class="sub2">${esc(ad.grade || '')}</div></td>`
+      : `<td class="num"><span class="flat">—</span></td>`;
+    const tgtCell = ad && (ad.target_low != null || ad.target_high != null)
+      ? `<td class="num">${ad.target_low != null ? fmt(ad.target_low) : '—'} ~ ${ad.target_high != null ? fmt(ad.target_high) : '—'}<div class="sub2">${ad.upside_pct != null ? `空间 ${ad.upside_pct > 0 ? '+' : ''}${ad.upside_pct}%` : ''}</div></td>`
+      : `<td class="num"><span class="flat">—</span></td>`;
+    const stopCell = ad && ad.stop_loss != null
+      ? `<td class="num">${fmt(ad.stop_loss)}</td>`
+      : `<td class="num"><span class="flat">—</span></td>`;
+    const actCell = ad && ad.action
+      ? `<td class="sub">${esc(ad.action)}${ad.best ? `<div class="sub2">最强 ${esc(ad.best)}</div>` : ''}</td>`
+      : `<td class="sub"><span class="flat">—</span></td>`;
+    // ★ v3.6.6 当日行情三列（今日盈亏 / 今日涨跌 / 成交量额）
+    const q = p.quote || {};
+    const chg = q.change_pct;
+    const todayCell = `<td class="num ${cls(p.today_pnl)}">${p.today_pnl != null ? (p.today_pnl > 0 ? '+' : '') + money(p.today_pnl) : '—'}<div class="sub2">${p.today_pnl_pct != null ? (p.today_pnl_pct > 0 ? '+' : '') + p.today_pnl_pct + '%' : ''}</div></td>`;
+    const chgCell = `<td class="num ${cls(chg)}">${chg != null ? (chg > 0 ? '+' : '') + chg.toFixed(2) + '%' : '—'}<div class="sub2">${q.amplitude != null ? '振幅 ' + q.amplitude.toFixed(1) + '%' : ''}</div></td>`;
+    const volCell = `<td class="num">${q.volume != null ? (q.volume / 10000).toFixed(0) + '万手' : '—'}<div class="sub2">${q.amount != null ? (q.amount / 1e8).toFixed(2) + '亿' : ''}</div></td>`;
+
+    return `<tr>
+      <td class="code">${esc(p.stock_code)} ${isHK ? '<span class="bdg h">港</span>' : ''}<div class="sub2">${esc(p.stock_name || '')}</div></td>
+      <td class="num">${fmt(p.quantity, 0)}</td>
+      ${costCell}
+      ${priceCell}
+      <td class="num">${money(p.market_value)}</td>
+      <td class="num ${cls(p.unrealized_pnl)}">${p.unrealized_pnl != null ? money(p.unrealized_pnl) : '—'}</td>
+      <td class="num ${cls(p.unrealized_pnl_pct)}">${pct(p.unrealized_pnl_pct)}</td>
+      ${todayCell}
+      ${chgCell}
+      ${volCell}
+      ${scoreCell}
+      ${tgtCell}
+      ${stopCell}
+      ${actCell}
+      <td><button class="btn ghost sm" onclick="editPosition(${p.id})">改</button> <button class="btn danger sm" onclick="deletePosition(${p.id})">删</button></td>
+    </tr>`;
+  }).join('');
+}
+
+// ==================== 推演记录 ====================
+async function loadDeductions() {
+  const code = $('recCode').value.trim();
+  const tb = $('dedBody');
+  const j = await api(`/api/v1/llm/deduction/${encodeURIComponent(code)}`);
+  if (j.code !== 0) {
+    tb.innerHTML = `<tr><td colspan="7"><div class="empty">${esc(j.message || '加载失败')}</div></td></tr>`;
+    return;
+  }
+  const list = (j.data || {}).decisions || (j.data || {}).items || [];
+  if (!list.length) {
+    tb.innerHTML = `<tr><td colspan="7"><div class="empty"><div class="empty-ico">🤖</div>暂无推演记录</div></td></tr>`;
+    return;
+  }
+  tb.innerHTML = list.map(d => {
+    const r = d.reasoning || {};
+    const eng = d.engine === 'local' ? '本地' : (d.engine === 'cloud' ? 'MiniMax' : '规则');
+    return `<tr>
+      <td>第 ${d.round_number} 轮</td>
+      <td><span class="bdg ${decC(d.decision)}">${decB(d.decision)}</span></td>
+      <td class="num"><b>${fmt(d.confidence, 1)}</b></td>
+      <td class="sub2">${eng}</td>
+      <td style="white-space:normal;max-width:280px">${esc((r.summary || '').slice(0, 60))}</td>
+      <td style="white-space:normal;max-width:220px;color:#8B0C22" class="sub2">${esc((d.opposite_evidence || '—').slice(0, 50))}</td>
+      <td class="mono sub2">${timeStr(d.created_at)}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ==================== 历史推演 ====================
+// ==================== 历史推演（v2.6：情景概率 + 产业链传导） ====================
+/** 推演标的：下拉选自选股 + 手动输入 */
+function onReplayPickerChange() {
+  const p = $('rCodePicker');
+  if (!p.value) return;
+  $('rCode').value = p.value;
+}
+async function onReplayCodeInput() {
+  const raw = $('rCode').value.trim();
+  if (!raw) return;
+  const n = await TQ.normalizeCode(raw);
+  if (n && n.code) $('rCode').value = n.code;
+}
+
+// ★ v3.6.2 情景选择状态
+let _scenarios = [];
+let _selectedScenario = null;
+let _scenMeta = {};       // 标的名/行业/新闻数（重绘时别丢）
+
+/** 情景概率预估（不跑回测，快速） */
+async function estimateScenarios() {
+  const code = $('rCode').value.trim();
+  if (!code) { toast('请先选择标的', 'err'); return; }
+  const card = $('scenCard');
+  card.style.display = 'block';
+  $('scenList').innerHTML = '<div class="sub" style="padding:10px 0">正在结合新闻计算情景概率…</div>';
+  const j = await api('/api/v1/backtest/scenarios/estimate', {
+    method: 'POST', body: JSON.stringify({ stock_code: code })
+  });
+  if (j.code !== 0) {
+    $('scenList').innerHTML = `<div class="empty" style="color:var(--red)">${esc(j.message || '预估失败')}</div>`;
+    return;
+  }
+  renderScenarios(j.data || {});
+  renderChain((j.data || {}).chain || {});
+  TQ.resizeCharts();
+}
+
+/** 渲染情景概率分布 */
+function renderScenarios(d) {
+  const list = d.scenarios || [];
+  if (!list.length) { $('scenList').innerHTML = '<div class="empty">暂无情景数据</div>'; return; }
+  const sel = d.selected || list[0];
+  // ★ 缓存元信息 —— 重绘列表时（选中情景）只传 scenarios+selected，
+  //   不缓存的话标题栏会变成 "undefined · 未分类 · 0 条"
+  _scenMeta = {
+    ..._scenMeta,                                  // ★ 保留 _userPicked 等标记（别被覆盖重置）
+    stock_name: d.stock_name || _scenMeta.stock_name,
+    stock_code: d.stock_code || _scenMeta.stock_code,
+    industry: d.industry || _scenMeta.industry,
+    news_count: d.news_count != null ? d.news_count : _scenMeta.news_count,
+  };
+  $('scenSub').textContent = `${_scenMeta.stock_name || _scenMeta.stock_code || '—'} · ${_scenMeta.industry || '未分类'} · ${_scenMeta.news_count || 0} 条新闻信号`;
+
+  // 默认选中的情景（概率最大）
+  $('scenSelected').innerHTML = `
+    <div class="status-line">
+      <div>
+        <div class="sec-title" style="margin-bottom:var(--sp-1)">${_selectedScenario && _selectedScenario.key === sel.key && _scenMeta._userPicked ? '你选定的情景' : '默认情景（概率最大）'}</div>
+        <div style="font-size:var(--fs-16);font-weight:700;margin-bottom:5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          ${esc(sel.name)}
+          <span class="bdg ${sel.probability >= 40 ? 'b' : (sel.probability >= 20 ? 'h' : 'n')}">${sel.probability}%</span>
+          <span class="sub">${esc(sel.category)} · ${esc(sel.horizon)}</span>
+        </div>
+        <div style="font-size:var(--fs-13);line-height:1.65;color:var(--ink2)">${esc(sel.desc)}</div>
+        <div style="margin-top:var(--sp-2);font-size:var(--fs-11);color:var(--ink3);line-height:1.7">
+          驱动因子：${esc((sel.drivers || []).join('、'))} ·
+          观测指标：${esc((sel.indicators || []).join('、'))}
+          ${sel.hits && sel.hits.length ? `<br>命中新闻信号：<b style="color:var(--blue)">${esc(sel.hits.join('、'))}</b>` : ''}
+          <div class="hint" style="margin-top:var(--sp-2)">
+            💡 点下面列表里的任一情景即可切换（概率低的也能选），推演会按你选的那一类来推。
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  // 全量概率条
+  const max = Math.max(...list.map(s => s.probability), 1);
+  // ★ v3.6.2 情景可点击选中
+  //   原来只是展示，用户没法选 —— 现在点任意情景即选中（哪怕概率很低也能选），
+  //   选中的会传给「开始推演」，推演就按你选的那个情景来。
+  _scenarios = list;
+  _selectedScenario = sel;
+  $('scenList').innerHTML = `<div class="scn-list">` + list.map((s, i) => `
+    <div class="scn-item${s.key === sel.key ? ' on' : ''}" onclick="selectScenario('${esc(s.key)}')"
+         title="点击选中这个情景，再用下面的「开始推演」">
+      <div>
+        <div class="scn-n">${i + 1}. ${esc(s.name)}
+          <span class="bdg ${s.matched ? 'h' : 'n'}">${esc(s.category)}</span>
+          ${s.matched ? '<span class="bdg b">已命中</span>' : ''}
+          ${s.hits && s.hits.length ? `<span class="sub2">命中：${esc(s.hits.slice(0,3).join('、'))}</span>` : ''}
+        </div>
+        <div class="scn-d">${esc(s.desc)}
+          <span class="sub2">观测：${esc((s.indicators || []).slice(0,4).join('、'))} · 窗口 ${esc(s.horizon)}</span></div>
+      </div>
+      <div>
+        <div class="scn-p">${s.probability}%</div>
+        <div class="scn-bar"><i style="width:${(s.probability / max * 100).toFixed(1)}%"></i></div>
+      </div>
+    </div>`).join('') + `</div>`;
+}
+
+/**
+ * 选中一个情景（v3.6.2）
+ *
+ * ★ 用户需求：「应该先选择情景概率，尽管有些情景概率不大，也可以选择，然后开始推演」
+ *   所以任何情景都能选，选中后「开始推演」会带上这个 key。
+ */
+function selectScenario(key) {
+  if (!key || !_scenarios.length) return;
+  const s = _scenarios.find(x => x.key === key);
+  if (!s) return;
+  _selectedScenario = s;
+  _scenMeta._userPicked = true;
+  // 重绘列表（高亮选中项）—— 带上元信息，别把标题栏覆盖成 undefined
+  renderScenarios({ scenarios: _scenarios, selected: s, ..._scenMeta });
+  // ★ 顶部说明由 renderScenarios 统一渲染（避免两处维护、样式不一致）
+  const btn = $('replayBtn');
+  if (btn) btn.innerHTML = `🚀 开始推演（${esc(s.name)}）`;
+  toast(`已选择情景：${s.name}（${s.probability}%）`, 'ok');
+}
+
+/** 渲染产业链传导 */
+function renderChain(chain) {
+  const card = $('chainCard');
+  if (!chain || !chain.themes || !chain.themes.length) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = 'block';
+  $('chainSub').textContent = `主线：${chain.themes.join(' → ')} · 方向 ${chain.direction}`;
+
+  $('chainSummary').innerHTML = `
+    <div class="status-line ${chain.direction === '利好' ? 'ok' : (chain.direction === '利空' ? 'err' : '')}">
+      ${esc(chain.summary || '')}
+    </div>`;
+
+  const nodes = (chain.nodes || []).filter(n => n.kind !== 'cost_driver');
+  const costNodes = (chain.nodes || []).filter(n => n.kind === 'cost_driver');
+
+  $('chainBody').innerHTML = `<div class="chain-flow">` + nodes.map((n) => `
+    <div class="chain-node">
+      <span class="chain-lv">L${n.level}</span>
+      <div style="min-width:0;flex:1">
+        <div class="chain-th">${esc(n.theme)}
+          <span class="chain-tag ${n.direction === '利好' ? 'bdg b' : (n.direction === '利空' ? 'bdg s' : 'bdg n')}">${esc(n.direction || '')}</span>
+          ${n.hits && n.hits.length ? `<span class="sub2">信号：${esc(n.hits.slice(0,4).join('、'))}</span>` : ''}
+        </div>
+        <div class="chain-lg">${esc(n.detail || '')}</div>
+        <div class="row" style="gap:16px;margin-top:7px">
+          <div style="min-width:0">
+            <div class="sec-title" style="margin-bottom:var(--sp-1)">↑ 受益环节</div>
+            <div class="row" style="gap:4px">${(n.upstream || []).map(x => `<span class="bdg n">${esc(x)}</span>`).join('') || '<span class="sub2">—</span>'}</div>
+          </div>
+          <div style="min-width:0">
+            <div class="sec-title" style="margin-bottom:var(--sp-1)">↓ 受影响 / 成本端</div>
+            <div class="row" style="gap:4px">${(n.downstream || []).map(x => `<span class="bdg h">${esc(x)}</span>`).join('') || '<span class="sub2">—</span>'}</div>
+          </div>
+        </div>
+      </div>
+    </div>`).join('') + `</div>` + (costNodes.length ? `
+    <div class="status-line" style="background:var(--amber-l);border-color:#F5D9AE;margin-top:var(--sp-3);margin-bottom:0">
+      <div>
+        <b>⚠ 成本端传导（对用铜 / 用能企业的毛利冲击）</b>
+        <div style="font-size:var(--fs-12);color:var(--ink2);margin-top:var(--sp-1);line-height:1.7">
+          ${costNodes.map(n => `<div>· ${esc(n.label)} 涨价 → <b>${esc(n.theme)}</b> 中游毛利率承压</div>`).join('')}
+        </div>
+      </div>
+    </div>` : '');
+}
+
+async function runReplay() {
+  const code = $('rCode').value.trim();
+  const scene = $('rScene').value;
+  let start = $('rStart').value, end = $('rEnd').value;
+  const scenes = {
+    '2015': ['2015-06-12', '2015-08-26'], '2020': ['2020-01-20', '2020-03-23'],
+    '2024': ['2024-01-22', '2024-02-05'], '2018': ['2018-03-22', '2018-10-19'],
+  };
+  if (scene && scenes[scene]) { [start, end] = scenes[scene]; $('rStart').value = start; $('rEnd').value = end; }
+  if (!code) { toast('请选择标的', 'err'); return; }
+  const out = $('replayOut');
+  // ★ v3.6.3 记住按钮的文档绝对位置
+  //   ★ 必须在**清空结果区之前**记 —— 清空后页面高度骤降，按钮位置会变
+  const _btn0 = $('replayBtn');
+  const _btnAnchor = _btn0 ? (_btn0.getBoundingClientRect().top + window.scrollY) : null;
+  out.innerHTML = `<div class="empty"><span class="spin dark"></span><br>回放历史行情 · 计算情景概率 · 产业链传导 · 模拟决策…</div>`;
+  // ★ v3.6.2 带上用户选中的情景（没选就由后端取概率最大者）
+  const chosen = _selectedScenario && _selectedScenario.key ? _selectedScenario.key : null;
+  // ★ v3.6.2 快速推演：跳过 AI 推理（几秒出结果，不烧额度）
+  const fast = ($('rFast') || {}).checked;
+  const btnEl = $('replayBtn');
+  if (btnEl) { btnEl.disabled = true; btnEl.innerHTML = '<span class="spin"></span> 推演中…'; }
+  let j;
+  try {
+    j = await api('/api/v1/backtest/replay', {
+      method: 'POST', body: JSON.stringify({
+        stock_code: code, start_date: start, end_date: end,
+        scene: scene || null, scenario: chosen,
+        use_llm: !fast,
+      })
+    });
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = `🚀 开始推演${chosen ? '（' + (_selectedScenario.name || '') + '）' : ''}`; }
+  }
+  if (j.code !== 0) {
+    out.innerHTML = `<div class="empty" style="color:var(--red)">推演失败：${esc(j.message || '')}</div>`;
+    return;
+  }
+  const d = j.data || {};
+
+  // 情景概率 + 产业链
+  if (d.scenarios && d.scenarios.length) {
+    $('scenCard').style.display = 'block';
+    renderScenarios({
+      scenarios: d.scenarios, selected: d.selected_scenario,
+      stock_name: d.stock_name, stock_code: d.stock_code,
+      industry: d.industry, news_count: (d.news || {}).total || 0,
+    });
+  }
+  if (d.chain) renderChain(d.chain);
+
+  // 新闻摘要
+  const news = d.news || {};
+  const stockNews = news.stock_news || [];
+  const dailyBrief = news.daily_brief || '';
+
+  // ★ v3.6.2 结果区顶部明确显示「本次推演用的是哪个情景」
+  // ★ v3.6.3 加「本情景的预期与纪律」—— 同一只票在不同情景下，
+  //   预期收益/容忍回撤/仓位上限/重点指标都不同，结论因此不会趋同
+  // ★ v3.6.3 渲染完成后滚动：让「开始推演」按钮停在视口顶部，结果就在它正下方
+  //   （推演前滚会过头 —— 那时结果区还是空的、卡片很矮）
+  setTimeout(() => {
+    if (_btnAnchor == null) return;
+    // ★ 用渲染前记录的锚点位置（绝对坐标）滚动 → 按钮停在视口顶部，结果就在它正下方
+    window.scrollTo(0, Math.max(0, _btnAnchor - 72));   // 72px 避开吸顶导航
+  }, 80);
+
+  const usedScen = d.selected_scenario || null;
+  const oc = (d.scenario_outlook || {});
+  const outlookRow = (oc && oc.ret) ? `
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:var(--sp-2);margin-top:var(--sp-3)">
+      <div style="background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:var(--sp-2) var(--sp-3)">
+        <div class="sub2">本情景预期收益</div>
+        <div style="font-size:var(--fs-14);font-weight:700;color:${oc.ret[0] >= 0 ? 'var(--red)' : 'var(--green)'}">
+          ${oc.ret[0]}% ~ ${oc.ret[1]}%</div>
+      </div>
+      <div style="background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:var(--sp-2) var(--sp-3)">
+        <div class="sub2">可容忍最大回撤</div>
+        <div style="font-size:var(--fs-14);font-weight:700;color:var(--ink)">${oc.dd}%</div>
+      </div>
+      <div style="background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:var(--sp-2) var(--sp-3)">
+        <div class="sub2">单票仓位上限</div>
+        <div style="font-size:var(--fs-14);font-weight:700;color:var(--ink)">${oc.pos}%</div>
+      </div>
+      <div style="background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:var(--sp-2) var(--sp-3)">
+        <div class="sub2">重点观察指标</div>
+        <div style="font-size:var(--fs-12);font-weight:600;color:var(--ink)">${esc(oc.focus || '')}</div>
+      </div>
+    </div>` : '';
+  const scenBanner = usedScen ? `
+    <div class="status-line" style="margin-bottom:var(--sp-3);background:var(--bg-2);
+         border-left:3px solid var(--blue);border-radius:0 var(--r) var(--r) 0;padding:var(--sp-3) var(--sp-4)">
+      <div>
+        <div class="sec-title" style="margin-bottom:var(--sp-1)">本次推演使用的情景</div>
+        <div style="font-size:var(--fs-16);font-weight:700;margin-bottom:5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          ${esc(usedScen.name)}
+          <span class="bdg ${usedScen.probability >= 40 ? 'b' : (usedScen.probability >= 20 ? 'h' : 'n')}">${usedScen.probability}%</span>
+          <span class="sub">${esc(usedScen.category || '')} · ${esc(usedScen.horizon || '')}</span>
+        </div>
+        <div style="font-size:var(--fs-13);line-height:1.65;color:var(--ink2)">${esc(usedScen.desc || '')}</div>
+        ${outlookRow}
+      </div>
+    </div>` : '';
+
+  out.innerHTML = `
+    ${scenBanner}
+    <div class="kpis" style="margin-bottom:var(--sp-3)">
+      <div class="kpi"><div class="kpi-l">区间涨跌</div>
+        <div class="kpi-v ${cls(d.period_return)}">${pct(d.period_return)}</div>
+        <div class="kpi-d sub">${start} → ${end}</div></div>
+      <div class="kpi"><div class="kpi-l">区间最高</div><div class="kpi-v">${fmt(d.period_high)}</div></div>
+      <div class="kpi"><div class="kpi-l">区间最低</div><div class="kpi-v">${fmt(d.period_low)}</div></div>
+      <div class="kpi"><div class="kpi-l">最大回撤</div><div class="kpi-v down">${d.max_drawdown != null ? Math.abs(Number(d.max_drawdown)).toFixed(2) + '%' : '—'}</div></div>
+    </div>
+    <div style="padding:13px;background:#FAFBFC;border-radius:9px;font-size:var(--fs-13);line-height:1.7">
+      <div style="font-weight:650;margin-bottom:var(--sp-1)">🤖 AI 情景推演结论</div>
+      <div style="white-space:pre-wrap">${esc(d.llm_conclusion || '本次推演未触发 LLM 分析（历史数据不足以生成完整推演）')}</div>
+    </div>
+    ${(d.key_points && d.key_points.length) ? `
+    <div style="margin-top:var(--sp-3);padding:12px;background:#FAFBFC;border-radius:9px">
+      <div style="font-weight:650;margin-bottom:var(--sp-1);font-size:var(--fs-13)">📍 区间关键节点</div>
+      <div style="font-size:var(--fs-13);line-height:1.8;color:var(--ink2)">
+        ${d.key_points.map(k => `<div>· ${esc(k)}</div>`).join('')}
+      </div>
+    </div>` : ''}
+    ${(stockNews.length || dailyBrief) ? `
+    <div style="margin-top:var(--sp-3);padding:12px;background:#FAFBFC;border-radius:9px">
+      <div style="font-weight:650;margin-bottom:var(--sp-1);font-size:var(--fs-13)">📰 推演时点的新闻输入</div>
+      ${stockNews.length ? `<div style="font-size:var(--fs-13);line-height:1.8;color:var(--ink2)">
+        ${stockNews.slice(0,5).map(n => `<div>· [${esc((n.date||'').slice(0,10))}] ${esc(n.title)}</div>`).join('')}
+      </div>` : ''}
+      ${dailyBrief ? `<div style="margin-top:var(--sp-2);font-size:var(--fs-11);color:var(--ink3);line-height:1.7;white-space:pre-wrap">${esc(dailyBrief.slice(0,600))}</div>` : ''}
+    </div>` : ''}`;
+  TQ.resizeCharts();
+}
+
+// ==================== 事件流 ====================
+async function loadEvents() {
+  const box = $('evBox');
+  if (!box) return;
+  const j = await api('/api/v1/intelligence/events?limit=20');
+  if (TQCore.isNetworkError(j)) {
+    TQCore.stateBlock('evBox', 'offline', '后端未连接', { actionText: '重试', onAction: loadEvents });
+    return;
+  }
+  if (j.code !== 0) {
+    TQCore.stateBlock('evBox', 'error', j.message || '加载失败',
+      { actionText: '重试', onAction: loadEvents });
+    return;
+  }
+  const list = (j.data || {}).events || (j.data || {}).items || [];
+  if (!list.length) {
+    TQCore.stateBlock('evBox', 'empty', '暂无情报事件（情报采集器接入后实时推送）');
+    return;
+  }
+  const colors = { macro: '#7C3AED', news: '#005BAC', announcement: '#E8890C', fund_flow: '#00A86B', tech_signal: '#0891B2' };
+  box.innerHTML = list.map(e => {
+    const c = colors[e.source_type] || '#005BAC';
+    const impact = e.impact_score ? `<span class="bdg n" style="margin-left:var(--sp-1)">影响 ${fmt(e.impact_score, 1)}</span>` : '';
+    return `<div class="ev" style="border-left-color:${c}">
+      <div class="ev-time">${timeStr(e.created_at)} · ${esc(e.source_type || '事件')}${impact}</div>
+      <div class="ev-txt">${esc(e.title || e.content || '—')}</div>
+    </div>`;
+  }).join('');
+}
+
+// ==================== 引擎状态 ====================
+let _engineInfo = { local: {}, cloud: {}, stats: {} };
+
+/** 打开引擎状态面板并刷新 */
+async function showEngineConfig() {
+  openModal('engineModal');
+  await checkEngines();
+}
+
+/**
+ * 检测三个引擎（本地模型 / 在线模型 1 / 在线模型 2）可用性并刷新面板
+ *
+ * 后端 /llm/health 返回 models[] —— 统一结构：
+ *   { key, name, role, model, available, status, purpose }
+ * 这里是「本地模型」在前、「在线模型 1/2」在后的固定顺序。
+ */
+async function checkEngines() {
+  const set = (id, txt, ok) => {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = txt;
+    el.style.color = ok === true ? 'var(--green)' : (ok === false ? 'var(--ink3)' : '');
+  };
+  try {
+    const r = await fetch(S.base + '/llm/health');
+    const j = await r.json();
+    _engineInfo = j || {};
+
+    // 优先用 models[]（三引擎），老后端则退回 local/cloud
+    const models = Array.isArray(j.models) && j.models.length ? j.models : null;
+    // 模型名过长时截断（本地模型名可能 50+ 字符）
+    const short = (m, n) => {
+      const s = m || '';
+      return s.length > n ? s.slice(0, n) + '…' : s;
+    };
+    if (models) {
+      const local = models.find((m) => m.role === 'local') || {};
+      const onlines = models.filter((m) => m.role === 'cloud');
+      set('engLocal', `${short(local.model, 34) || 'LM Studio'} · ${local.available ? '可用' : '不可用'}`,
+          !!local.available);
+      set('engCloud1', onlines[0]
+          ? `${onlines[0].model || 'MiniMax'} · ${onlines[0].available ? '可用' : (onlines[0].status || '不可用')}`
+          : '未配置',
+          onlines[0] ? !!onlines[0].available : false);
+      set('engCloud2', onlines[1]
+          ? `${onlines[1].model || 'MiniMax'} · ${onlines[1].available ? '可用' : (onlines[1].status || '不可用')}`
+          : '未配置',
+          onlines[1] ? !!onlines[1].available : false);
+
+      const usable = models.filter((m) => m.available);
+      const names = usable.map((m) => m.name).join(' / ');
+      set('engPick', usable.length ? names : '暂无可用引擎', usable.length > 0);
+    } else {
+      // 兼容旧后端
+      const L = j.local || {}, C = j.cloud || {};
+      set('engLocal', `${L.model || 'LM Studio'} · ${L.available ? '可用' : '不可用'}`, L.available);
+      set('engCloud1', `${C.model || 'MiniMax M3'} · ${C.available ? '可用' : '未配置'}`, C.available);
+      set('engCloud2', '未配置', false);
+      set('engPick', (L.available || C.available)
+        ? (C.available ? '在线 MiniMax M3' : '本地 Qwen3.6-35B')
+        : '暂无可用引擎', L.available || C.available);
+    }
+
+    const rt = j.routing_mode || '';
+    const routeTxt = { auto: '智能路由（云端优先）', local: '仅本地模型',
+                       cloud: '仅在线模型' }[rt] || rt;
+    set('engRoute', routeTxt, true);
+  } catch (e) {
+    set('engLocal', '后端未连接', false);
+    set('engCloud1', '后端未连接', false);
+    set('engCloud2', '后端未连接', false);
+    set('engPick', '—', false);
+  }
+}
+
+/** 顶栏登录按钮：本地单用户模式下展示当前身份与登出入口 */
+function showLogin() {
+  const m = $('loginModal');
+  if (m) { m.classList.add('on'); return; }
+  // 本地单用户模式：无登录弹窗，展示身份信息
+  const name = (S.user && (S.user.username || S.user.nickname)) || 'tiger';
+  const btn = $('loginBtn');
+  if (btn) btn.title = `当前用户：${name}（本地单用户模式）`;
+  toast(`本地单用户模式：当前用户 ${name}，无需登录`, 'ok');
+}
+
+async function checkEngine() {
+  try {
+    const r = await fetch(S.base + '/llm/health');
+    const j = await r.json();
+    const models = Array.isArray(j.models) && j.models.length ? j.models : null;
+    const ok = models ? models.some((m) => m.available)
+                      : ((j.local || {}).available || (j.cloud || {}).available);
+    $('enginePill').querySelector('.dot').className = 'dot' + (ok ? '' : ' off');
+    if (models) {
+      const local = models.find((m) => m.role === 'local');
+      const onlines = models.filter((m) => m.role === 'cloud');
+      const cut = (s, n) => { const t = String(s || ''); return t.length > n ? t.slice(0, n) + '…' : t; };
+      $('engineTxt').textContent = ok
+        ? (onlines.some((m) => m.available) ? '在线 MiniMax' : '本地模型')
+        : '引擎离线';
+      $('enginePill').title = models.map((m) =>
+        `${m.name} ${cut(m.model, 40)}: ${m.available ? '可用' : (m.status || '不可用')}`
+      ).join('\n') + `\n今日在线调用 ${j.stats?.daily_cloud_calls || 0} 次 · 花费 ¥${j.stats?.daily_cloud_cost || 0}`;
+    } else {
+      const L = j.local || {}, C = j.cloud || {};
+      $('engineTxt').textContent = ok ? (L.available ? '本地 Qwen' : 'MiniMax M3') : '引擎离线';
+      $('enginePill').title =
+        `本地 ${L.model || ''}: ${L.available ? '可用' : '不可用'}\n` +
+        `在线 ${C.model || ''}: ${C.available ? '可用' : '未配置'}\n` +
+        `今日在线调用 ${j.stats?.daily_cloud_calls || 0} 次 · 花费 ¥${j.stats?.daily_cloud_cost || 0}`;
+    }
+  } catch (e) {
+    $('enginePill').querySelector('.dot').className = 'dot off';
+    $('engineTxt').textContent = '后端未连接';
+    $('enginePill').title = '后端未连接，请确认已启动（cd backend && ./run.sh）';
+  }
+}
+
+// ==================== 初始化 ====================
+(async function init() {
+  const saved = localStorage.getItem('tq_refresh');
+  if (saved) {
+    try {
+      Object.assign(RF, JSON.parse(saved));
+      $('rfGlobal').value = RF.global; $('rfLLM').value = RF.llm;
+      $('rfIdx').value = RF.idx || ''; $('rfLow').checked = !!RF.low; $('rfPush').checked = !!RF.push;
+    } catch (e) { }
+  }
+
+  initTables();
+
+  TQ.ensureLoginModal();
+  TQ.updateLoginUI();
+
+  // 全局错误提示（v1.6）：JS 异常 / Promise 拒绝 / 网络异常
+  let lastErrMsg = '', lastErrAt = 0;
+  TQCore.onError((kind, message) => {
+    if (kind === 'offline') { toast('网络已断开', 'err'); return; }
+    if (kind === 'online') { toast('网络已恢复', 'ok'); return; }
+    const now = Date.now();
+    if (message === lastErrMsg && now - lastErrAt < 4000) return;  // 4 秒内同消息只提示一次
+    lastErrMsg = message; lastErrAt = now;
+    toast('出错了：' + String(message).slice(0, 60), 'err');
+    console.error('[TQ]', kind, message);
+  });
+
+  // 登录态事件
+  document.addEventListener('tq:login', () => {
+    loadWatchlist(true); loadPositions(); loadOrders(); loadAccount(); loadEvents();
+  });
+  document.addEventListener('tq:logout', () => {
+    loadWatchlist(); loadPositions(); loadOrders();
+  });
+
+  await checkEngine();
+  await loadIndices();
+  restartTimer();
+
+  if (S.token) {
+    loadWatchlist(true); loadPositions(); loadOrders(); loadEvents(); loadAccount();
+  } else {
+    // ★ 核心修复：未登录时明确提示并弹登录框（原来静默什么都不做 → 看起来像"加载失败"）
+    loadWatchlist(); loadPositions(); loadOrders();
+    setTimeout(() => TQ.requireLogin('登录后即可查看自选股、持仓、委托与 AI 深度研判'), 400);
+  }
+  setInterval(checkEngine, 30000);
+
+  // v2.3 · 页面重新可见时立即刷新（避免看到过期数据）
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    restartTimer();
+    if (S.token) refreshCurrent();
+  });
+})();
+
+/* ==================== 深度研判（并入驾驶舱） ==================== */
+
+/* 🐯 深度研判中心 —— 公共能力见 vendor/tq-common.js */
+// 公共解构已在驾驶舱主脚本中声明，此处复用全局变量
+
+
+// ==================== 决策横幅 ====================
+function deepRenderVerdict(d) {
+  const r = d.reasoning || {};
+  const eng = d.engine === 'local' ? '本地模型'
+    : (d.engine === 'cloud' ? '在线 MiniMax' : '规则引擎');
+  // ★ v3.2 缓存标识：让用户知道这是缓存结果（省了额度，但不是刚算的）
+  const cacheTag = d.cached
+    ? `<span class="v-cache" title="命中研判缓存（${d.cache_age_seconds || 0} 秒前的结果，未消耗 AI 额度）">⚡ 缓存 · ${d.cache_age_seconds || 0}s 前</span>`
+    : '';
+  $('dverdict').innerHTML = `<div class="verdict">
+    <div class="verdict-l">
+      <div class="v-label">${esc(d.stock_name || '')} · ${esc(d.stock_code)} · 第${d.round_number}轮研判 ${cacheTag}</div>
+      <div class="v-dec">${decB(d.decision)} <span style="font-size:var(--fs-15);font-weight:400;opacity:.8">${fmt(d.current_price)}（${pct(d.change_pct)}）</span></div>
+      <div class="v-sum">${esc(r.summary || '')}</div>
+    </div>
+    <div class="verdict-r">
+      <div class="vstat"><div class="n">${fmt(d.confidence, 1)}</div><div class="l">置信度</div></div>
+      <div class="vstat"><div class="n">${fmt(d.weighted_score)}</div><div class="l">加权综合分</div></div>
+      <div class="vstat"><div class="n" style="font-size:var(--fs-15)">${esc(eng)}</div><div class="l">推理引擎</div></div>
+    </div>
+  </div>`;
+}
+
+// ==================== 九维卡片 ====================
+const DEEP_COLORS = ['#005BAC', '#00A86B', '#C8102E', '#E8890C', '#7C3AED', '#0891B2', '#DB2777', '#0891B2', '#6B7280'];
+function deepRenderDims(d) {
+  const labels = d.dimension_labels || {};
+  const weights = d.dimension_weights || {};
+  const details = d.dimension_details || {};
+  $('ddims').innerHTML = Object.entries(d.dimension_scores || {}).map(([k, v], i) => {
+    const det = details[k] || {};
+    const basis = (det.basis || []).slice(0, 2).join('；');
+    const risks = (det.risks || []).slice(0, 1).join('；');
+    const c = DEEP_COLORS[i % DEEP_COLORS.length];
+    return `<div class="dim">
+      <div class="dim-h">
+        <span class="dim-n">${esc(labels[k] || k)}<span class="dim-w">权重${Math.round((weights[k] || 0) * 100)}%</span></span>
+        <span class="dim-s" style="color:${c}">${fmt(v, 1)}</span>
+      </div>
+      <div class="bar"><i style="width:${v * 10}%;background:${c}"></i></div>
+      <div class="dim-b">${esc(basis || '数据不足')}</div>
+      ${risks ? `<div class="dim-r">⚠ ${esc(risks)}</div>` : ''}
+      <div class="dim-t">${esc(det.data_status || '')}</div>
+    </div>`;
+  }).join('') || '<div class="empty">无评分数据</div>';
+}
+
+// ==================== 指标卡片 ====================
+const DEEP_IND_LABELS = {
+  ma5: 'MA5', ma10: 'MA10', ma20: 'MA20', ma60: 'MA60', macd: 'MACD-DIF', macd_signal: 'MACD-DEA',
+  macd_hist: 'MACD柱', rsi14: 'RSI14', atr: 'ATR', atr_pct: 'ATR%', boll_upper: '布林上轨',
+  boll_mid: '布林中轨', boll_lower: '布林下轨', volatility_annual: '年化波动率%',
+  max_drawdown_60d: '60日最大回撤%', return_5d: '5日收益%', return_20d: '20日收益%',
+  return_60d: '60日收益%', volume_ratio: '量比', volume_state: '量能状态',
+  ma_alignment: '均线排列', trend: '趋势', vol_state: '波动状态', data_points: 'K线样本',
+  current_price: '现价', change_pct: '涨跌幅%', intraday_range: '日内振幅%',
+};
+function deepRenderIndicators(d) {
+  const ind = d.indicators || {};
+  const skip = new Set(['current_price', 'change_pct', 'prev_close', 'amount']);
+  $('dinds').innerHTML = Object.entries(ind)
+    .filter(([k, v]) => v !== null && v !== undefined && !skip.has(k))
+    .map(([k, v]) => {
+      const isPct = /return|pct|drawdown|volatility/.test(k);
+      const disp = typeof v === 'number' ? (isPct ? pct(v) : fmt(v, 2)) : v;
+      let color = '';
+      if (typeof v === 'number' && /return/.test(k)) color = cls(v);
+      return `<div class="ind"><div class="ind-l">${esc(DEEP_IND_LABELS[k] || k)}</div>
+        <div class="ind-v ${color}">${esc(disp)}</div></div>`;
+    }).join('') || '<div class="empty">无指标数据</div>';
+}
+
+// ==================== 风险表 ====================
+function deepRenderRisks(d) {
+  const rs = d.risk_signals || [];
+  $('driskSub').textContent = rs.length + ' 条信号';
+  if (!rs.length) {
+    $('drisks').innerHTML = '<tr><td colspan="4"><div class="empty">未发现风险信号</div></td></tr>';
+    return;
+  }
+  const lv = { critical: ['b', '严重'], warning: ['h', '警告'], pending: ['n', '待查'], info: ['p', '提示'] };
+  $('drisks').innerHTML = rs.map(r => {
+    const m = lv[r.level] || ['n', r.level];
+    return `<tr><td><span class="bdg ${m[0]}">${m[1]}</span></td>
+      <td><b>${esc(r.signal)}</b><div class="sub">${esc(r.category || '')}</div></td>
+      <td>${esc(r.basis || '')}</td><td class="sub">${esc(r.source || '')}</td></tr>`;
+  }).join('');
+}
+
+// ==================== 估值方法表 ====================
+function deepRenderVals(d) {
+  const vs = d.valuation_methods || [];
+  if (!vs.length) {
+    $('dvals').innerHTML = '<tr><td colspan="3"><div class="empty">无匹配结果</div></td></tr>';
+    return;
+  }
+  $('dvals').innerHTML = vs.map(v => `<tr>
+    <td><span class="bdg p">${esc(v.method)}</span></td>
+    <td>${esc(v.reason || '')}</td>
+    <td class="sub">${esc(v.suitable_for || '')}<br><span style="color:var(--red)">不适合：${esc(v.not_suitable_for || '')}</span></td>
+  </tr>`).join('');
+}
+
+// ==================== LLM 内容 ====================
+function deepRenderLLM(d) {
+  const r = d.reasoning || {};
+  const da = r.dimension_analysis || {};
+  const risks = r.risks || [];
+  const tp = r.trading_plan || {};
+  $('dllmSub').textContent = (d.engine || '') + ' · ' + (d.fallback ? '（降级输出）' : '完整研判');
+
+  const daHtml = Object.entries(da).map(([k, v]) =>
+    `<div class="da"><div class="da-n">${esc(k)}</div><div class="da-t">${esc(v)}</div></div>`).join('');
+  const riskHtml = risks.map(x => `<tr><td><b>${esc(x.risk || '')}</b></td><td>${esc(x.trigger || '')}</td><td>${esc(x.action || '')}</td></tr>`).join('');
+  const planHtml = (tp && Object.keys(tp).length) ? `
+    <div class="sec-title" style="margin-top:var(--sp-3)">操作纪律</div>
+    <div class="plan">
+      <div class="plan-i"><div class="plan-l">建议仓位</div><div class="plan-v">${tp.position_pct !== undefined ? tp.position_pct + '%' : '—'}</div></div>
+      <div class="plan-i"><div class="plan-l">买入区间</div><div class="plan-v" style="font-size:var(--fs-15)">${tp.entry_low || '—'}~${tp.entry_high || '—'}</div></div>
+      <div class="plan-i"><div class="plan-l">止损位</div><div class="plan-v" style="color:var(--red)">${tp.stop_loss || '—'}</div></div>
+      <div class="plan-i"><div class="plan-l">目标位</div><div class="plan-v" style="color:var(--green)">${tp.target || '—'}</div></div>
+    </div>
+    <div class="ind-grid">
+      <div class="ind"><div class="ind-l">持有周期</div><div class="ind-v" style="font-size:var(--fs-14)">${esc(tp.holding_period || '—')}</div></div>
+      <div class="ind"><div class="ind-l">离场条件</div><div class="ind-v" style="font-size:var(--fs-13);font-weight:500">${esc(tp.exit_condition || '—')}</div></div>
+    </div>` : '';
+
+  $('dllmOut').innerHTML = `
+    <div class="sec-title">核心判断</div>
+    <div style="font-size:var(--fs-15);font-weight:600;line-height:1.7;margin-bottom:var(--sp-3)">${esc(r.summary || '—')}</div>
+    ${daHtml ? `<div class="sec-title">九维逐维拆解</div><div class="dim-analysis">${daHtml}</div>` : ''}
+    ${riskHtml ? `<div class="sec-title" style="margin-top:var(--sp-4)">关键风险（概率×影响排序）</div>
+      <div class="scroll"><table><thead><tr><th style="width:38%">风险</th><th>触发条件</th><th>应对动作</th></tr></thead>
+      <tbody>${riskHtml}</tbody></table></div>` : ''}
+    ${planHtml}
+    ${d.opposite_evidence ? `<div class="sec-title" style="margin-top:var(--sp-4)">反面证据</div>
+      <div style="background:var(--red-l);padding:12px 14px;border-radius:8px;color:#8B0C22;font-size:var(--fs-13);line-height:1.65">${esc(d.opposite_evidence)}</div>` : ''}
+    ${d.confidence_correction ? `<div class="sec-title" style="margin-top:var(--sp-4)">置信度修正链路</div>
+      <div class="ind-grid">
+        <div class="ind"><div class="ind-l">模型自评基数</div><div class="ind-v">${fmt(d.confidence_correction.base, 1)}</div></div>
+        <div class="ind"><div class="ind-l">数据完整性</div><div class="ind-v">×${fmt(d.confidence_correction.data_factor, 2)}</div></div>
+        <div class="ind"><div class="ind-l">波动惩罚</div><div class="ind-v">×${fmt(d.confidence_correction.volatility_factor, 2)}</div></div>
+        <div class="ind"><div class="ind-l">评分共识</div><div class="ind-v">×${fmt(d.confidence_correction.consensus_factor, 2)}</div></div>
+        <div class="ind"><div class="ind-l">维度覆盖</div><div class="ind-v">×${fmt(d.confidence_correction.coverage_factor, 2)}</div></div>
+        <div class="ind"><div class="ind-l">最终置信度</div><div class="ind-v" style="color:var(--blue)">${fmt(d.confidence, 1)}</div></div>
+      </div>` : ''}`;
+}
+
+// ==================== 公司新闻 + 产业链传导（v2.6） ====================
+function deepRenderNews(d) {
+  const news = d.news || {};
+  const card = $('dnewsCard');
+  const stockNews = news.stock_news || [];
+  const brief = news.daily_brief || '';
+  const chain = news.chain || {};
+
+  if (!stockNews.length && !brief && !(chain.themes || []).length) {
+    if (card) card.style.display = 'none';
+    return;
+  }
+  if (card) card.style.display = '';
+  $('dnewsSub').textContent = `${news.industry || '未分类'} · ${news.total || 0} 条新闻信号`;
+
+  // 公司新闻
+  let html = '';
+  if (stockNews.length) {
+    html += `<div style="font-size:var(--fs-12);color:var(--ink3);font-weight:600;margin-bottom:var(--sp-2)">公司新闻（东方财富个股新闻）</div>
+      <div style="font-size:var(--fs-13);line-height:1.85">` +
+      stockNews.slice(0, 8).map(n =>
+        `<div style="padding:5px 0;border-bottom:1px dashed var(--line)">
+          <span class="mono" style="color:var(--ink3);margin-right:var(--sp-1)">${esc((n.date || '').slice(0, 10))}</span>
+          ${esc(n.title)}
+          <span class="sub2" style="margin-left:var(--sp-1)">${esc(n.media || '')}</span>
+        </div>`).join('') + `</div>`;
+  }
+  if (brief) {
+    html += `<div style="margin-top:var(--sp-3);font-size:var(--fs-12);color:var(--ink3);font-weight:600;margin-bottom:var(--sp-2)">
+        市场要闻（董通日报 · 每日全网交叉验证）</div>
+      <div style="font-size:var(--fs-12);line-height:1.75;color:var(--ink2);white-space:pre-wrap">${esc(brief.slice(0, 900))}</div>`;
+  }
+  $('dnewsBody').innerHTML = html;
+
+  // 产业链传导
+  const chainBody = $('dchainBody');
+  if (!(chain.themes || []).length) { chainBody.innerHTML = ''; return; }
+  const nodes = (chain.nodes || []).filter(n => n.kind !== 'cost_driver');
+  const costNodes = (chain.nodes || []).filter(n => n.kind === 'cost_driver');
+  const dirColor = chain.direction === '利好' ? 'var(--green-l)' : (chain.direction === '利空' ? 'var(--red-l)' : '#FAFBFC');
+
+  chainBody.innerHTML = `
+    <div style="font-size:var(--fs-12);color:var(--ink3);font-weight:600;margin-bottom:var(--sp-2)">
+      🔗 产业链传导推理（主线：${esc((chain.themes || []).join(' → '))}）</div>
+    <div style="padding:12px;background:${dirColor};border-radius:9px;font-size:var(--fs-13);line-height:1.7;margin-bottom:var(--sp-2)">
+      ${esc(chain.summary || '')}
+    </div>
+    ${nodes.map(n => `
+      <div style="margin-bottom:var(--sp-2);padding:11px;border:1px solid var(--line);border-radius:9px">
+        <div style="display:flex;align-items:center;gap:7px;margin-bottom:var(--sp-1)">
+          <span class="bdg ${n.direction === '利好' ? 'b' : (n.direction === '利空' ? 's' : 'n')}">L${n.level} ${esc(n.direction)}</span>
+          <b style="font-size:var(--fs-14)">${esc(n.theme)}</b>
+          ${n.hits && n.hits.length ? `<span class="sub2">${esc(n.hits.slice(0,4).join('、'))}</span>` : ''}
+        </div>
+        <div style="font-size:var(--fs-12);line-height:1.7;color:var(--ink2);margin-bottom:7px">${esc(n.detail || '')}</div>
+        <div class="grid2" style="gap:9px">
+          <div>
+            <div style="font-size:var(--fs-11);color:var(--ink3);font-weight:600;margin-bottom:var(--sp-1)">↑ 受益环节</div>
+            <div style="font-size:var(--fs-11);line-height:1.75">${(n.upstream || []).map(x => `<span class="bdg n" style="margin:2px 3px 2px 0">${esc(x)}</span>`).join('')}</div>
+          </div>
+          <div>
+            <div style="font-size:var(--fs-11);color:var(--ink3);font-weight:600;margin-bottom:var(--sp-1)">↓ 受影响 / 成本端</div>
+            <div style="font-size:var(--fs-11);line-height:1.75">${(n.downstream || []).map(x => `<span class="bdg h" style="margin:2px 3px 2px 0">${esc(x)}</span>`).join('')}</div>
+          </div>
+        </div>
+      </div>`).join('')}
+    ${costNodes.length ? `
+      <div style="padding:11px;background:var(--amber-l);border-radius:9px">
+        <div style="font-size:var(--fs-12);font-weight:650;margin-bottom:5px">⚠ 成本端冲击（对用铜 / 用能企业的毛利压力）</div>
+        <div style="font-size:var(--fs-11);line-height:1.75;color:var(--ink2)">
+          ${costNodes.map(n => `<div>· ${esc(n.label)} 涨价 → <b>${esc(n.theme)}</b> 中游毛利率承压</div>`).join('')}
+        </div>
+      </div>` : ''}`;
+}
+
+// ==================== 图表 ====================
+function deepRenderCharts(d) {
+  const ch = d.charts || {};
+  if (ch.kline) {
+    TQ.renderKline('dcKline', ch.kline);
+    $('dkSub').textContent = `${ch.kline.data.length} 个交易日 · MA5/10/20 + 布林带`;
+  }
+  if (ch.radar) TQ.renderRadar('dcRadar', ch.radar.dimensions);
+  if (ch.cumulative_return) {
+    TQ.renderPricePosition('dcReturn', ch.price_position);
+    const last = ch.cumulative_return.values.slice(-1)[0];
+    $('dcrSub').textContent = '区间累计 ' + pct(last);
+  }
+  if (ch.volume) {
+    TQ.renderVolume('dcVolume', ch.volume);
+    $('dvolSub').textContent = (d.indicators || {}).volume_state || '';
+  }
+  TQ.resizeCharts();
+}
+
+// ==================== 财报基本面 ====================
+function deepRenderFundamentals(d) {
+  const f = d.fundamentals;
+  const card = $('dfundCard');
+  if (!f) {
+    // 数据获取失败 → 明确说明（v2.8 起港股已接入东财 F10 三表，不再是「港股无数据」）
+    if (card) {
+      card.style.display = '';
+      $('dfundSub').textContent = '财报数据获取失败';
+      $('dfundKpis').innerHTML = `<div class="sub" style="font-size:var(--fs-13);line-height:1.7">
+        本次未能取到该标的的财报三表数据，估值、杜邦 ROE、财务健康与护城河四维将退化为中性分（5.0）处理，
+        技术面、行情与产业链推理不受影响。可稍后重试，或到港交所披露易（HKEXnews）人工核对。
+      </div>`;
+      ['dcDupont', 'dcRoeTrend', 'dcMarginTrend', 'dcPeerCompare'].forEach(id => {
+        const el = $(id);
+        if (el) el.innerHTML = '<div class="empty" style="font-size:var(--fs-12)">暂无该维度数据</div>';
+      });
+      $('dfundHealth').innerHTML = '<div class="sub" style="font-size:var(--fs-12)">未取到财报数据，未做财务健康扫描</div>';
+      $('dfundMoat').innerHTML = '<div class="sub" style="font-size:var(--fs-12)">未取到财报数据，未做护城河量化评估</div>';
+    }
+    return;
+  }
+  if (card) card.style.display = '';
+
+  const val = f.valuation || {};
+  const prof = f.profitability || {};
+  const grow = f.growth || {};
+  const qual = f.quality || {};
+  const health = f.health || {};
+  const moat = f.moat || {};
+  const peer = f.peer_benchmark || {};
+  const dup = f.dupont || {};
+
+  $('dfundSub').textContent = `报告期 ${f.report_period_label || '未知'} · ${f.data_status || ''}` +
+    (f.currency ? ` · ${f.currency}` : '') +
+    (f.market === '港股' ? ' · 东方财富港股 F10 三表' : '');
+
+  // KPI 行
+  const kpis = [
+    { l: 'PE(TTM)', v: val.pe_ttm, hint: val.pe_level },
+    { l: 'PB', v: val.pb, hint: '市净率' },
+    { l: 'PEG', v: val.peg, hint: '成长匹配度' },
+    { l: '股息率', v: val.dividend_yield != null ? val.dividend_yield + '%' : null, hint: '现金回报' },
+    { l: 'ROE', v: prof.roe != null ? prof.roe + '%' : null, hint: '净资产收益率' },
+    { l: '毛利率', v: prof.gross_margin != null ? prof.gross_margin + '%' : null, hint: '定价权' },
+    { l: '营收YoY', v: grow.revenue_yoy != null ? grow.revenue_yoy + '%' : null, hint: 'TTM 同比', pct: grow.revenue_yoy },
+    { l: '净利YoY', v: grow.profit_yoy != null ? grow.profit_yoy + '%' : null, hint: 'TTM 同比', pct: grow.profit_yoy },
+    { l: '市值', v: val.market_cap_yi != null ? val.market_cap_yi + '亿' : null, hint: '总市值' },
+    { l: '净现比', v: qual.cash_to_profit, hint: '利润现金含量' },
+  ];
+  $('dfundKpis').innerHTML = kpis.map(k => `
+    <div class="kpi">
+      <div class="kpi-l">${esc(k.l)}</div>
+      <div class="kpi-v ${k.pct != null ? cls(k.pct) : ''}">${k.v == null ? '—' : esc(String(k.v))}</div>
+      <div class="kpi-d sub">${esc(k.hint || '')}</div>
+    </div>`).join('');
+
+  // 杜邦拆解
+  TQ.renderDupont('dcDupont', dup);
+
+  // 趋势图
+  const ch = d.charts || {};
+  if (ch.roe_trend) TQ.renderRoeTrend('dcRoeTrend', ch.roe_trend);
+  if (ch.margin_trend) TQ.renderMarginTrend('dcMarginTrend', ch.margin_trend);
+
+  // 同业对标
+  if (f.peers && f.peers.length) {
+    TQ.renderPeerCompare('dcPeerCompare', f.peers, { roe: prof.roe });
+  } else if (peer.roe_median != null) {
+    $('dcPeerCompare').innerHTML = `<div class="empty" style="padding:18px">同业明细不可用，仅有中位数：ROE ${peer.roe_median}%</div>`;
+  }
+
+  // 财务健康信号
+  const lv = { critical: ['b', '严重'], warning: ['h', '警告'], info: ['p', '提示'] };
+  const sigs = health.signals || [];
+  $('dfundHealth').innerHTML = sigs.length ? `
+    <table><thead><tr><th style="width:52px">级别</th><th>信号</th><th style="width:38%">依据</th></tr></thead>
+    <tbody>${sigs.map(s => {
+      const m = lv[s.level] || ['n', s.level];
+      return `<tr><td><span class="bdg ${m[0]}">${m[1]}</span></td>
+        <td><b>${esc(s.signal)}</b><div class="sub">${esc(s.category || '')}</div></td>
+        <td class="sub2">${esc(s.basis || '')}</td></tr>`;
+    }).join('')}</tbody></table>` :
+    `<div class="empty" style="padding:20px">✅ 未触发任何危险信号（健康度 ${health.score || '—'}/100）</div>`;
+
+  // 护城河证据
+  const moatColor = moat.score >= 75 ? 'var(--green)' : (moat.score >= 60 ? 'var(--blue)' : 'var(--amber)');
+  $('dfundMoat').innerHTML = `
+    <div style="display:flex;gap:16px;align-items:center;margin-bottom:var(--sp-2);padding:11px;background:#FAFBFC;border-radius:9px">
+      <div style="font-size:var(--fs-26);font-weight:700;color:${moatColor}">${moat.score ?? '—'}</div>
+      <div>
+        <div style="font-weight:650">${esc(moat.level || '未评估')}</div>
+        <div class="sub">${esc(moat.type || '')}</div>
+      </div>
+      ${peer.roe_median != null ? `<div style="margin-left:auto;text-align:right" class="sub">
+        同业（${esc(peer.industry || '')}，${peer.peer_count}家）<br>ROE中位 ${peer.roe_median}%</div>` : ''}
+    </div>
+    <ul style="margin:0;padding-left:18px">
+      ${(moat.evidence || []).map(e => `<li style="margin-bottom:5px">${esc(e)}</li>`).join('')}
+    </ul>
+    ${(qual.notes || []).length ? `<div style="margin-top:var(--sp-2);padding:9px 11px;background:var(--blue-l);border-radius:8px;font-size:var(--fs-12)">
+      ${qual.notes.map(n => `ⓘ ${esc(n)}`).join('<br>')}</div>` : ''}`;
+
+  TQ.resizeCharts();
+}
+
+// ==================== 主流程 ====================
+/**
+ * 研判进度条（v3.2）
+ *
+ * 深度研判要 35-75 秒（AI 推理占大头），以前只有一个静态「⏳ 分析中…」，
+ * 用户无法判断是在跑还是卡死。这里轮询 /analysis/progress/{code}，
+ * 把 8 个阶段实时展示出来，并显示已用时。
+ */
+let _dProgressTimer = null;
+let _dProgressStart = 0;
+
+function renderDeepProgress(info) {
+  const box = $('dprogress');
+  if (!box) return;
+  const stages = (info && info.stages) || [];
+  const cur = info && info.stage;
+  const done = !!(info && info.done);
+  const elapsed = (info && info.elapsed_seconds) || 0;
+
+  const items = stages.map((s) => {
+    // 时间线里出现过 = 已完成
+    const passed = (info.timeline || []).some((t) => t.stage === s.key);
+    const isCur = cur === s.key && !done;
+    const cls = passed ? 'dp-done' : (isCur ? 'dp-now' : 'dp-wait');
+    const mark = passed ? '✓' : (isCur ? '●' : '○');
+    return `<div class="dp-item ${cls}"><span class="dp-mark">${mark}</span><span class="dp-lbl">${esc(s.label)}</span></div>`;
+  }).join('');
+
+  const detail = (info.timeline || []).length
+    ? (info.timeline[info.timeline.length - 1] || {}).detail || ''
+    : '';
+
+  box.innerHTML = `<div class="dp-box ${done ? (info.error ? 'dp-err' : 'dp-done') : ''}">
+    <div class="dp-head">
+      <span class="dp-title">${done ? (info.error ? '❌ 研判失败' : '✅ 研判完成') : '⏳ 正在研判'}</span>
+      <span class="dp-time">${elapsed.toFixed ? elapsed.toFixed(1) : elapsed}s${done ? '' : ' …'}</span>
+    </div>
+    <div class="dp-steps">${items}</div>
+    ${detail ? `<div class="dp-detail">${esc(detail)}</div>` : ''}
+  </div>`;
+  box.style.display = '';
+}
+
+function stopDeepProgress() {
+  if (_dProgressTimer) { clearInterval(_dProgressTimer); _dProgressTimer = null; }
+  _dProgressStart = 0;
+}
+
+function startDeepProgress(stockCode) {
+  stopDeepProgress();
+  const box = $('dprogress');
+  if (box) {
+    box.innerHTML = `<div class="dp-box"><div class="dp-head">
+      <span class="dp-title">⏳ 正在研判</span><span class="dp-time">0.0s …</span></div>
+      <div class="dp-steps"></div></div>`;
+    box.style.display = '';
+  }
+  _dProgressStart = Date.now();
+  // 1.5 秒轮询一次（进度变化不频繁，别太频繁打后端）
+  _dProgressTimer = setInterval(async () => {
+    try {
+      const r = await api(`/api/v1/analysis/progress/${encodeURIComponent(stockCode)}`);
+      if (r && r.code === 0 && r.data && !r.data.idle) {
+        renderDeepProgress(r.data);
+        if (r.data.done) {
+          stopDeepProgress();
+          // ★ 完成后再拉一次最终状态：避免轮询正好错过 done 那一帧，
+          //   导致进度条永远停在「正在研判」
+          try {
+            const f = await api(`/api/v1/analysis/progress/${encodeURIComponent(stockCode)}`);
+            if (f && f.code === 0 && f.data && !f.data.idle) renderDeepProgress(f.data);
+          } catch (e) { /* 忽略 */ }
+        }
+      }
+    } catch (e) { /* 轮询失败忽略，不影响主流程 */ }
+  }, 1500);
+}
+
+async function runDeepAnalysis(force) {
+  const code = getPickerCode('dcodePicker', 'dManual');
+  const engine = $('dengine').value;
+  const vEl = $('dverdict');
+
+  // 防重入：正在跑就不重复触发
+  if (!force && vEl && vEl.dataset.running === '1') return;
+  if (!code) { toast('请选择自选股，或切换到「临时标的」手动输入代码', 'err'); return; }
+  $('dcode').value = code;
+
+  // 本地单用户模式：无需登录（哨兵 token 恒为真）
+  if (!S.token) {
+    vEl.innerHTML = `<div class="verdict err">
+      <div class="verdict-l"><div class="v-label">需要登录</div>
+      <div class="v-dec">🔒 请先登录</div>
+      <div class="v-sum">深度研判需要账号（用于保存推演记录与历史）。</div></div></div>`;
+    TQ.requireLogin('深度研判需要登录后使用');
+    return;
+  }
+
+  const btn = $('dbtnRun');
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 研判中（云端约 20-70 秒 / 本地约 3-5 分钟）';
+  startDeepProgress(code);
+  if (vEl) {
+    vEl.dataset.running = '1';
+    vEl.innerHTML = `<div class="verdict"><div class="verdict-l">
+      <div class="v-label">正在研判</div><div class="v-dec">⏳ 分析中…</div>
+      <div class="v-sum">拉取行情 → 计算全量指标 → 9维框架评分 → LLM深度推理</div></div></div>`;
+  }
+
+  const t0 = Date.now();
+  // ★ 开始研判前清空上一次的结果（避免研判失败/超时后残留上一只股票的内容误导判断）
+  if (vEl) {
+    delete vEl.dataset.done;
+    vEl.innerHTML = '';
+  }
+  ['ddims', 'drisks', 'dvals', 'dinds', 'dfundHealth', 'dfundMoat', 'dnewsBody', 'dchainBody'].forEach(id => {
+    const el = $(id);
+    if (el) el.innerHTML = '';
+  });
+  if (vEl) {
+    vEl.innerHTML = `<div class="verdict"><div class="verdict-l">
+      <div class="v-label">正在研判</div><div class="v-dec">⏳ 分析中…</div>
+      <div class="v-sum">拉取行情 → 计算全量指标 → 9维框架评分 → LLM深度推理</div></div></div>`;
+  }
+
+  const j = await api(`/api/v1/analysis/deep/${encodeURIComponent(code)}${engine ? '?engine=' + engine : ''}`, { method: 'POST' });
+  btn.disabled = false; btn.textContent = '🔍 开始深度研判';
+  if (vEl) vEl.dataset.running = '0';
+  stopDeepProgress();
+  // 拉一次最终进度状态（完成态）刷新进度条
+  try {
+    const fp = await api(`/api/v1/analysis/progress/${encodeURIComponent(code)}`);
+    if (fp && fp.code === 0 && fp.data && !fp.data.idle) renderDeepProgress(fp.data);
+  } catch (e) { /* 忽略 */ }
+
+  if (j.code !== 0) {
+    const pb = $('dprogress');
+    if (pb) { pb.innerHTML = `<div class="dp-box dp-err"><div class="dp-head">
+      <span class="dp-title">❌ 研判失败</span><span class="dp-time">${((Date.now() - t0) / 1000).toFixed(1)}s</span></div>
+      <div class="dp-detail">${esc(j.message || '未知错误')}</div></div>`; pb.style.display = ''; }
+    $('dverdict').innerHTML = `<div class="verdict err">
+      <div class="verdict-l"><div class="v-label">研判失败</div><div class="v-dec">${esc(j.message || '未知错误')}</div>
+      <div class="v-sum">请检查后端是否运行（cd backend && ./run.sh），或换一个股票代码试试</div></div></div>`;
+    TQNotify.push('深度研判失败：' + (j.message || '未知错误'), 'err', { tag: '深度研判' });
+    return;
+  }
+  const d = j.data || {};
+  const secs = ((Date.now() - t0) / 1000).toFixed(1);
+  const isCached = !!d.cached;
+  TQNotify.push(
+    isCached
+      ? `深度研判（缓存）${d.stock_name || code} ${decB(d.decision)}（${d.cache_age_seconds}s 前结果，未消耗额度）`
+      : `深度研判完成：${d.stock_name || code} ${decB(d.decision)}（置信度 ${fmt(d.confidence, 1)}，${secs}s）`,
+    'ok', { tag: '深度研判', action: { label: '查看', run: () => go('deep') } });
+  window.__hkDeep = d.dimension_scores || {};   // 供回归脚本断言（港股四维是否真实）
+  window.__lastDeepData = { data: d };         // 供「一键导出」生成完整研判报告
+  deepRenderVerdict(d); deepRenderDims(d); deepRenderIndicators(d);
+  deepRenderRisks(d); deepRenderVals(d); deepRenderLLM(d); deepRenderCharts(d);
+  deepRenderFundamentals(d);
+  deepRenderNews(d);
+  if (vEl) {
+    vEl.dataset.done = '1';
+    vEl.dataset.everRan = '1';   // ★ 之后切走再回来，保留上次结果，不清空
+  }
+}
+
+// ==================== 初始化 ====================
+TQ.ensureLoginModal();
+TQ.updateLoginUI();
+
+// 支持 #deep / #analysis 之类的深链（deep-analysis.html 会跳转到 index.html#deep）
+(function applyHashRoute() {
+  const h = (location.hash || '').replace('#', '').trim();
+  if (h && ['cockpit', 'watchlist', 'analysis', 'deep', 'trade', 'replay'].includes(h)) {
+    setTimeout(() => go(h), 60);
+  }
+})();
+
+// v2.5：预加载全量符号表（A 股 + 港股）→ 自选股录入零等待
+(async () => {
+  try {
+    const ok = await TQ.loadSymbolIndex();
+    if (ok) {
+      const n = (TQ.localSearch('6', 999) || []).length;   // 触发一次索引自检
+      console.log(`[TQ] 符号索引就绪：本地匹配可用（A股+港股）`);
+    }
+  } catch (e) {
+    console.warn('[TQ] 符号索引加载失败，搜索将回退到后端远程', e);
+  }
+  // 初始化自选股选择器（分析室 / 深度研判 / 驾驶舱共用）
+  await refreshStockPicker('anCodePicker', true);
+  await refreshStockPicker('dcodePicker', true);
+  await refreshRadarPicker();
+  const c = getPickerCode('dcodePicker', 'dManual');
+  if (c) $('dcode').value = c;
+  // 技术面速览延后加载，避开首屏关键请求（HTTP/1.1 同域并发上限 6）
+  setTimeout(loadRadarSummary, 2000);
+})();
+</script>
+
+<!-- v5 · 背景初始化 -->
+<script>
+(function () {
+  if (!window.V5) return;
+  V5.init({
+    bg: '/assets/bg-trader.jpg',
+    accent: '#2FE38A',
+    scrim: 0.34, bright: 0.94, sat: 0.84,
+  });
+  const enhance = () => {
+    V5.stagger('.card, .kpi, .panel, .pos-item, .watch-item, .tile', 38, 460);
+    V5.glow('.card, .kpi, .panel');
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(enhance, 120));
+  } else { setTimeout(enhance, 120); }
+})();
+</script>
+</body>
+</html>

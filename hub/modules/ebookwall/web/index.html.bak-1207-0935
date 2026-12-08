@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="ebookwall" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E书与壁纸下载中心</title>
+<link rel="stylesheet" href="/v5-tokens.css?v=5">
+<link rel="stylesheet" href="/v5-themes.css?v=5">
+<link rel="stylesheet" href="/v5-core.css?v=5">
+<link rel="stylesheet" href="/v5-flat.css?v=5">
+<link rel="stylesheet" href="/style.css?v=1">
+</head>
+<body class="v5-on">
+<div class="ew-wrap">
+  <header class="ew-top">
+    <div class="ew-brand">
+      <span class="ew-brand-ico" data-ico="books"></span>
+      <div>
+        <div class="ew-brand-name">E书与壁纸下载中心</div>
+        <div class="ew-brand-sub">公有领域 · 自由许可 · 静态安全初检</div>
+      </div>
+    </div>
+    <div class="ew-top-right">
+      <h1 class="ew-title" id="ewTitle">搜索下载</h1>
+      <!-- ★ 2026-12-07 统一「外观」按钮组（☾/☀ + 彩色板 + 粒子） -->
+      <span data-v5-appearance="ebookwall"></span>
+    </div>
+  </header>
+
+  <nav class="ew-nav" id="ewNav"></nav>
+
+  <main class="ew-main" id="ewRoot"></main>
+</div>
+
+<script src="/v5-icons.js?v=1"></script>
+<!-- ★ 2026-12-07 页面粒子背景引擎（8 种效果 + 关闭）：单 canvas 固定层，rAF + 时间增量，尊重 prefers-reduced-motion -->
+<script src="/v5-particles.js?v=1"></script>
+<script src="/v5-theme.js?v=1"></script>
+<script src="/app.js?v=1"></script>
+</body>
+</html>

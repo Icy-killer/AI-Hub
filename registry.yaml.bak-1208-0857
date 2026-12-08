@@ -1,0 +1,504 @@
+version: 2
+apps:
+- id: trading
+  name: 炒股策略
+  category: invest
+  icon: chart
+  purpose: AI 选股、行情分析、策略回测
+  desc: 全自动 AI 炒股系统，情报→筛选→决策→执行→复盘闭环。持仓、自选、虚拟仓统一在工作台数据库。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/trading
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8910'
+  port: 8910
+  health: /health
+  url: http://127.0.0.1:8910
+  managed: true
+  stop_hint: 在工作台里点「停止」，或 kill 该服务进程
+  version: v3.6.7
+  dev_date: '2026-11-26'
+  theme:
+    bg1: '#0B2A1E'
+    bg2: '#071A16'
+    accent: '#2FE38A'
+    ink: '#F2FFF8'
+- id: meeting
+  name: 会议录音
+  category: work
+  icon: chat
+  purpose: 录会议、做纪要、出待办与洞察
+  desc: 浏览器录音→ffmpeg 切片→本地语音转写→LLM 提炼动态内容块→单文件可编辑 HTML 纪要。含声纹识别与地名词典。已迁入工作台：代码在 hub/modules/meeting，数据进统一库
+    meeting_* 表，LLM 走工作台统一模型层，本地 Whisper 语音模型打包在 assets/models/meeting。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/meeting
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8911'
+  port: 8911
+  health: /api/status
+  url: http://127.0.0.1:8911
+  managed: true
+  stop_hint: 在工作台点「停止」，或 kill data/meeting/_work/server.pid 里的 PID
+  version: v2.1
+  dev_date: '2026-11-26'
+  theme:
+    bg1: '#12303A'
+    bg2: '#081D24'
+    accent: '#3ED9D0'
+    ink: '#F0FFFE'
+- id: news
+  name: 新闻讯息
+  category: work
+  icon: book
+  purpose: 每日自动出报，A3 横版左右并列
+  desc: 采集热榜与资讯，产出报纸版式的 A3 横向 HTML（左右双栏）。每次打开都是 HTML 版式。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/news
+  entry: server.py
+  python: true
+  args:
+  - --port
+  - '8912'
+  port: 8912
+  health: /health
+  url: http://127.0.0.1:8912
+  managed: true
+  version: v1.0
+  dev_date: '2026-11-26'
+  theme:
+    bg1: '#3A2418'
+    bg2: '#1E120B'
+    accent: '#FF9E5E'
+    ink: '#FFF6EE'
+- id: plant
+  name: 植物看台
+  category: life
+  icon: leaf
+  purpose: 植物档案与养护管理
+  desc: 八模块植物养护台：花园 / 待办 / 健康 / 日记 / 日历 / 问题 / 知识 / 报告
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/plant
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8918'
+  port: 8918
+  health: /health
+  url: http://127.0.0.1:8918
+  managed: true
+  stop_hint: 在工作台里点「停止」，或 kill 该服务进程
+  version: v1.0
+  dev_date: '2026-11-26'
+  theme:
+    bg1: '#2A3524'
+    bg2: '#161D13'
+    accent: '#9BD77A'
+    ink: '#F5FFF0'
+- id: fortune
+  name: 玄学命理
+  category: life
+  icon: crystal
+  purpose: 八字与大运流年 · 多体系占卜
+  desc: 命主八字档案（默认本人）与大运流年，日/周/月/季/年五周期运势。含八卦、易经、大小六壬、梅花易数、塔罗、星象星座。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/fortune
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8913'
+  port: 8913
+  health: /health
+  url: http://127.0.0.1:8913
+  managed: true
+  version: v1.0
+  dev_date: '2026-11-26'
+  theme:
+    bg1: '#2C2050'
+    bg2: '#160F2C'
+    accent: '#C9A6FF'
+    ink: '#F8F3FF'
+- id: schedule
+  name: 个人行程日历
+  category: life
+  icon: calendar
+  purpose: 日程待办 · 会议纪要联动 · 智能准备与提醒
+  desc: 四源合一的个人行程：本地日历 App + 会议纪要待办（会议录音模块）+ 口述/截图指令 + 手动与联系人。自动算会前准备项（如开会前做 PPT）、出发提醒、时间冲突预警。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/schedule
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8919'
+  port: 8919
+  health: /health
+  url: http://127.0.0.1:8919
+  managed: true
+  stop_hint: 在工作台里点「停止」，或 kill 该服务进程
+  version: v1.0
+  dev_date: '2026-11-30'
+  theme:
+    bg1: '#17201A'
+    bg2: '#0D1310'
+    accent: '#9BD77A'
+    ink: '#EAF3EC'
+- id: finance
+  name: 家庭理财系统
+  category: life
+  icon: money
+  purpose: 家庭收支预算 · 六大类资产配置 · 年化 5% 目标
+  desc: 家庭全天候资产管理：收入拆分成员自由额度 → 分类月度预算 → 每月沉淀按目标配比分配到现金/债券/基金/股市/黄金/外汇六类，反推达成年化 5%
+    的配置比例与再平衡建议。支持从炒股策略同步持仓。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/finance
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8920'
+  port: 8920
+  health: /health
+  url: http://127.0.0.1:8920
+  managed: true
+  stop_hint: 在工作台里点「停止」，或 kill 该服务进程
+  version: v1.0
+  dev_date: '2026-11-30'
+  theme:
+    bg1: '#14201C'
+    bg2: '#0A100E'
+    accent: '#C9A961'
+    ink: '#EDF5EF'
+- id: travel
+  name: 出行游玩
+  category: life
+  icon: compass
+  purpose: 选人选目标 → 自动生成游玩方案
+  desc: 选同行人和游玩目标，自动匹配一条能执行的行程：时间窗适配（晚上六点只排按摩/KTV/夜宵）、人员偏好（忌口、节奏、兴趣）、出行工具（极氪 7X 市内
+    / 问界 M9 长途 / 台铃 短程）。含地点库（可采集扩充）、AI 点评、备选推荐、收藏。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/travel
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8921'
+  port: 8921
+  health: /health
+  url: http://127.0.0.1:8921
+  managed: true
+  stop_hint: 在工作台里点「停止」，或 kill 该服务进程
+  version: v1.0
+  dev_date: '2026-11-30'
+  theme:
+    bg1: '#14232B'
+    bg2: '#0A1216'
+    accent: '#5FC9C0'
+    ink: '#EAF3F6'
+- id: health
+  name: 健康医疗
+  category: life
+  icon: doctor
+  purpose: 医疗团队问诊 · 精准医疗知识库 · 分层诊断方案
+  desc: 5 个角色的医疗团队（健康顾问/主诊医师/临床药师/专科护士/注册营养师）随时会诊。内置 11 个带指南出处的 skill（幽门螺杆菌根除、代谢综合征与血脂、高尿酸、胆囊息肉、肺结节随访、用药安全、食补药膳、养身、体检解读、红旗症状）。基于
+    4 年真实体检数据算风险分级与 P0/P1/P2 分层方案，红旗症状每轮扫描，命中即前置就医警示。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/health
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8922'
+  port: 8922
+  health: /health
+  url: http://127.0.0.1:8922
+  managed: true
+  stop_hint: 在工作台里点「停止」，或 kill 该服务进程
+  version: v1.0
+  dev_date: '2026-11-30'
+  theme:
+    bg1: '#101A18'
+    bg2: '#080F0E'
+    accent: '#6ED6A8'
+    ink: '#E9F2EE'
+- id: lottery
+  name: 彩票预判
+  category: life
+  icon: dice
+  purpose: 近 200 期开奖数据 · 长周期回归 + 短周期趋势 + 玄学融合
+  desc: 抓取福彩/体彩近 200 期真实开奖数据（双色球/大乐透/福彩3D/七乐彩/排列3/排列5/七星彩）。预测逻辑 = 长周期「数字出现概率趋同」的回归压力
+    + 短周期「出现频率趋势」的升温降温，叠加玄学映射（河图五行/天干地支/八卦卦象/生辰契合）作趣味参考。每注号码都给出可核查的依据。⚠️ 随机事件，历史数据不能预测未来。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/lottery
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8923'
+  port: 8923
+  health: /health
+  url: http://127.0.0.1:8923
+  managed: true
+  stop_hint: 在工作台里点「停止」，或 kill 该服务进程
+  version: v1.0
+  dev_date: '2026-12-01'
+  theme:
+    bg1: '#160C0C'
+    bg2: '#0A0505'
+    accent: '#E8B04B'
+    ink: '#F5E9E4'
+- id: novel
+  name: 小说书写台
+  category: creation
+  icon: book
+  purpose: 人物 · 剧情 · 风格蒸馏 · AI 写作 · 角色校验 · 去 AI 味 · TXT/EPUB 导出
+  desc: 小说创作全流程工作台：给定主人公/剧情/转折点/伏笔/解伏笔/类型，选择内置风格预设或上传一本书（txt/epub/pdf）或给一个链接自动蒸馏文风，AI 补全人物卡后按字数写正文，角色 AI 校验前后衔接与人物一致性，统计式去 AI 味，最后导出标准 TXT 或带封面的 EPUB。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/novel
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8925'
+  port: 8925
+  health: /health
+  url: http://127.0.0.1:8925
+  managed: true
+  stop_hint: 在工作台里点「停止」，或 kill 该服务进程
+  version: v1.0
+  dev_date: '2026-12-04'
+  theme:
+    bg1: '#1C1A2E'
+    bg2: '#0E0D18'
+    accent: '#C9A227'
+    ink: '#F5F0E1'
+- id: novel_publisher
+  name: 小说发布工具
+  category: creation
+  icon: upload
+  purpose: 选小说 · 连贯性复查 · 封面/摘要漫画图 · 视频配乐 · 漫剧打标 · 知乎/小红书/抖音发布
+  desc: 把小说书写台里写好的小说，可选地加工成能发的素材，再可选地发到知乎/小红书/抖音。一切都是可选择型：勾了哪几步才跑哪几步，本地生图（FLUX 每张 5-12 分钟）默认不跑；摘要分镜方案秒级出，先看方案再决定出不出图；发布是外部副作用操作，publish 必须显式 confirm=true 才会真发，知乎/抖音默认只做准备+预览。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/novel_publisher
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8926'
+  port: 8926
+  health: /health
+  url: http://127.0.0.1:8926
+  managed: true
+  stop_hint: 在工作台里点「停止」，或 kill 该服务进程
+  version: v1.0
+  dev_date: '2026-12-04'
+  theme:
+    bg1: '#1B2540'
+    bg2: '#0D1220'
+    accent: '#3E7BFA'
+    ink: '#F0F4FF'
+- id: handwriting
+  name: 仿手写稿
+  category: creation
+  icon: pen
+  purpose: 把印刷体改成你的手写笔迹
+  desc: 笔画级扰动（旋转/平移/笔压/基线起伏/洇染/涂改），59 款手写/楷体/毛笔字体库，标点位置逐字体实测校正（句号重绘为实心），可从照片提取个人笔迹建字体并填进打印好的试卷。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/handwriting
+  entry: run.sh
+  args:
+  - '8914'
+  port: 8914
+  health: /api/health
+  url: http://127.0.0.1:8914
+  managed: true
+  stop_hint: 在它自己的终端按 Ctrl+C，或关掉那个终端窗口
+  version: v2.0
+  dev_date: '2026-11-26'
+  theme:
+    bg1: '#2A2A45'
+    bg2: '#16162A'
+    accent: '#8FB8FF'
+    ink: '#F2F4FF'
+- id: imagegen
+  name: 本地生图
+  category: creation
+  icon: palette
+  purpose: 本机出图、修图、工作流
+  desc: ComfyUI 引擎管控 + 模型规整登记（81 个模型实时盘点，磁盘×枚举×工作流三方比对）+ 51 种中文化风格 + 雪宝专人专图（角色档案与母版参考图）。四个标签页：文生图
+    / 专人专图 / 修图 / 工作流。数据进工作台统一库。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/imagegen
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8916'
+  port: 8916
+  health: /health
+  url: http://127.0.0.1:8916
+  managed: true
+  stop_hint: 在它自己的终端按 Ctrl+C
+  version: v1.0
+  dev_date: '2026-11-26'
+  theme:
+    bg1: '#0E2A3A'
+    bg2: '#06141D'
+    accent: '#31C8F0'
+    ink: '#EEFBFF'
+- id: modeltiers
+  name: 模型档位
+  category: creation
+  icon: sliders
+  purpose: 出图与视频的档位总览（时间 × 质量）
+  desc: 统一档位面板：出图三档（极速 Z-Image Turbo / 标准 FLUX FP8 / 极高标准 FLUX F16 GGUF）
+    与视频四档（极速、标准、高画质本地 Wan2.2 / 极高标准 MiniMax H3 云端，含原生音轨）。
+    每个档位都给出预估耗时、质量说明与底层模型；档位是用户语言，引擎是底层实现，映射统一在 hub/presets.py。
+  # ★★ kind: page —— 这是**工作台自己的一个面板页面**，不是独立服务。
+  # ★ 不能占端口、不能被服务管理器托管（否则会和工作台 8900 抢端口 → 回归报 degraded）。
+  kind: page
+  url: http://127.0.0.1:8900/#tiers
+  path: /Users/jiahu/AI-Hub
+  managed: false
+  version: v1.0
+  dev_date: '2026-12-05'
+  theme:
+    bg1: '#1A2A38'
+    bg2: '#0A141C'
+    accent: '#4EC9E8'
+    ink: '#EEF7FC'
+- id: manju
+  name: 本地漫剧
+  category: media
+  icon: film
+  purpose: 主题→竖屏写实短剧
+  desc: 原「AI 漫剧」项目迁入工作台。剧本→分镜→资产→关键帧→视频→拼接，全本地零付费 API。引擎与资源在 hub/modules/manju/，数据进工作台统一库。已有
+    5 个项目、11 支成片入库。**与本地生图共用一套交互**：档位用「生成时间 × 质量」表达（极速/标准/高质量，底层模型折叠在技术详情里）、参考素材共用生图角色库、全流程截断检测
+    + 一键修复 + 断点续跑。**功能开发中**：12 个阶段里 10 个可用，配音与 MLX 加速引擎尚未实现，后续迭代（成片目前是默片）。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/manju
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8917'
+  port: 8917
+  health: /health
+  url: http://127.0.0.1:8917
+  managed: true
+  stop_hint: 在它自己的终端按 Ctrl+C
+  version: v1.0
+  dev_date: '2026-11-26'
+  theme:
+    bg1: '#40230F'
+    bg2: '#1F1108'
+    accent: '#FFA94D'
+    ink: '#FFF6EC'
+- id: docbeautify
+  name: 文档美化
+  category: work
+  icon: palette
+  purpose: 上传 PPT/Word/Excel/文字 → 更美观的成品 · 6 种风格 · 按汇报对象重排 · AI 逐页截图检验 · 反 AI 痕迹
+  desc: 上传 pptx/docx/xlsx/txt/md/csv，解析出标题层级、段落、表格和图表数据（保留原语义结构），按「对领导 / 对平级 / 对下级」三套完全不同的提纲重排内容，输出 PPT/Word/Excel/HTML。6 种风格预设（商务汇报/简洁科技/温润人文/学术严谨/数据密集/演示冲击），配色、字体、版式参数、图表样式各不相同。输出后可让 AI 逐页截图识别排版问题（文字挤占、超出边界、字号过小、留白失衡、图表标注缺失…），给出具体改法。反 AI 痕迹 skill 会真的改写文字并给出 0-100 的 AI 味评分。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/docbeautify
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8924'
+  port: 8924
+  health: /health
+  url: http://127.0.0.1:8924
+  managed: true
+  stop_hint: 在工作台里点「停止」，或 kill 该服务进程
+  version: v1.0
+  dev_date: '2026-12-01'
+  theme:
+    bg1: '#141A2E'
+    bg2: '#0A0E1C'
+    accent: '#7C9CF5'
+    ink: '#F0F4FF'
+- id: pccleaner
+  name: 电脑清洁管家
+  category: system
+  icon: trash
+  purpose: 扫本机垃圾·排体积·查启动项·AI 甄别·安全清理
+  desc: 跨平台（本机 macOS / Windows）电脑清洁后端。扫描缓存/日志/历史记录/回收站，
+    把应用、文件夹、大文件按体积从大到小排序并支持钻取，列出开机启动项与后台进程（区分系统/第三方/用户自建），
+    调 AI 逐项甄别给建议，读电源信息如实报告性能模式。★ 扫描只报告不删；删除必须二次确认，
+    保护清单（系统目录、文档/桌面/下载/图片等用户数据、应用本体）永不删除，AI 建议只是推荐、用户勾选后才动手。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/pccleaner
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8927'
+  port: 8927
+  health: /health
+  url: http://127.0.0.1:8927
+  managed: true
+  stop_hint: 在工作台里点「停止」，或 kill 该服务进程
+  version: v1.0
+  dev_date: '2026-12-04'
+  theme:
+    bg1: '#0E3A32'
+    bg2: '#061A16'
+    accent: '#3FD9A4'
+    ink: '#EFFFF8'
+- id: ebookwall
+  name: 下载中心
+  category: media
+  icon: books
+  purpose: 搜索与浏览下载图片壁纸/电纸书/资料文件/软件/游戏/音乐·83 条源与搜索引擎目录·来源性质如实标注·下载内容静态安全初检
+  desc: ★ 原「E书与壁纸下载中心」，2026-12-07 更名为「下载中心」（★ 模块 id 与端口不变）。
+    ★ 六类资源：图片壁纸 / 电纸书 / 资料文件 / 软件 / 游戏 / 音乐，
+    ★ 每类都有**可直接浏览 + 多维筛选**（尺寸/类别/排序/颜色、分类/语言/格式、平台/类型/授权、流派等）。
+    EPUB 源：Project Gutenberg、Standard Ebooks、Gutendex、Open Library；
+    图片源：NASA Image Library、Wikimedia Commons、Openverse、Unsplash（需 key）、Pexels（需 key）；
+    资料源：arXiv、Crossref、Zenodo、CORE；软件源：GitHub Releases；
+    游戏源：Game Jolt、Steam、itch.io；音乐源：incompetech（Kevin MacLeod CC BY）、ccMixter。
+    另附 **83 条源与搜索引擎总目录**（含 zlibery / Z-Library / Anna's Archive / Libgen / Sci-Hub 等
+    索引入口）—— ★ 每条都标注**来源性质**（官方 / 公开授权 / 索引跳转 / 需 key / 未经授权 / 商业站）、
+    是否需 key、能否直连、**本机实测状态**。
+    ★ 红线：不伪装合法性（未经授权就标未经授权）、不破解 DRM、不投递恶意文件（只是静态初检，不是杀毒结果）、不自动下载。
+    下载走后台队列（可暂停/重试/取消），落盘后做**初级静态安全检查**
+    （magic bytes 类型校验 / 压缩炸弹比例 / 路径穿越 / 脚本条目 / 超大文件 / 许可缺失），
+    给出「安全 / 注意 / 可疑 / 高危」分级与具体理由。★ 这是静态初检，不是杀毒结果。
+  kind: service
+  path: /Users/jiahu/AI-Hub/hub/modules/ebookwall
+  entry: server.py
+  python: true
+  python_bin: /Users/jiahu/AI-Hub/.venv/bin/python
+  args:
+  - --port
+  - '8928'
+  port: 8928
+  health: /health
+  url: http://127.0.0.1:8928
+  managed: true
+  stop_hint: 在工作台里点「停止」，或 kill 该服务进程
+  version: v2.0
+  dev_date: '2026-12-07'

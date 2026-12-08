@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="novel" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小说书写台</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<!-- ★ v5 统一令牌层（L1 语义）→ L2 主题 → L3 材质 → L4 扁平覆盖（必须最后）-->
+<link rel="stylesheet" href="/static/v5-tokens.css?v=17">
+<link rel="stylesheet" href="/static/v5-themes.css?v=17">
+<link rel="stylesheet" href="/static/v5-core.css?v=17">
+<link rel="stylesheet" href="/static/novel.css?v=1">
+<link rel="stylesheet" href="/static/v5-flat.css?v=17">
+<!-- ★ 2026-12-05 统一交互动效层 —— 必须在 v5-flat.css 之后：
+     扁平覆盖层会重置 transform/transition，先加载会被打回 -->
+<link rel="stylesheet" href="/static/v5-motion.css?v=13"></head>
+<body data-module="novel" data-theme="light">
+
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+
+<div id="app">
+
+  <!-- ═══ 侧栏：流程导航 ═══ -->
+  <aside id="sidebar">
+    <div class="sidebar-head">
+      <div class="logo" id="logo"></div>
+      <div class="logo-text">小说书写台</div>
+    </div>
+    <div class="sidebar-scroll">
+      <div class="nav-group-label">书架</div>
+      <div class="nav-item active" data-view="shelf" data-tab="shelf">
+        <span class="nav-icon" data-ico="books"></span>
+        <span class="nav-label">书架</span>
+      </div>
+      <div class="nav-group-label">风格库</div>
+      <div class="nav-item" data-view="styles" data-tab="styles">
+        <span class="nav-icon" data-ico="palette"></span>
+        <span class="nav-label">风格与蒸馏</span>
+      </div>
+    </div>
+    <div class="sidebar-foot">
+      <div class="foot-row">
+        <span class="dot" id="aiDot"></span>
+        <span class="foot-label" id="aiLabel">服务检查中…</span>
+      </div>
+      <div class="foot-row">
+        <span class="foot-label mono">hub.db · novel_*</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ═══ 主区 ═══ -->
+  <main id="main">
+    <header id="topbar">
+      <div style="min-width:0">
+        <div class="topbar-title" id="viewTitle">书架</div>
+        <div class="topbar-desc" id="viewDesc">全部小说</div>
+      </div>
+      <div class="topbar-actions" id="viewActions"></div>
+      <button class="v5-theme-btn" data-v5-theme-btn title="切换明暗" aria-label="切换明暗"></button>
+    </header>
+    <div id="content"></div>
+  </main>
+</div>
+
+<!-- ═══ 弹层 ═══ -->
+<div id="mask"></div>
+<aside id="detail">
+  <div class="detail-head">
+    <div class="detail-title" id="detailTitle">详情</div>
+    <button class="icon-btn" id="detailClose" data-ico="x" title="关闭" aria-label="关闭"></button>
+  </div>
+  <div class="detail-body" id="detailBody"></div>
+</aside>
+
+<div id="modalWrap">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div class="modal-title" id="modalTitle">标题</div>
+      <button class="icon-btn" id="modalClose" data-ico="x" title="关闭" aria-label="关闭"></button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script src="/static/v5-icons.js?v=1"></script>
+<script src="/static/v5-runtime.js?v=1"></script>
+<script src="/static/v5-theme.js?v=1"></script>
+<script src="/static/novel.js?v=1"></script>
+<!-- ★ 2026-12-05 统一交互动效层（window.V5Motion）—— 按钮按下涟漪 / 进度条纹 / 状态脉冲 / 交错进场 -->
+<script src="/static/v5-motion.js?v=1"></script>
+<!-- ★ 2026-12-05 列表进场接线（全站共用一份，把各模块列表接上 v5-rise 交错淡入） -->
+<script src="/static/v5-motion-boot.js?v=1"></script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="plant" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>植物看台</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<!-- ★ v5 统一令牌（配色唯一真源）-->
+<link rel="stylesheet" href="/static/v5-tokens.css?v=8">
+<link rel="stylesheet" href="/static/v5-themes.css?v=8">
+<link rel="stylesheet" href="/static/v5-core.css?v=8">
+<!-- ★ v5 统一流式 AI 组件 -->
+<link rel="stylesheet" href="/static/v5-ai.css">
+<link rel="stylesheet" href="/static/style.css?v=__ASSET_V__">
+</head>
+<body data-module="plant" data-theme="dark">
+<!-- ★ v5 主题切换（暗/亮）-->
+<button class="v5-theme-btn" data-v5-theme-btn title="切换明暗" aria-label="切换明暗">🌗</button>
+
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+<div id="backdrop"></div>
+
+<div id="app">
+  <aside id="sidebar">
+    <div class="sidebar-head">
+      <div class="logo">🌿</div>
+      <div class="logo-text">植物看台</div>
+    </div>
+    <div class="sidebar-scroll" id="navTabs"></div>
+    <div class="sidebar-foot">
+      <div class="foot-row">
+        <span class="dot stopped" id="aiDot"></span>
+        <span class="foot-label" id="aiLabel">AI 状态检测中…</span>
+      </div>
+      <div class="foot-row">
+        <span class="foot-label mono" id="footDb">hub.db · plant_*</span>
+      </div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <header id="topbar">
+      <div style="min-width:0">
+        <div class="topbar-title" id="viewTitle">植物看台</div>
+        <div class="topbar-desc" id="viewDesc"></div>
+      </div>
+      <div class="topbar-actions" id="viewActions"></div>
+    </header>
+    <div id="content"></div>
+  </main>
+</div>
+
+<div id="mask"></div>
+<aside id="detail">
+  <div class="detail-head">
+    <div class="detail-title" id="detailTitle">详情</div>
+    <button class="icon-btn" id="detailClose">✕</button>
+  </div>
+  <div class="detail-body" id="detailBody"></div>
+</aside>
+
+<div id="modalWrap">
+  <div class="modal-box">
+    <div class="modal-head">
+      <div class="modal-title" id="modalTitle">标题</div>
+      <button class="icon-btn" id="modalClose">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script src="/static/v5-ai.js"></script>
+<script src="/static/v5-runtime.js?v=7"></script>
+<script src="/static/app.js?v=__ASSET_V__"></script>
+<script src="/static/v5-theme.js?v=7"></script>
+</body>
+</html>

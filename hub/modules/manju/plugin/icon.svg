@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="AI comic drama">
+  <defs>
+    <linearGradient id="mjdBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2a4a"/>
+      <stop offset="1" stop-color="#0d1526"/>
+    </linearGradient>
+    <linearGradient id="mjdFrame" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5ac8fa"/>
+      <stop offset="1" stop-color="#2f7fe8"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#mjdBg)"/>
+  <rect x="14" y="11" width="36" height="42" rx="4" fill="none" stroke="url(#mjdFrame)" stroke-width="2.5"/>
+  <rect x="18" y="15" width="12" height="16" rx="2" fill="rgba(90,200,250,.28)" stroke="rgba(90,200,250,.7)" stroke-width="1.2"/>
+  <rect x="34" y="15" width="12" height="16" rx="2" fill="rgba(90,200,250,.14)" stroke="rgba(90,200,250,.45)" stroke-width="1.2"/>
+  <rect x="18" y="35" width="28" height="14" rx="2" fill="rgba(90,200,250,.2)" stroke="rgba(90,200,250,.55)" stroke-width="1.2"/>
+  <path d="M24 42.5l4.2-5 3.4 3.6 4.6-6 4.6 7.4z" fill="#5ac8fa"/>
+  <circle cx="44" cy="40" r="2.4" fill="#ffd166"/>
+  <path d="M20 50.5h24" stroke="rgba(90,200,250,.45)" stroke-width="2" stroke-linecap="round"/>
+</svg>

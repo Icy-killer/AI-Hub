@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>单机游戏修改器搜索</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1d212a; --line:#2a2f3a;
+    --fg:#e6e8ee; --dim:#9aa3b2; --acc:#4f8cff; --acc2:#2dd4a7;
+    --warn:#ffb020; --err:#ff6b6b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",Segoe UI,sans-serif}
+  .wrap{max-width:960px;margin:0 auto;padding:32px 20px 80px}
+  h1{font-size:26px;margin:0 0 6px}
+  .sub{color:var(--dim);margin:0 0 24px;font-size:14px}
+  .search{display:flex;gap:10px;margin-bottom:8px}
+  input[type=text]{flex:1;padding:13px 15px;border-radius:9px;border:1px solid var(--line);
+    background:var(--panel);color:var(--fg);font-size:16px;outline:none}
+  input[type=text]:focus{border-color:var(--acc)}
+  button{padding:13px 26px;border-radius:9px;border:0;background:var(--acc);color:#fff;
+    font-size:16px;cursor:pointer;font-weight:600}
+  button:hover{background:#3d7bf5}
+  button:disabled{opacity:.55;cursor:default}
+  .hint{color:var(--dim);font-size:13px;margin-bottom:18px}
+  .hint b{color:var(--fg);font-weight:600}
+  .chip{display:inline-block;background:var(--panel2);border:1px solid var(--line);
+    border-radius:999px;padding:2px 11px;margin:0 6px 6px 0;font-size:12.5px;color:var(--dim);cursor:pointer}
+  .chip:hover{border-color:var(--acc);color:var(--fg)}
+  #status{color:var(--dim);font-size:14px;margin:14px 0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:18px 20px;margin-bottom:14px}
+  .card h2{font-size:19px;margin:0 0 10px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+  .tag{background:var(--panel2);border:1px solid var(--line);border-radius:6px;
+    padding:3px 9px;font-size:12.5px;color:var(--dim)}
+  .tag b{color:var(--fg);font-weight:600}
+  .bits{display:inline-block;border-radius:6px;padding:3px 10px;font-size:12.5px;font-weight:700}
+  .bits.b64{background:rgba(45,212,167,.15);color:var(--acc2);border:1px solid rgba(45,212,167,.4)}
+  .bits.b32{background:rgba(255,176,32,.15);color:var(--warn);border:1px solid rgba(255,176,32,.4)}
+  .bits.bunk{background:var(--panel2);color:var(--dim);border:1px solid var(--line);font-weight:400}
+  .thumb{width:100%;max-width:260px;border-radius:8px;display:block;margin:0 0 12px}
+  .opts{font-size:13.5px;color:var(--dim);margin:8px 0 0;padding-left:18px;max-height:132px;overflow:auto}
+  .opts li{margin:1px 0}
+  .vbtn{margin-top:12px;background:var(--panel2);border:1px solid var(--line);color:var(--fg);
+    padding:8px 15px;border-radius:8px;cursor:pointer;font-size:14px}
+  .vbtn:hover{border-color:var(--acc)}
+  .vers{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+  .vers table{width:100%;border-collapse:collapse;font-size:13.5px}
+  .vers th{text-align:left;color:var(--dim);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--line);
+    font-size:12.5px;white-space:nowrap}
+  .vers td{padding:7px 8px;border-bottom:1px solid rgba(42,47,58,.55);vertical-align:middle}
+  .vers tr:last-child td{border-bottom:0}
+  .vers .fname{font-size:12px;color:var(--dim);word-break:break-all;max-width:280px}
+  .dl{display:inline-block;background:var(--acc);color:#fff;text-decoration:none;
+    padding:5px 13px;border-radius:7px;font-size:13px;white-space:nowrap;font-weight:600}
+  .dl:hover{background:#3d7bf5}
+  .num{font-variant-numeric:tabular-nums;color:var(--fg)}
+  .row2{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+  .err{background:rgba(255,107,107,.12);border:1px solid rgba(255,107,107,.35);
+    color:#ffb3b3;padding:12px 14px;border-radius:9px;font-size:14px;margin:14px 0}
+  .note{background:rgba(79,140,255,.09);border:1px solid rgba(79,140,255,.3);
+    color:#b9cfff;padding:12px 14px;border-radius:9px;font-size:13.5px;margin:14px 0}
+  footer{margin-top:36px;color:var(--dim);font-size:12.5px;line-height:1.8}
+  footer a{color:var(--acc);text-decoration:none}
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid var(--line);
+    border-top-color:var(--acc);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>单机游戏修改器搜索</h1>
+  <p class="sub">输入游戏名，全网搜索 Windows 单机游戏修改器（FLiNG / 风灵月影），标注 32 / 64 位，一键下载 zip 包。</p>
+
+  <div class="search">
+    <input type="text" id="q" placeholder="输入游戏名，如「黑神话悟空」「elden ring」「cyberpunk」" autocomplete="off">
+    <button id="go">搜索</button>
+  </div>
+  <div class="hint">
+    支持中英文。中文会先通过内置映射转成英文再检索。
+    试试：<span class="chip" data-q="黑神话悟空">黑神话悟空</span>
+    <span class="chip" data-q="艾尔登法环">艾尔登法环</span>
+    <span class="chip" data-q="赛博朋克2077">赛博朋克2077</span>
+    <span class="chip" data-q="巫师3">巫师3</span>
+    <span class="chip" data-q="elden ring">elden ring</span>
+    <span class="chip" data-q="cyberpunk">cyberpunk</span>
+    <span class="chip" data-q="gta">gta</span>
+  </div>
+
+  <div id="status"></div>
+  <div id="out"></div>
+
+  <footer>
+    数据源：FLiNG Trainer（flingtrainer.com）的公开接口，实测全库 768 个修改器。<br>
+    下载链接为修改器本体直链（.zip，内含 .exe），非网盘、非整合下载器；单个文件免费，不需要注册或会员。<br>
+    <b>位数</b>读自 zip 内 .exe 的 PE 头（machine 字段）：0x014c=32 位，0x8664=64 位。<br>
+    本页仅做搜索与下载指引，不提供破解，不代替正版校验。请自行确认所在地法律与游戏 EULA。
+  </footer>
+</div>
+
+<script>
+"use strict";
+const API = "https://flingtrainer.com/wp-json/wp/v2";
+const PROXY = "https://api.allorigins.win/raw?url=";
+
+/* 中文名 / 缩写 → 站内真实英文标题（每条都对全站 768 条真实标题校验过） */
+const ZH_MAP  = {"黑神话悟空": "Black Myth: Wukong", "黑神话": "Black Myth: Wukong", "黑神话悟空之悟空": "Black Myth: Wukong", "艾尔登法环": "Elden Ring", "艾尔登法环：黑夜君临": "Elden Ring Nightreign", "艾尔登法环黑夜君临": "Elden Ring Nightreign", "黑夜君临": "Elden Ring Nightreign", "艾尔登法环：影之树": "Elden Ring Shadow of the Erdtree", "艾尔登法环影之树": "Elden Ring Shadow of the Erdtree", "影之树": "Elden Ring Shadow of the Erdtree", "赛博朋克2077": "Cyberpunk 2077", "赛博朋克": "Cyberpunk 2077", "巫师3": "The Witcher 3", "巫师3狂猎": "The Witcher 3: Wild Hunt", "巫师": "The Witcher 3", "黑魂3": "Dark Souls III", "黑暗之魂3": "Dark Souls III", "消逝的光芒": "Dying Light", "消逝的光芒2": "Dying Light 2", "博德之门3": "Baldur's Gate 3", "博德之门": "Baldur's Gate 3", "只狼": "Sekiro", "只狼影逝二度": "Sekiro: Shadows Die Twice", "黑暗之魂": "Dark Souls", "鬼泣5": "Devil May Cry 5", "怪物猎人": "Monster Hunter", "怪物猎人世界": "Monster Hunter World", "怪物猎人崛起": "Monster Hunter Rise", "怪物猎人荒野": "Monster Hunter Wilds", "生化危机": "Resident Evil", "生化危机2": "Resident Evil 2", "生化危机3": "Resident Evil 3", "生化危机4": "Resident Evil 4", "生化危机7": "Resident Evil 7", "生化危机8": "Resident Evil Village", "光环": "Halo", "光环无限": "Halo Infinite", "无主之地": "Borderlands", "无主之地3": "Borderlands 3", "无主之地4": "Borderlands 4", "孤岛惊魂": "Far Cry", "孤岛惊魂6": "Far Cry 6", "漫威蜘蛛侠": "Marvel's Spider-Man", "漫威蜘蛛侠2": "Marvel's Spider-Man 2", "漫威蜘蛛侠：迈尔斯": "Marvel's Spider-Man: Miles Morales", "最后生还者": "The Last of Us", "最后生还者2": "The Last of Us Part II", "战神": "God of War", "战神4": "God of War", "战神诸神黄昏": "God of War Ragnarok", "地平线": "Horizon", "地平线0": "Horizon Zero Dawn", "地平线西之绝境": "Horizon Forbidden West", "地铁": "Metro", "地铁 exodus": "Metro Exodus", "地铁逃离": "Metro Exodus", "杀手": "HITMAN", "杀手2": "HITMAN 2", "杀手3": "HITMAN 3", "刺客信条": "Assassin's Creed", "刺客信条奥德赛": "Assassin's Creed Odyssey", "刺客信条起源": "Assassin's Creed Origins", "刺客信条影": "Assassin's Creed Shadows", "荒野大镖客": "Red Dead Redemption", "荒野大镖客2": "Red Dead Redemption 2", "GTA": "Grand Theft Auto", "GTA5": "Grand Theft Auto V", "GTA5加强版": "Grand Theft Auto V Enhanced", "侠盗猎车5": "Grand Theft Auto V", "侠盗猎车": "Grand Theft Auto", "gt5": "Grand Theft Auto V", "泰拉瑞亚": "Terraria", "杀戮尖塔": "Slay the Spire", "辐射4": "Fallout 4", "鬼泣": "Devil May Cry", "死亡空间": "Dead Space", "死亡空间重制版": "Dead Space Remake", "古墓丽影": "Tomb Raider", "看门狗": "Watch Dogs", "辐射": "Fallout", "文明6": "Sid Meier's Civilization", "文明7": "Sid Meier's Civilization", "死亡搁浅": "Death Stranding", "死亡搁浅2": "Death Stranding 2", "腐烂国度": "State of Decay"};
+const ABBR_MAP= {"gta": "Grand Theft Auto", "gta5": "Grand Theft Auto V", "gta v": "Grand Theft Auto V", "gtav": "Grand Theft Auto V", "elden": "Elden Ring", "elden ring": "Elden Ring", "er": "Elden Ring", "cyberpunk": "Cyberpunk 2077", "cp2077": "Cyberpunk 2077", "witcher": "The Witcher 3", "w3": "The Witcher 3", "bg3": "Baldur's Gate 3", "baldur's gate 3": "Baldur's Gate 3", "ds3": "Dark Souls III", "sekiro": "Sekiro", "ac": "Assassin's Creed", "rdr2": "Red Dead Redemption 2", "tlou": "The Last of Us", "mh": "Monster Hunter", "re4": "Resident Evil 4", "fallout4": "Fallout 4", "hl": "Half-Life"};
+/* 构建期离线算好的位数：{ postId: { "版本文件名": "64位" } } */
+const BIT_CACHE = {"39826": {"Black.Myth.Wukong.v1.0-v1.0.20.Plus.44.Trainer-FLiNG": "64位", "Black.Myth.Wukong.v1.0-v1.0.13.Plus.44.Trainer-FLiNG": "64位", "Black.Myth.Wukong.v1.0-v1.0.9.Plus.44.Trainer-FLiNG": "64位", "Black.Myth.Wukong.v1.0.Plus.42.Trainer-FLiNG": "64位", "Black.Myth.Wukong.v1.0.Plus.35.Trainer-FLiNG": "64位"}, "41114": {"Elden.Ring.Nightreign.v1.01-v1.03.1.Plus.26.Trainer-FLiNG": "64位", "Elden.Ring.Nightreign.v1.01-v1.03.Plus.26.Trainer-FLiNG": "64位", "Elden.Ring.Nightreign.v1.01.Plus.26.Trainer-FLiNG": "64位"}, "15664": {"Cyberpunk.2077.v2.0-v2.5.Plus.46.Trainer.Updated-FLiNG": "64位", "Cyberpunk.2077.v2.0-v2.5.Plus.46.Trainer-FLiNG": "64位", "Cyberpunk.2077.v2.0-v2.13.Plus.46.Trainer-FLiNG": "64位", "Cyberpunk.2077.v2.0-v2.1.Plus.46.Trainer-FLiNG": "64位", "Cyberpunk.2077.v2.0-v2.1.Plus.42.Trainer.Fixed-FLiNG": "64位", "Cyberpunk.2077.v2.0-v2.1.Plus.42.Trainer-FLiNG": "64位", "Cyberpunk.2077.v2.0-v2.02.Plus.42.Trainer-FLiNG": "64位", "Cyberpunk.2077.v2.0-v2.01.Plus.42.Trainer-FLiNG": "64位", "Cyberpunk.2077.v2.0.Plus.37.Trainer-FLiNG": "64位", "Cyberpunk.2077.v2.0.Plus.36.Trainer-FLiNG": "64位", "Cyberpunk.2077.v2.0.Plus.35.Trainer.Updated-FLiNG": "64位", "Cyberpunk.2077.v2.0.Plus.35.Trainer-FLiNG": "64位", "Cyberpunk.2077.v1.03-v1.61.Plus.32.Trainer-FLiNG": "64位", "Cyberpunk.2077.v1.03-v1.6.Plus.32.Trainer-FLiNG": "64位", "Cyberpunk.2077.v1.03-v1.5.Plus.32.Trainer-FLiNG": "64位", "Cyberpunk.2077.v1.03-v1.3.Plus.32.Trainer-FLiNG": "64位", "Cyberpunk.2077.v1.03-v1.20.Plus.32.Trainer-FLiNG": "64位"}, "43344": {"The.Witcher.3.Wild.Hunt.Remastered.v5.0.Plus.23.Trainer-FLiNG": "64位"}, "18386": {"The.Witcher.3.Wild.Hunt.v1.0-v4.04.Plus.22.Trainer-FLiNG": "64位", "The.Witcher.3.Wild.Hunt.v1.0-v4.03.Plus.22.Trainer-FLiNG": "64位", "The.Witcher.3.Wild.Hunt.v1.0-v4.0.Plus.22.Trainer-FLiNG": "64位", "The.Witcher.3.Wild.Hunt.v1.0-v1.32.Plus.22.Trainer-FLiNG": "64位"}, "40718": {"Grand.Theft.Auto.V.Enhanced.v1.0.811.Plus.22.Trainer-FLiNG": "64位"}, "22992": {"Grand.Theft.Auto.San.Andreas.The.Definitive.Edition.v1.0-v1.0.8.11827.Plus.49.Trainer-FLiNG": "64位", "Grand.Theft.Auto.San.Andreas.The.Definitive.Edition.v1.0.Plus.49.Trainer-FLiNG": "64位"}, "22947": {"Grand.Theft.Auto.Vice.City.The.Definitive.Edition.v1.0-v20241118.Plus.32.Trainer-FLiNG": "64位", "Grand.Theft.Auto.Vice.City.The.Definitive.Edition.v1.0.Plus.32.Trainer-FLiNG": "64位", "Grand.Theft.Auto.Vice.City.The.Definitive.Edition.v1.0.Plus.31.Trainer-FLiNG": "64位"}, "29505": {"Dark.Souls.III.v1.0-v1.15.2.Plus.28.Trainer-FLiNG": "64位", "Dark.Souls.III.v1.0-v1.15.1.Plus.28.Trainer-FLiNG": "64位"}, "42296": {"Resident.Evil.Requiem.v1.0-v1.3.0.Plus.29.Trainer-FLiNG": "64位", "Resident.Evil.Requiem.v1.0-v1.2.0.Plus.29.Trainer-FLiNG": "64位", "Resident.Evil.Requiem.v1.0-v1.1.2.Plus.29.Trainer-FLiNG": "64位", "Resident.Evil.Requiem.v1.0-v1.1.1.Plus.29.Trainer-FLiNG": "64位", "Resident.Evil.Requiem.v1.0.Plus.29.Trainer-FLiNG": "64位", "Resident.Evil.Requiem.v1.0.Plus.18.Trainer-FLiNG": "64位", "Resident.Evil.Requiem.v1.0.Plus.6.Trainer-FLiNG": "64位"}, "34118": {"Resident.Evil.4.v1.0-v20260203.Plus.36.Trainer-FLiNG": "64位", "Resident.Evil.4.v1.0-v20230921.Plus.36.Trainer-FLiNG": "64位", "Resident.Evil.4.v1.0-v20230424.Plus.36.Trainer.Updated-FLiNG": "64位", "Resident.Evil.4.v1.0-v20230424.Plus.36.Trainer-FLiNG": "64位", "Resident.Evil.4.v1.0-v20230407.Plus.36.Trainer-FLiNG": "64位", "Resident.Evil.4.v1.0.Plus.30.Trainer-FLiNG": "64位", "Resident.Evil.4.v1.0.Plus.28.Trainer-FLiNG": "64位", "Resident.Evil.4.v1.0.Plus.18.Trainer-FLiNG": "64位", "Resident.Evil.4.Chainsaw.Demo.Plus.12.Trainer-FLiNG": "64位"}, "27459": {"Resident.Evil.2.v1.0-v20220613.Plus.20.Trainer-FLiNG": "64位"}, "13484": {"Sekiro.Shadows.Die.Twice.v1.02-v1.05.Plus.24.Trainer-FLiNG": "64位"}, "12938": {"Baldurs.Gate.3.v4.1.1.Plus.21.Trainer.Updated.2025.04.16-FLiNG": "64位", "Baldurs.Gate.3.v4.1.1.Plus.21.Trainer.Updated.2024.09.23-FLiNG": "64位", "Baldurs.Gate.3.v4.1.1.Plus.21.Trainer.Updated.2024.03.08-FLiNG": "64位", "Baldurs.Gate.3.v4.1.1.Plus.21.Trainer.Updated.2024.02.20-FLiNG": "64位", "Baldurs.Gate.3.v4.1.1.Plus.21.Trainer.Updated.2024.02.16-FLiNG": "64位", "Baldurs.Gate.3.v4.1.1.Plus.21.Trainer.Updated.2023.12.01-FLiNG": "64位", "Baldurs.Gate.3.v4.1.1.Plus.21.Trainer.Updated.2023.11.08-FLiNG": "64位", "Baldurs.Gate.3.v4.1.1.Plus.21.Trainer.Updated.2023.11.03-FLiNG": "64位", "Baldurs.Gate.3.v4.1.1.Plus.21.Trainer.Updated.2023.08.17-FLiNG": "64位", "Baldurs.Gate.3.v4.1.1.Plus.21.Trainer-FLiNG": "64位", "Baldurs.Gate.3.v4.1.1.Plus.15.Trainer-FLiNG": "64位", "Baldurs.Gate.3.v4.1.1.Plus.14.Trainer-FLiNG": "64位", "Baldurs.Gate.3.Early.Access.Plus.14.Trainer.Updated.2022.12.22-FLiNG": "64位", "Baldurs.Gate.3.Early.Access.Plus.14.Trainer.Updated.2022.12.21-FLiNG": "64位", "Baldurs.Gate.3.Early.Access.Plus.14.Trainer.Updated.2022.07.19-FLiNG": "64位", "Baldurs.Gate.3.Early.Access.Plus.15.Trainer.Updated.2021.10.29-FLiNG": "64位", "Baldurs.Gate.3.Early.Access.Plus.15.Trainer.Updated.2021.10.18-FLiNG": "64位", "Baldurs.Gate.3.Early.Access.Plus.15.Trainer.Updated.2021.10.01-FLiNG": "64位", "Baldurs.Gate.3.Early.Access.Plus.15.Trainer.Updated.2021.07.21-FLiNG": "64位", "Baldurs.Gate.3.Early.Access.Plus.15.Trainer.Updated.2021.02.28-FLiNG": "64位", "Baldurs.Gate.3.Early.Access.Plus.15.Trainer.Updated.2020.10.31-FLiNG": "64位", "Baldurs.Gate.3.Early.Access.Plus.15.Trainer-FLiNG": "64位", "Baldurs.Gate.3.Early.Access.Plus.8.Trainer-FLiNG": "64位"}, "41630": {"Dying.Light.The.Beast.v1.2-v1.6.Plus.34.Trainer-FLiNG": "64位", "Dying.Light.The.Beast.v1.2-v1.5.Plus.34.Trainer-FLiNG": "64位", "Dying.Light.The.Beast.v1.2-v1.4.Plus.34.Trainer-FLiNG": "64位", "Dying.Light.The.Beast.v1.2.Plus.34.Trainer-FLiNG": "64位", "Dying.Light.The.Beast.v1.2.Plus.31.Trainer-FLiNG": "64位"}, "29144": {"Dying.Light.Enhanced.Edition.v1.10-v1.49.Plus.29.Trainer.Fixed-FLiNG": "64位", "Dying.Light.Enhanced.Edition.v1.10-v1.49.Plus.29.Trainer-FLiNG": "64位"}, "29774": {"Dying.Light.2.Stay.Human.v1.0-v1.3x.Plus.33.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0-v1.25.Plus.33.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0-v1.24.Plus.33.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0-v1.23.Plus.33.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0-v1.21.Plus.33.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0-v1.19.1.Plus.33.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0-v1.19.Plus.33.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0-v1.17.1.Plus.33.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0-v1.16.1.Plus.33.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0-v1.16.Plus.30.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0.3-v1.15.2.Plus.30.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0.3-v1.15.1.Plus.25.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0.3-v1.14.0.Plus.21.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0.3-v1.13.0.Plus.21.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0.3-v1.11.3.Plus.21.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0.3-v1.11.2.Plus.21.Trainer.HF-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0.3-v1.11.2.Plus.21.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0.3-v1.10.3p.Plus.21.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0.3-v1.10.1e.Plus.20.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0.3-v1.9.0p.Plus.20.Trainer-FLiNG": "64位", "Dying.Light.2.Stay.Human.v1.0.3-v1.9.0.Plus.20.Trainer-FLiNG": "64位"}, "22035": {"Far.Cry.6.v1.1.0-v1.7.0.Plus.38.Trainer-FLiNG": "64位", "Far.Cry.6.v1.1.0-v1.6.0.Plus.38.Trainer-FLiNG": "64位", "Far.Cry.6.v1.1.0-v1.5.0.Plus.38.Trainer-FLiNG": "64位", "Far.Cry.6.v1.1.0-v1.4.0.Plus.37.Trainer-FLiNG": "64位", "Far.Cry.6.v1.1.0-v1.3.1.Plus.36.Trainer-FLiNG": "64位", "Far.Cry.6.v1.1.0-v1.3.0.Plus.36.Trainer-FLiNG": "64位", "Far.Cry.6.v1.1.0-v1.2.0.Plus.35.Trainer-FLiNG": "64位", "Far.Cry.6.v1.1.0.Plus.35.Trainer.Updated-FLiNG": "64位", "Far.Cry.6.v1.1.0.Plus.35.Trainer-FLiNG": "64位", "Far.Cry.6.v1.1.0.Plus.21.Trainer-FLiNG": "64位"}, "41611": {"Borderlands.4.v1.0-v1.9.1.Plus.45.Trainer-FLiNG": "64位", "Borderlands.4.v1.0-v1.8.1.Plus.45.Trainer-FLiNG": "64位", "Borderlands.4.v1.0-v1.6.0.Plus.45.Trainer-FLiNG": "64位", "Borderlands.4.v1.0-v1.5.0.Plus.45.Trainer-FLiNG": "64位", "Borderlands.4.v1.0-v1.3.0.Plus.45.Trainer-FLiNG": "64位", "Borderlands.4.v1.0-v1.2.0.Plus.45.Trainer-FLiNG": "64位", "Borderlands.4.v1.0-v1.0.3.Plus.45.Trainer.Updated-FLiNG": "64位", "Borderlands.4.v1.0-v1.0.3.Plus.45.Trainer-FLiNG": "64位", "Borderlands.4.v1.0.Plus.45.Trainer-FLiNG": "64位", "Borderlands.4.v1.0.Plus.33.Trainer-FLiNG": "64位"}, "40180": {"Red.Dead.Redemption.v1.0.Plus.11.Trainer-FLiNG": "64位"}, "3329": {"Red.Dead.Redemption.2.v1.0-v1491.50.Plus.12.Trainer-FLiNG": "64位", "Red.Dead.Redemption.2.v1.0-v1436.31.Plus.12.Trainer-FLiNG": "64位", "Red.Dead.Redemption.2.v1.0-v1355.18.Plus.12.Trainer-FLiNG": "64位", "Red.Dead.Redemption.2.v1.0-v1311.23.Plus.12.Trainer-FLiNG": "64位", "Red.Dead.Redemption.2.v1.0-v1311.12.Plus.12.Trainer-FLiNG": "64位", "Red.Dead.Redemption.2.v1.0-v1232.48.Plus.12.Trainer-FLiNG": "64位"}, "40555": {"Marvels.Spider-Man.2.v1.130.Plus.22.Trainer-FLiNG": "64位"}, "38526": {"Granblue.Fantasy.Relink.v1.0-v2.0.x.Plus.36.Trainer-FLiNG": "64位", "Granblue.Fantasy.Relink.v1.0-v2.0.2.Plus.36.Trainer-FLiNG": "64位", "Granblue.Fantasy.Relink.v1.0-v1.3.1.Plus.32.Trainer-FLiNG": "64位", "Granblue.Fantasy.Relink.v1.0-v1.2.1.Plus.32.Trainer-FLiNG": "64位", "Granblue.Fantasy.Relink.v1.0-v1.1.2.Plus.30.Trainer-FLiNG": "64位", "Granblue.Fantasy.Relink.v1.0.Plus.30.Trainer-FLiNG": "64位", "Granblue.Fantasy.Relink.v1.0.Plus.28.Trainer-FLiNG": "64位"}, "31200": {"Marvels.Midnight.Suns.v1.0-v20230127.Plus.3.Trainer-FLiNG": "64位", "Marvels.Midnight.Suns.v1.0.Plus.4.Trainer-FLiNG": "64位"}, "43447": {"R.I.P.-.Reincarnation.Insurance.Program.v1.0.x.Plus.44.Trainer-FLiNG": "64位"}, "43422": {"Total.War.Shogun.2.Complete.Edition.v1.0.Plus.21.Trainer-FLiNG": "64位"}, "43359": {"Ace.Combat.8.Wings.of.Theve.v1.0.Plus.20.Trainer-FLiNG": "64位"}, "42369": {"Monster.Hunter.Stories.3.Twisted.Reflection.v1.0-v1.1.Plus.16.Trainer-FLiNG": "64位", "Monster.Hunter.Stories.3.Twisted.Reflection.v1.0.Plus.16.Trainer-FLiNG": "64位"}, "40705": {"Monster.Hunter.Wilds.v1.0-v20251216.Plus.61.Trainer-FLiNG": "64位", "Monster.Hunter.Wilds.v1.0-v20250929.Plus.61.Trainer-FLiNG": "64位", "Monster.Hunter.Wilds.v1.0-v20250819.Plus.61.Trainer-FLiNG": "64位", "Monster.Hunter.Wilds.v1.0-v20250701.Plus.61.Trainer-FLiNG": "64位", "Monster.Hunter.Wilds.v1.0-v20250528.Plus.61.Trainer-FLiNG": "64位", "Monster.Hunter.Wilds.v1.0-v20250404.Plus.61.Trainer-FLiNG": "64位", "Monster.Hunter.Wilds.v1.0-v20250310.Plus.61.Trainer-FLiNG": "64位", "Monster.Hunter.Wilds.v1.0.Plus.61.Trainer-FLiNG": "64位", "Monster.Hunter.Wilds.v1.0.Plus.52.Trainer-FLiNG": "64位", "Monster.Hunter.Wilds.v1.0.Plus.54.Trainer-FLiNG": "64位", "Monster.Hunter.Wilds.v1.0.Plus.7.Trainer-FLiNG": "64位"}, "27779": {"Monster.Hunter.Rise.v1.0-v20240123.Plus.20.Trainer.Updated-FLiNG": "64位", "Monster.Hunter.Rise.v1.0-v20240123.Plus.20.Trainer-FLiNG": "64位", "Monster.Hunter.Rise.v1.0-v20230420.Plus.20.Trainer-FLiNG": "64位", "Monster.Hunter.Rise.v1.0-v20230207.Plus.20.Trainer-FLiNG": "64位", "Monster.Hunter.Rise.v1.0-v20230119.Plus.20.Trainer-FLiNG": "64位", "Monster.Hunter.Rise.v1.0-v20221124.Plus.20.Trainer-FLiNG": "64位", "Monster.Hunter.Rise.v1.0-v20220810.Plus.20.Trainer-FLiNG": "64位"}, "43012": {"Halo.Campaign.Evolved.v1.0-v20260729.Plus.16.Trainer-FLiNG": "64位", "Halo.Campaign.Evolved.v1.0.Plus.16.Trainer-FLiNG": "64位"}, "23430": {"Halo.Infinite.Campaign.v6.10025.15257.0.Plus.4.Trainer-FLiNG": "64位", "Halo.Infinite.Campaign.v6.10024.15613.0.Plus.4.Trainer-FLiNG": "64位", "Halo.Infinite.Campaign.v6.10024.13134.0.Plus.4.Trainer-FLiNG": "64位", "Halo.Infinite.Campaign.v6.10024.10518.0.Plus.4.Trainer-FLiNG": "64位", "Halo.Infinite.Campaign.v6.10023.13662.0.Plus.4.Trainer-FLiNG": "64位", "Halo.Infinite.Campaign.v6.10022.12249.0.Plus.4.Trainer-FLiNG": "64位", "Halo.Infinite.Campaign.v6.10020.19048.0.Plus.4.Trainer-FLiNG": "64位", "Halo.Infinite.Campaign.v6.10020.Plus.4.Trainer-FLiNG": "64位"}, "14093": {"Halo.The.Master.Chief.Collection.(Halo.4).v1.0-v20221219.Plus.14.Trainer-FLiNG": "64位", "Halo.The.Master.Chief.Collection.(Halo.4).v1.0-v20210428.Plus.14.Trainer-FLiNG": "64位", "Halo.The.Master.Chief.Collection.(Halo.4).v1.0.Plus.14.Trainer-FLiNG": "64位", "Halo.The.Master.Chief.Collection.(Halo.4).v1.0.Plus.13.Trainer-FLiNG": "64位"}, "37840": {"Starfield.v1.0-v1.16.Plus.41.Trainer.Updated-FLiNG": "64位", "Starfield.v1.0-v1.16.Plus.41.Trainer-FLiNG": "64位", "Starfield.v1.0-v1.15.Plus.41.Trainer-FLiNG": "64位", "Starfield.v1.0-v1.14.70.0.Plus.41.Trainer-FLiNG": "64位", "Starfield.v1.0-v1.10.31.0.Plus.41.Trainer-FLiNG": "64位", "Starfield.v1.0-v1.9.51.0.Plus.41.Trainer-FLiNG": "64位", "Starfield.v1.0-v1.8.86.0.Plus.41.Trainer-FLiNG": "64位", "Starfield.v1.0.Plus.41.Trainer-FLiNG": "64位", "Starfield.v1.0.Plus.36.Trainer-FLiNG": "64位", "Starfield.v1.0.Plus.24.Trainer-FLiNG": "64位", "Starfield.v1.0.Plus.13.Trainer-FLiNG": "64位"}};
+
+const $ = s => document.querySelector(s);
+const out = $("#out"), statusEl = $("#status");
+
+/* ---------- 小工具 ---------- */
+function stripTags(s){ return String(s||"").replace(/<[^>]*>/g,""); }
+function decode(s){
+  const d=document.createElement("textarea"); d.innerHTML=s; return d.value;
+}
+function fmtSize(b){
+  if(!b && b!==0) return "—";
+  if(b<1024) return b+" B";
+  if(b<1048576) return (b/1024).toFixed(0)+" KB";
+  return (b/1048576).toFixed(1)+" MB";
+}
+function fmtNum(n){
+  n=Number(n)||0;
+  return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g,",");
+}
+function esc(s){
+  return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+async function jget(url, timeout){
+  const ctl = new AbortController();
+  const t = setTimeout(()=>ctl.abort(), timeout||20000);
+  try{
+    const r = await fetch(url,{signal:ctl.signal, headers:{"Accept":"application/json"}});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+/* 带超时的文本抓取（代理偶发超时，超时后走降级：日期与大小仍先显示） */
+async function fetchWithTimeout(url, timeout){
+  const ctl = new AbortController();
+  const t = setTimeout(()=>ctl.abort(), timeout||25000);
+  try{
+    const r = await fetch(url,{signal:ctl.signal});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    return await r.text();
+  } finally { clearTimeout(t); }
+}
+
+/* ---------- 查询解析：中文/缩写 → 英文检索词 ---------- */
+function resolveQuery(raw){
+  const s=(raw||"").trim();
+  if(!s) return {terms:[], mapped:false, note:""};
+  if(ZH_MAP[s]) return {terms:[ZH_MAP[s]], mapped:true, note:s+" → "+ZH_MAP[s]};
+  const low=s.toLowerCase();
+  if(ABBR_MAP[low]) return {terms:[ABBR_MAP[low]], mapped:true, note:s+" → "+ABBR_MAP[low]};
+  const norm=low.replace(/\s+/g,"");
+  for(const k in ZH_MAP){ if(k.replace(/\s+/g,"").toLowerCase()===norm) return {terms:[ZH_MAP[k]],mapped:true,note:s+" → "+ZH_MAP[k]}; }
+  for(const k in ABBR_MAP){ if(k.replace(/\s+/g,"").toLowerCase()===norm) return {terms:[ABBR_MAP[k]],mapped:true,note:s+" → "+ABBR_MAP[k]}; }
+  return {terms:[s], mapped:false, note:""};
+}
+
+/* ---------- 相关性过滤：站点 search 是模糊匹配，会返回同系列别的游戏 ---------- */
+function normKey(s){ return String(s||"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu,""); }
+function relevance(term, title){
+  const t=normKey(title), q=normKey(term);
+  if(!q) return 0;
+  if(t===q) return 100;
+  if(t.startsWith(q)) return 90;               // 标题以游戏名开头
+  if(t.includes(q)) return 75;                 // 标题包含游戏名
+  // 按词元命中
+  const toks=normKey(term).split(/(?<=[a-z0-9])(?=[A-Z])/);
+  const words=String(term).toLowerCase().split(/\s+/).filter(w=>w.length>2);
+  if(words.length){
+    const hit=words.filter(w=>t.includes(normKey(w))).length;
+    if(hit===words.length) return 60;
+    if(hit>0) return 30;
+  }
+  return 10; // 弱相关：只当候选，不排前面
+}
+
+/* ---------- 搜索 ---------- */
+async function doSearch(raw){
+  const q=(raw||"").trim();
+  if(!q){ statusEl.textContent=""; out.innerHTML=""; return; }
+  const r=resolveQuery(q);
+  out.innerHTML=""; statusEl.innerHTML='<span class="spin"></span> 正在搜索…';
+  let posts=[], err=null;
+  for(const term of r.terms){
+    try{
+      const url=API+"/posts?categories=5&per_page=20&search="+encodeURIComponent(term);
+      const res=await jget(url);
+      posts=res.map(p=>{
+        const title=decode(stripTags(p.title.rendered));
+        return {p,title,score:relevance(term,title)};
+      });
+      if(posts.length) break;
+    }catch(e){ err=e; }
+  }
+  if(err && !posts.length){
+    statusEl.textContent="";
+    out.innerHTML='<div class="err">搜索失败：'+esc(err.message)+'。请检查网络后重试。</div>';
+    return;
+  }
+  // 相关性排序：强相关的在前
+  posts.sort((a,b)=> b.score-a.score);
+  const strong=posts.filter(x=>x.score>=60);
+  const shown=(strong.length?strong:posts).slice(0,12);
+  statusEl.innerHTML = '「'+esc(q)+'」' + (r.mapped?('（映射为 <b>'+esc(r.note.split("→")[1].trim())+'</b>）'):'')
+    + ' 找到 <b>'+posts.length+'</b> 个修改器' + (shown.length<posts.length?'，显示前 '+shown.length+' 个':'');
+  if(!posts.length){
+    out.innerHTML='<div class="note">没有搜到「'+esc(q)+'」。若这是中文名，可能是内置映射表里还没有收录；请试试对应的英文名（如 Elden Ring / Cyberpunk 2077）。</div>';
+    return;
+  }
+  for(const it of shown) out.appendChild(renderCard(it));
+}
+
+function renderCard(it){
+  const p=it.p;
+  const html=p.content&&p.content.rendered||"";
+  const optM=html.match(/(\d+)\s*Options/i);
+  const verM=html.match(/Game Version:\s*([^·<]+)/i);
+  const updM=html.match(/Last Updated:\s*([0-9.]+)/i);
+  const opts = optM?parseInt(optM[1],10):null;
+  const version = verM?verM[1].trim():null;
+  const updated = updM?updM[1].trim():null;
+  const cover = p._embedded&&p._embedded["wp:featuredmedia"]&&p._embedded["wp:featuredmedia"][0]
+      ? p._embedded["wp:featuredmedia"][0].source_url : null;
+  const cheerio = p._embedded&&p._embedded["wp:term"]||[];
+  const tags=cheerio.map(t=>t.name).slice(0,6);
+
+  const card=document.createElement("div");
+  card.className="card";
+  const bits=bitBadge(p.id);
+  card.innerHTML =
+    (cover? '<img class="thumb" loading="lazy" src="'+esc(cover)+'" alt="">':'') +
+    '<h2>'+esc(it.title)+'</h2>' +
+    '<div class="meta">' +
+      (opts!==null? '<span class="tag">修改项 <b>'+opts+'</b> 项</span>':'') +
+      (version? '<span class="tag">适配 <b>'+esc(version)+'</b></span>':'') +
+      (updated? '<span class="tag">最后更新 <b>'+esc(updated)+'</b></span>':'') +
+      tags.map(t=>'<span class="tag">'+esc(t)+'</span>').join('') +
+      bits.html +
+    '</div>' +
+    '<div class="meta" id="quick-'+p.id+'"><span class="tag"><span class="spin"></span> 正在取最新版本…</span></div>' +
+    (it.score<60? '<div class="note">这条与你的搜索词关联较弱，仅作参考。</div>':'') +
+    '<div class="row2"><div>' +
+      '<a class="dl" id="dl-'+p.id+'" style="display:none" download>下载最新版 zip</a>' +
+    '</div>' +
+      '<button class="vbtn" data-post="'+p.id+'">展开历史版本与下载</button>' +
+    '</div>' +
+    '<div class="vers" id="vers-'+p.id+'" hidden></div>';
+  // 取该 trainer 的最新 zip，卡片上直接显示大小与「下载最新版 zip」按钮
+  fillLatest(p.id, card);
+  const ol=document.createElement("ol");
+  ol.className="opts";
+  const items=[...html.matchAll(/<p style="padding-left:\s*40px;">\s*(?:<span[\s\S]*?<\/span>)?\s*([^<]+)/g)].map(m=>m[1].trim()).filter(Boolean);
+  if(items.length){
+    const li=document.createElement("li");
+    li.style.listStyle="none"; li.style.padding="0";
+    li.innerHTML='<details><summary style="cursor:pointer;color:var(--acc2)">查看 '+items.length+' 项修改明细</summary></details>';
+    card.querySelector(".row2 > div").appendChild(li);
+    const d=li.querySelector("details");
+    const ul=document.createElement("ul");
+    ul.style.marginTop="8px";
+    items.slice(0,80).forEach(x=>{const q=document.createElement("li");q.textContent=x;ul.appendChild(q);});
+    d.appendChild(ul);
+  }
+  card.querySelector(".vbtn").addEventListener("click",()=>toggleVersions(p.id,card));
+  return card;
+}
+
+function bitBadge(postId){
+  const c=BIT_CACHE[String(postId)];
+  if(c){
+    const vals=Object.keys(c).map(k=>c[k]);
+    const v=vals[0];
+    if(v==="32位") return {html:'<span class="bits b32">32 位</span>'};
+    if(v==="64位") return {html:'<span class="bits b64">64 位</span>'};
+  }
+  return {html:'<span class="bits bunk" title="位数读自 zip 内 .exe 的 PE 头；该版本未预计算，可在下载后本机查看">位数：未预计算</span>'};
+}
+
+/* ---------- 卡片上的「最新版本」：大小 + 一键下载 ---------- */
+function sortByDateDesc(zips){
+  return zips.slice().sort((a,b)=> (b.date||"").localeCompare(a.date||""));
+}
+async function fillLatest(postId, card){
+  const quick=card.querySelector("#quick-"+postId);
+  const dl=card.querySelector("#dl-"+postId);
+  let zips=[];
+  try{
+    const media=await jget(API+"/media?parent="+postId+"&per_page=50");
+    zips=sortByDateDesc(media.filter(m=>/\.zip$/i.test(m.source_url||"")));
+  }catch(e){
+    quick.innerHTML='<span class="tag">最新版本信息读取失败（'+esc(e.message)+'）</span>';
+    return;
+  }
+  if(!zips.length){
+    quick.innerHTML='<span class="tag">暂无 zip 文件</span>';
+    return;
+  }
+  const latest=zips[0];
+  const fname=decode(stripTags((latest.title&&latest.title.rendered)||latest.filename||""));
+  const bits=BIT_CACHE[String(postId)]&&BIT_CACHE[String(postId)][fname];
+  const bitTag = bits==="32位"?'<span class="bits b32">32 位</span>'
+              : bits==="64位"?'<span class="bits b64">64 位</span>'
+              : '<span class="bits bunk" title="位数读自 zip 内 .exe 的 PE 头；下载后可在 PE 头中查看">位数：未预计算</span>';
+  quick.innerHTML =
+    '<span class="tag">最新版本 <b>'+esc(fname.replace(/\.zip$/i,""))+'</b></span>' +
+    '<span class="tag">文件大小 <b>'+esc(fmtSize(latest.filesize))+'</b></span>' +
+    '<span class="tag">更新于 <b>'+esc((latest.date||"").slice(0,10))+'</b></span>' +
+    bitTag;
+  dl.href=latest.source_url;
+  dl.setAttribute("download", fname||"trainer.zip");
+  dl.style.display="inline-block";
+  dl.title=latest.source_url;
+}
+
+/* ---------- 历史版本 + 下载量 ---------- */
+async function toggleVersions(postId, card){
+  const box=card.querySelector("#vers-"+postId);
+  if(!box.hidden){ box.hidden=true; return; }
+  box.hidden=false;
+  box.innerHTML='<div class="note"><span class="spin"></span> 正在读取历史版本…</div>';
+  let media=[], dlMap={};
+  try{
+    media=await jget(API+"/media?parent="+postId+"&per_page=50");
+  }catch(e){
+    box.innerHTML='<div class="err">读取版本列表失败：'+esc(e.message)+'</div>'; return;
+  }
+  const zips=media.filter(m=>/\.zip$/i.test(m.source_url||"")||/zip/i.test(m.mime_type||""));
+  if(!zips.length){
+    box.innerHTML='<div class="note">该条目暂无可下载的 zip 文件。</div>'; return;
+  }
+
+  /* 第一步：立刻用 media 接口的数据渲染表格（日期、大小、下载链接都有），
+     下载量列先占位，随后异步补上。代理实测要 60~130 秒，绝不能挡住渲染。 */
+  const rows=zips.map(m=>{
+    const fname=decode(stripTags((m.title&&m.title.rendered)||m.filename||""));
+    const bare=fname.replace(/\.zip$/i,"");
+    const binfo=BIT_CACHE[String(postId)]&&BIT_CACHE[String(postId)][fname];
+    const bitTag = binfo==="32位"?'<span class="bits b32">32 位</span>'
+                : binfo==="64位"?'<span class="bits b64">64 位</span>'
+                : '<span class="bits bunk" title="位数读自 zip 内 .exe 的 PE 头；下载后可在 PE 头中查看">位数：未预计算</span>';
+    return {
+      fname, bare,
+      when:(m.date||"").slice(0,10),
+      sizeTxt:fmtSize(m.filesize),
+      url:m.source_url,
+      bitTag
+    };
+  });
+
+  box.innerHTML=
+    '<div class="vers"><table><thead><tr>'+
+      '<th>文件（历史版本）</th><th>日期</th><th>大小</th><th>下载量</th><th>操作</th>'+
+    '</tr></thead><tbody>'+
+    rows.map((r,i)=>'<tr data-row="'+i+'">'+
+      '<td><div class="fname">'+esc(r.bare)+'</div>'+
+        '<div style="margin-top:5px">'+r.bitTag+'</div></td>'+
+      '<td class="num">'+esc(r.when)+'</td>'+
+      '<td class="num">'+esc(r.sizeTxt)+'</td>'+
+      '<td class="num dl-cell"><span class="spin"></span> 读取中</td>'+
+      '<td><a class="dl" href="'+esc(r.url)+'" download>下载 zip</a></td>'+
+    '</tr>').join("")+
+    '</tbody></table>'+
+    '<div style="margin-top:10px;color:var(--dim);font-size:12.5px">'+
+      '共 '+zips.length+' 个历史版本。下载的是修改器本体 zip（内含 .exe），不是整合下载器。'+
+      '下载量来自站点附件表，正在后台读取，可能需要一两分钟。'+
+    '</div></div>';
+
+  /* 第二步：异步补下载量。附件表只在文章页 HTML 里，需经 CORS 代理读；
+     实测代理耗时 60~130 秒，故用 180 秒超时并后台跑，不影响上表已渲染的内容。 */
+  fillDownloadCounts(postId, rows, box);
+}
+
+/* 附件表 → 下载量映射（文件名归一后精确比对） */
+function matchKey(bare, dlMap){
+  return Object.keys(dlMap).find(k=>k===bare
+    || k.replace(/-FLiNG$/i,"")===bare
+    || bare.replace(/-FLiNG$/i,"")===k.replace(/-FLiNG$/i,""))||null;
+}
+async function fillDownloadCounts(postId, rows, box){
+  let dlMap={};
+  try{
+    // 必须是 ?_fields=link（写成 &_fields=link 会 404 rest_no_route）
+    const post=await jget(API+"/posts/"+postId+"?_fields=link", 30000);
+    const page=post&&post.link;
+    if(!page) throw new Error("无文章页地址");
+    // 代理实测 20~130 秒，且偶发 522/握手超时，故：180 秒超时 + 最多 3 次重试
+    const html=await fetchProxyWithRetry(page, 180000, 3);
+    const trs=[...html.matchAll(/<tr class="zip">([\s\S]*?)<\/tr>/g)];
+    for(const r of trs){
+      const blk=r[1];
+      const fname=(blk.match(/class="attachment-link"[^>]*title="([^"]+)"/)||[])[1]
+               || (blk.match(/title="([^"]+)"[^>]*class="attachment-link"/)||[])[1];
+      const dls=(blk.match(/class="attachment-downloads">([^<]*)</)||[])[1];
+      if(fname) dlMap[fname]={downloads:dls&&dls.trim()};
+    }
+  }catch(e){
+    box.querySelectorAll(".dl-cell").forEach(td=>{
+      td.innerHTML='<span title="下载量读取失败：'+esc(e.message)+'">—</span>';
+    });
+    return;
+  }
+  // 回填下载量列
+  rows.forEach((r,i)=>{
+    const cell=box.querySelector('tr[data-row="'+i+'"] .dl-cell');
+    if(!cell) return;
+    const k=matchKey(r.bare, dlMap);
+    const v=k&&dlMap[k]&&dlMap[k].downloads;
+    cell.innerHTML = v ? esc(fmtNum(v)) : '—';
+  });
+}
+/* 代理读文章页：多代理轮换 + 超时 + 重试。
+   实测公共代理偶发 522/500/403/握手超时，且单次耗时可达 130 秒，
+   故：3 个代理轮换，每个 180 秒超时，最多 3 轮。任一代理成功即返回。 */
+const PROXIES = [
+  "https://api.allorigins.win/raw?url=",
+  "https://api.allorigins.win/get?url=",
+  "https://api.codetabs.com/v1/proxy?quest="
+];
+async function fetchProxyWithRetry(page, timeout, retries){
+  let lastErr=null;
+  const enc=encodeURIComponent(page);
+  for(let i=0;i<retries;i++){
+    for(const p of PROXIES){
+      try{
+        const h=await fetchWithTimeout(p+enc, timeout);
+        if(h.indexOf("da-attachments-table")>=0) return h;
+        lastErr=new Error("代理返回内容里没有附件表");
+      }catch(e){
+        lastErr=e;
+      }
+    }
+    await new Promise(r=>setTimeout(r, 1500*(i+1)));
+  }
+  throw lastErr||new Error("代理读取失败");
+}
+
+/* ---------- 事件 ---------- */
+$("#go").addEventListener("click",()=>doSearch($("#q").value));
+$("#q").addEventListener("keydown",e=>{ if(e.key==="Enter") doSearch($("#q").value); });
+document.querySelectorAll(".chip").forEach(c=>{
+  c.addEventListener("click",()=>{ $("#q").value=c.dataset.q; doSearch(c.dataset.q); });
+});
+window.__doSearch = doSearch;   // 供自测脚本调用
+</script>
+</body>
+</html>

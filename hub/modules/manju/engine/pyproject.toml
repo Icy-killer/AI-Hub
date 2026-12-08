@@ -1,0 +1,13 @@
+[project]
+name = "manju"
+version = "0.1.0"
+description = "AI 漫剧本地流水线引擎（纯本地、零付费 API）"
+requires-python = ">=3.11"
+dependencies = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["manju"]

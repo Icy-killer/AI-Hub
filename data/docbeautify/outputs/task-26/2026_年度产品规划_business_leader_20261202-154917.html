@@ -1,0 +1,118 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>2026 年度产品规划</title><style>
+:root {
+  --c-primary: #1F3864;
+  --c-secondary: #2E5C8A;
+  --c-accent: #C9A227;
+  --c-bg: #FFFFFF;
+  --c-bg-alt: #F4F6FA;
+  --c-text: #1A1F2E;
+  --c-text2: #5A6478;
+  --c-line: #D8DEE9;
+  --f-title: "Georgia", "Source Han Serif SC", sans-serif;
+  --f-body: "Arial", "PingFang SC", sans-serif;
+  --radius: 0px;
+  --margin: 5%;
+  --title-size: 30px;
+  --body-size: 14.0px;
+  --kpi-size: 40px;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--c-bg); color: var(--c-text);
+  font-family: var(--f-body); font-size: var(--body-size); line-height: 1.6;
+}
+.page {
+  max-width: 1080px; margin: 0 auto; padding: var(--margin);
+  border-bottom: 1px solid var(--c-line); position: relative;
+}
+.page::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+  background: var(--c-accent);
+}
+.page.cover::before { display: none; }
+h1.page-title {
+  font-family: var(--f-title); font-size: var(--title-size); color: var(--c-primary);
+  margin: 0 0 6px; line-height: 1.25;
+}
+.rule { height: 3px; width: 90px; background: var(--c-accent); margin: 10px 0 18px; }
+.lead { color: var(--c-text2); font-size: calc(var(--body-size) + 1px); margin: 0 0 20px; }
+.cover { background: linear-gradient(120deg, var(--c-primary), var(--c-secondary)); }
+.cover .inner { color: #fff; padding: 90px 0 60px; }
+.cover h1.page-title { color: #fff; font-size: calc(var(--title-size) * 1.8); }
+.cover .meta { margin-top: 30px; opacity: .85; }
+.cover .meta div { margin: 4px 0; }
+.kpis { display: flex; gap: 16px; flex-wrap: wrap; margin: 20px 0; }
+.kpi { flex: 1 1 180px; background: var(--c-bg-alt); border-top: 3px solid var(--c-accent);
+        padding: 16px 18px; border-radius: var(--radius); }
+.kpi .name { color: var(--c-text2); font-size: calc(var(--body-size) - 1px); }
+.kpi .value { font-family: var(--f-title); font-size: var(--kpi-size); font-weight: 700;
+               color: var(--c-primary); line-height: 1.1; }
+.kpi .note { color: var(--c-text2); font-size: calc(var(--body-size) - 2px); }
+.conclusion { background: var(--c-bg-alt); border-left: 4px solid var(--c-accent);
+               padding: 26px 30px; border-radius: var(--radius); }
+.conclusion .big { font-family: var(--f-title); font-size: calc(var(--kpi-size) * .62);
+                    font-weight: 700; color: var(--c-primary); line-height: 1.35; }
+ul.bullets { list-style: none; padding: 0; margin: 0; }
+ul.bullets li { padding: 10px 0 10px 18px; border-left: 3px solid var(--c-accent);
+                  margin-bottom: 10px; background: var(--c-bg-alt); border-radius: var(--radius); }
+ul.bullets li .head { font-weight: 700; color: var(--c-primary); }
+ul.bullets li .text { color: var(--c-text2); }
+ul.check li { border-left-color: var(--c-accent); }
+ul.check li::before { content: '☐ '; color: var(--c-accent); }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: calc(var(--body-size) - 1px); }
+th { background: var(--c-primary); color: #fff; padding: 10px 12px; text-align: left; }
+td { padding: 8px 12px; border: 1px solid var(--c-line); }
+tr:nth-child(even) td { background: var(--c-bg-alt); }
+.chart { background: var(--c-bg-alt); border-radius: var(--radius); padding: 18px; margin: 16px 0; }
+.chart .ct { font-weight: 700; color: var(--c-primary); margin-bottom: 12px; }
+.bars { display: flex; align-items: flex-end; gap: 10px; height: 190px; }
+.bars .bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
+              align-items: center; height: 100%; }
+.bars .bar .v { width: 100%; background: var(--c-primary); border-radius: 3px 3px 0 0; }
+.bars .bar .k { font-size: calc(var(--body-size) - 3px); color: var(--c-text2);
+                 margin-top: 6px; text-align: center; word-break: break-all; }
+.gantt { margin: 16px 0; }
+.gantt .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.gantt .task { width: 210px; font-size: calc(var(--body-size) - 1px); }
+.gantt .owner { width: 80px; font-size: calc(var(--body-size) - 2px); color: var(--c-text2); }
+.gantt .track { flex: 1; background: var(--c-bg-alt); height: 22px; border-radius: 11px;
+                position: relative; }
+.gantt .span { position: absolute; top: 0; bottom: 0; background: var(--c-accent);
+                border-radius: 11px; }
+.rules { display: flex; gap: 18px; margin: 16px 0; }
+.rules .col { flex: 1; background: var(--c-bg-alt); border-radius: var(--radius);
+               overflow: hidden; border-top: 4px solid var(--c-primary); }
+.rules .col.bad { border-top-color: #A23B3B; }
+.rules .col h3 { margin: 0; padding: 10px 16px; color: #fff; background: var(--c-primary);
+                  font-size: var(--body-size); }
+.rules .col.bad h3 { background: #A23B3B; }
+.rules .col ul { list-style: none; margin: 0; padding: 12px 16px; }
+.rules .col.bad li { color: #8A3A3A; }
+ol.steps { padding-left: 0; list-style: none; counter-reset: s; }
+ol.steps li { counter-increment: s; margin-bottom: 12px; padding-left: 46px; position: relative; }
+ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 0;
+  width: 32px; height: 32px; border-radius: 50%; background: var(--c-accent); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; }
+ol.steps li .out { color: var(--c-text2); font-size: calc(var(--body-size) - 1px); }
+.example { display: flex; gap: 18px; }
+.example .box { flex: 1; background: var(--c-bg-alt); border-radius: var(--radius);
+                 padding: 16px 18px; }
+.example .box h3 { margin: 0 0 10px; color: var(--c-primary); font-size: var(--body-size); }
+.example pre { white-space: pre-wrap; margin: 0; font-family: var(--f-body); }
+.pagenum { text-align: right; color: var(--c-text2); font-size: calc(var(--body-size) - 3px);
+            margin-top: 18px; }
+/* ★ v15 追加配图（本地模型生成的图，路径转成相对）*/
+.illus { display: flex; gap: 14px; margin: 16px 0; flex-wrap: wrap; }
+.illus img { flex: 1 1 260px; min-width: 240px; max-width: 100%;
+               border-radius: var(--radius); border: 1px solid var(--c-line);
+               display: block; object-fit: cover; }
+.illus.single img { flex: 1 1 100%; }
+@media print { .page { page-break-after: always; border: none; } }
+</style></head><body><section class="page cover"><div class="inner"><h1 class="page-title">2026 年度产品规划</h1><p class="lead" style="color:#fff">【读者】重目标、关键成果、投入产出。风险、决策项；图表要多，关键数字放大，每页一句话结论
+【风格】商务汇报
+
+2026 年度产品规划汇报</p></div></section><section class="page "><h1 class="page-title">一句话结论</h1><div class="rule"></div><p class="lead">2026年，调整产品结构、治理渠道并实行动态定价。整体毛利率提高2.4个百分点。</p><div class="conclusion"><div class="big">2026年，调整产品结构、治理渠道并实行动态定价。整体毛利率提高2.4个百分点。</div></div><div class="kpis"><div class="kpi"><div class="name">整体毛利率提升</div><div class="value">2.4 个百分点</div><div class="note">全年目标</div></div></div><div class="pagenum">2 / 6</div></section><section class="page "><h1 class="page-title">关键成果</h1><div class="rule"></div><div class="kpis"><div class="kpi"><div class="name">柜机利润率</div><div class="value">18.6%</div><div class="note">全年目标</div></div><div class="kpi"><div class="name">大挂利润率</div><div class="value">17.2%</div><div class="note">全年目标</div></div><div class="kpi"><div class="name">整体毛利率提升</div><div class="value">2.4 个百分点</div><div class="note">全年目标</div></div><div class="kpi"><div class="name">低效经销商</div><div class="value">37 家</div><div class="note">占比 11%，已完成识别</div></div><div class="kpi"><div class="name">SKU 数量</div><div class="value">3 条</div><div class="note">由 5 条合并</div></div><div class="kpi"><div class="name">季度调价周期</div><div class="value">14 天</div><div class="note">由 30 天缩短</div></div><div class="kpi"><div class="name">TOP20 客户贡献度</div><div class="value">55%</div><div class="note">由 41% 提升</div></div></div><div class="chart"><div class="ct">关键指标目标与当前值</div><div style="margin-bottom:10px;font-size:.9em;color:var(--c-text2)">目标值</div><div class="bars"><div class="bar"><div class="v" style="height:33.81818181818182%;background:var(--c-primary)"></div><div class="k">柜机利润率</div></div><div class="bar"><div class="v" style="height:31.27272727272727%;background:var(--c-primary)"></div><div class="k">大挂利润率</div></div><div class="bar"><div class="v" style="height:100.0%;background:var(--c-primary)"></div><div class="k">TOP20客户贡献度</div></div></div><div style="margin-bottom:10px;font-size:.9em;color:var(--c-text2)">当前值</div><div class="bars"><div class="bar"><div class="v" style="height:33.81818181818182%;background:var(--c-accent)"></div><div class="k">柜机利润率</div></div><div class="bar"><div class="v" style="height:31.27272727272727%;background:var(--c-accent)"></div><div class="k">大挂利润率</div></div><div class="bar"><div class="v" style="height:74.54545454545455%;background:var(--c-accent)"></div><div class="k">TOP20客户贡献度</div></div></div></div><div class="pagenum">3 / 6</div></section><section class="page "><h1 class="page-title">趋势对比</h1><div class="rule"></div><p class="lead">TOP20客户贡献度目标从41%提高到55%。季度调价周期目标从30天缩短至14天。</p><div class="chart"><div class="ct">重点指标变化</div><div style="margin-bottom:10px;font-size:.9em;color:var(--c-text2)">原值</div><div class="bars"><div class="bar"><div class="v" style="height:74.54545454545455%;background:var(--c-primary)"></div><div class="k">TOP20客户贡献度（%）</div></div><div class="bar"><div class="v" style="height:54.54545454545454%;background:var(--c-primary)"></div><div class="k">季度调价周期（天）</div></div></div><div style="margin-bottom:10px;font-size:.9em;color:var(--c-text2)">目标值</div><div class="bars"><div class="bar"><div class="v" style="height:100.0%;background:var(--c-accent)"></div><div class="k">TOP20客户贡献度（%）</div></div><div class="bar"><div class="v" style="height:25.454545454545453%;background:var(--c-accent)"></div><div class="k">季度调价周期（天）</div></div></div></div><div class="pagenum">4 / 6</div></section><section class="page "><h1 class="page-title">里程碑</h1><div class="rule"></div><p class="lead">三项阶段性工作依次推进：诊断、重组、定价机制。</p><table><thead><tr><th>阶段</th><th>关键节点</th><th>完成情况</th></tr></thead><tbody><tr><td>第一阶段</td><td>渠道结构诊断</td><td>已识别低效经销商 37 家，占比 11%</td></tr><tr><td>第二阶段</td><td>产品线重组</td><td>推进 5 条 SKU 合并为 3 条，释放产能用于新品</td></tr><tr><td>第三阶段</td><td>建立动态定价机制</td><td>季度调价周期从 30 天缩短到 14 天</td></tr><tr><td>营销端</td><td>聚焦头部客户</td><td>TOP20 客户贡献度从 41% 提升到 55%</td></tr></tbody></table><div class="pagenum">5 / 6</div></section><section class="page "><h1 class="page-title">风险</h1><div class="rule"></div><ul class="bullets"><li><div class='head'>原材料价格波动</div><div class='text'>影响大小：原文未提及。 
+应对措施：原文未提及。</div></li><li><div class='head'>渠道库存积压</div><div class='text'>影响大小：原文未提及。
+
+应对措施：每季度检查进度，并据实调整资源投入。</div></li><li><div class='head'>新品爬坡进度慢于原计划</div><div class='text'>影响大小：原文未提及。
+应对措施：每季度检查进度，并据此调整资源投入。</div></li></ul><div class="pagenum">6 / 6</div></section></body></html>

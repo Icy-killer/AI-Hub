@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="handwriting" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>仿手写稿</title>
+<!-- ★ v5 统一令牌（配色唯一真源）-->
+<link rel="stylesheet" href="/static/v5-tokens.css?v=77">
+<link rel="stylesheet" href="/static/v5-themes.css?v=77">
+<link rel="stylesheet" href="/static/v5-core.css?v=77">
+<link rel="stylesheet" href="/static/style.css?v=8">
+<link rel="stylesheet" href="/static/v5-flat.css?v=77">
+<!-- ★ 2026-12-05 统一交互动效层 —— 必须在 v5-flat.css 之后：
+     扁平覆盖层会重置 transform/transition，先加载会被打回 -->
+<link rel="stylesheet" href="/static/v5-motion.css?v=77"></head>
+<body data-module="handwriting" data-theme="light">
+
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+
+<!-- ============ 顶栏 ============ -->
+<div class="topbar">
+  <div class="brand">
+    <div class="logo" data-icon="pen" data-icon-size="22"></div>
+    <div>
+      <h1>仿手写稿</h1>
+      <p class="sub">贾虎 AI 工作台 · 笔迹级扰动 · 个人笔迹</p>
+    </div>
+  </div>
+  <div class="status">
+    <span class="dot" id="dot"></span>
+    <span id="statusText">连接中…</span>
+  </div>
+  <!-- ★ 2026-12-07 统一「外观」按钮组（☾/☀ + 彩色板 + 粒子） -->
+  <span data-v5-appearance="handwriting"></span>
+</div>
+
+<div class="layout" id="layout">
+  <!-- ============ 左栏 ============ -->
+  <div class="pane pane-left" id="paneLeft">
+    <div class="pane-inner">
+
+      <!-- ① 内容 -->
+      <section class="card card-section" id="secContent">
+        <div class="card-head">
+          <h2>内容</h2>
+          <div class="tabs">
+            <button class="tab active" data-src="text">纯文字</button>
+            <button class="tab" data-src="docx">Word 文档</button>
+          </div>
+        </div>
+
+        <div class="tabpane active" id="pane-text">
+          <textarea id="text" rows="6" placeholder="输入要仿写成手写的正文…"></textarea>
+
+          <!-- ★ 主动作：仿写生成（就在输入框下方，视线不用往中栏顶部找） -->
+          <div class="primary-action">
+            <button class="btn primary big" id="btnGenerate" disabled>
+              <span class="btn-ico" data-icon="wand" data-icon-size="16"></span>
+              <span class="btn-label" id="btnGenerateLabel">仿写生成</span>
+            </button>
+            <div class="primary-meta">
+              <span class="primary-hint" id="generateHint">先输入内容，然后点这里出稿</span>
+              <span class="char-count" id="charCount">还没有内容</span>
+            </div>
+          </div>
+
+          <div class="grid2" style="margin-top:9px">
+            <label class="field">
+              <span>随机种子</span>
+              <input type="text" id="seed" placeholder="留空则每次随机">
+            </label>
+            <div style="display:flex;align-items:flex-end;gap:6px">
+              <button class="btn" id="btnRandomSeed">随机</button>
+            </div>
+          </div>
+          <label class="field">
+            <span>插入文本</span>
+            <div class="grid2">
+              <input type="text" id="insertText" placeholder="在当前光标处插入">
+              <button class="btn" id="btnInsert">插入</button>
+            </div>
+          </label>
+        </div>
+
+        <div class="tabpane" id="pane-docx">
+          <label class="field">
+            <span>Word 文档</span>
+            <input type="file" id="docxFile" accept=".docx">
+          </label>
+          <div class="dim" id="docxHint" style="font-size:12.5px">上传 .docx，自动抽取正文填入左侧。</div>
+          <div class="badge" id="docxStats" style="margin-top:6px"></div>
+        </div>
+      </section>
+
+      <!-- ② 字体（瘦身：只留摘要 + 更换按钮） -->
+      <section class="card card-section" id="secFont">
+        <div class="card-head">
+          <h2>字体</h2>
+          <button class="btn sm" id="btnOpenFontGallery">
+            <span class="btn-ico" data-icon="search" data-icon-size="13"></span>
+            <span>更换字体</span>
+          </button>
+        </div>
+        <div class="font-summary" id="fontSummary">
+          <span class="fs-name" id="fontCurrent">—</span>
+          <span class="fs-meta" id="fontMeta"></span>
+        </div>
+        <div class="font-summary-preview" id="fontSummaryPreview">手写样张</div>
+        <!-- ★ 当前字体的**真源**（隐藏 select）：字体库弹窗改的是它，
+             渲染时 buildPayload() 从这里取 font_path。 -->
+        <select id="fontPath" class="visually-hidden" aria-hidden="true" tabindex="-1"></select>
+      </section>
+
+      <!-- ③ 版式 -->
+      <section class="card card-section" id="secLayout">
+        <div class="card-head">
+          <h2>版式</h2>
+          <button class="fold-btn" data-fold="secLayout" aria-expanded="true" title="折叠"></button>
+        </div>
+        <div class="fold-body" id="fold-secLayout">
+          <div class="grid2">
+            <label class="field"><span>字号</span><input type="number" id="fontSize" value="16"></label>
+            <label class="field"><span>行距</span><input type="number" id="lineSpacing" value="1.8" step="0.1"></label>
+            <label class="field"><span>字间距</span><input type="number" id="wordSpacing" value="0" step="0.5"></label>
+            <label class="field"><span>首行缩进</span><input type="number" id="firstLineIndent" value="2" step="0.5"></label>
+            <label class="field"><span>左右边距</span><input type="number" id="marginSide" value="24"></label>
+            <label class="field"><span>上下边距</span><input type="number" id="marginVert" value="24"></label>
+          </div>
+          <div class="grid2">
+            <label class="field"><span>对齐</span>
+              <select id="align">
+                <option value="left">左对齐</option>
+                <option value="center">居中</option>
+                <option value="right">右对齐</option>
+                <option value="justify">两端对齐</option>
+              </select>
+            </label>
+            <label class="field"><span>纸张</span><select id="sheet"></select></label>
+            <label class="field"><span>方向</span>
+              <select id="orientation">
+                <option value="portrait">纵向</option>
+                <option value="landscape">横向</option>
+              </select>
+            </label>
+            <label class="field"><span>改写</span>
+              <select id="rewriteMode">
+                <option value="none">不改写</option>
+                <option value="light">轻度</option>
+                <option value="medium">中度</option>
+                <option value="heavy">重度</option>
+              </select>
+            </label>
+            <label class="field"><span>划线</span>
+              <select id="strikeStyle">
+                <option value="none">无</option>
+                <option value="single">单划</option>
+                <option value="double">双划</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- ④ 纸张 -->
+      <section class="card card-section" id="secPaper">
+        <div class="card-head">
+          <h2>纸张</h2>
+          <button class="fold-btn" data-fold="secPaper" aria-expanded="true" title="折叠"></button>
+        </div>
+        <div class="fold-body" id="fold-secPaper">
+          <label class="field">
+            <span>纸张素材</span>
+            <select id="paperPath"></select>
+          </label>
+          <div class="paper-preview" id="paperPreview"></div>
+          <label class="field" style="margin-top:9px">
+            <span>上传纸张照片</span>
+            <input type="file" id="paperUpload" accept="image/*">
+          </label>
+          <div class="dim" style="font-size:12px">纸张照片需放到 assets/papers/ 后刷新列表。</div>
+        </div>
+      </section>
+
+      <!-- ⑤ 个人笔迹（低频 · 默认折叠） -->
+      <section class="card card-section collapsed" id="secGlyph">
+        <div class="card-head">
+          <h2>个人笔迹</h2>
+          <button class="fold-btn" data-fold="secGlyph" aria-expanded="false" title="展开"></button>
+        </div>
+        <div class="fold-body" id="fold-secGlyph">
+          <label class="field">
+            <span>笔迹照片</span>
+            <input type="file" id="glyphPhoto" accept="image/*">
+          </label>
+          <div id="glyphPreview" class="hidden" style="margin-top:8px">
+            <img id="glyphDebugImg" alt="笔迹识别调试" style="max-width:100%;border-radius:7px;border:1px solid var(--line)">
+            <div id="glyphText" class="fc-sample" style="margin-top:7px"></div>
+          </div>
+          <div style="margin-top:8px;display:flex;gap:7px">
+            <button class="btn" id="btnRecognise">识别笔迹</button>
+            <input type="text" id="glyphFamily" placeholder="笔迹族名称" style="flex:1 1 auto">
+            <button class="btn" id="btnExtractGlyphs">提取字形</button>
+          </div>
+          <div id="glyphResult" class="dim" style="font-size:12.5px;margin-top:6px"></div>
+        </div>
+      </section>
+
+      <!-- ⑥ 横线检测（低频 · 默认折叠） -->
+      <section class="card card-section collapsed" id="secGuides">
+        <div class="card-head">
+          <h2>横线检测</h2>
+          <button class="fold-btn" data-fold="secGuides" aria-expanded="false" title="展开"></button>
+        </div>
+        <div class="fold-body" id="fold-secGuides">
+          <label class="field">
+            <span>横线照片</span>
+            <input type="file" id="guidePhoto" accept="image/*">
+          </label>
+          <div style="margin-top:8px;display:flex;gap:7px;align-items:center">
+            <button class="btn" id="btnDetectGuides">检测横线</button>
+            <label class="field" style="margin:0;display:flex;align-items:center;gap:6px">
+              <input type="checkbox" id="useGuides" style="width:auto">
+              <span style="margin:0">沿用检测到的横线</span>
+            </label>
+          </div>
+          <div id="guideResult" class="dim" style="font-size:12.5px;margin-top:6px"></div>
+        </div>
+      </section>
+
+      <!-- ⑦ 预设 -->
+      <section class="card card-section" id="secPreset">
+        <div class="card-head">
+          <h2>预设</h2>
+          <button class="fold-btn" data-fold="secPreset" aria-expanded="true" title="折叠"></button>
+        </div>
+        <div class="fold-body" id="fold-secPreset">
+          <div class="presets" id="presets"></div>
+          <button class="btn sm" id="btnSavePreset">保存当前为预设</button>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <!-- 栏宽拖拽把手 -->
+  <div class="resizer" id="resizeLeft" title="拖动调整左栏宽度"></div>
+
+  <!-- ============ 中栏：预览 ============ -->
+  <div class="pane pane-center">
+    <div class="preview-wrap">
+      <div class="preview-toolbar">
+        <button class="btn sm" id="btnPrev"><span class="btn-ico flip-x" data-icon="arrow" data-icon-size="13"></span><span>上一页</span></button>
+        <span class="pageinfo" id="pageinfo">第 1 页</span>
+        <button class="btn sm" id="btnNext"><span>下一页</span><span class="btn-ico" data-icon="arrow" data-icon-size="13"></span></button>
+        <span class="spacer"></span>
+        <select id="zoom">
+          <option value="fit">适应宽度</option>
+          <option value="100">100%</option>
+          <option value="125">125%</option>
+          <option value="150">150%</option>
+        </select>
+        <button class="btn sm" id="btnRender">
+          <span class="btn-ico" data-icon="refresh" data-icon-size="13"></span>
+          <span>重新渲染</span>
+        </button>
+      </div>
+      <div class="preview-scroll">
+        <div class="preview-inner">
+          <!-- ★ 预览台：里面是真正的 <img>。
+               （原来 #preview 是个 <div>，JS 把 img.src 设到 div 上 → 什么都没渲染，
+                预览区一直是空的。现在 div 是台子，img 才是画面。） -->
+          <div class="paper-stage" id="previewStage">
+            <img id="preview" alt="手写稿预览">
+          </div>
+        </div>
+      </div>
+      <!-- 生成状态条 -->
+      <div class="render-status" id="renderStatus" hidden>
+        <span class="rs-spin v5-spin" id="rsSpin"></span>
+        <span class="rs-text" id="rsText">正在仿写…</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 栏宽拖拽把手 -->
+  <div class="resizer" id="resizeRight" title="拖动调整右栏宽度"></div>
+
+  <!-- ============ 右栏：笔迹参数 ============ -->
+  <div class="pane pane-right" id="paneRight">
+    <div class="pane-inner">
+
+      <!-- 导出（提到顶部，不用滚到底） -->
+      <div class="tool-card card card-section">
+        <div class="card-head">
+          <h2>导出</h2>
+        </div>
+        <div class="export-row">
+          <button class="btn" id="btnPng">
+            <span class="btn-ico" data-icon="download" data-icon-size="14"></span>
+            <span>导出 PNG</span>
+          </button>
+          <button class="btn" id="btnPdf">
+            <span class="btn-ico" data-icon="file" data-icon-size="14"></span>
+            <span>导出 PDF</span>
+          </button>
+        </div>
+        <div class="dim" style="font-size:12px;margin-top:7px">FLUX 高质量渲染需要 4–8 分钟，进度条会一直走。</div>
+      </div>
+
+      <!-- 笔迹变化（分组 + 可折叠） -->
+      <div class="tool-card card card-section" id="secStroke">
+        <div class="card-head">
+          <h2>笔迹变化</h2>
+          <button class="btn sm ghost" id="btnResetSliders">恢复默认</button>
+        </div>
+
+        <!-- 位置 -->
+        <div class="slider-group">
+          <div class="sg-head">
+            <button class="fold-btn sm" data-fold="sgPos" aria-expanded="true" title="折叠"></button>
+            <span>位置</span>
+          </div>
+          <div class="fold-body" id="fold-sgPos">
+            <div class="slider">
+              <label>位置抖动 <b id="vPosJitter">18</b></label>
+              <input type="range" id="posJitter" min="0" max="100" value="18">
+            </div>
+            <div class="slider">
+              <label>整体漂移 <b id="vDrift">4</b></label>
+              <input type="range" id="drift" min="0" max="40" value="4">
+            </div>
+            <div class="slider">
+              <label>字倾斜 <b id="vCharTilt">18</b></label>
+              <input type="range" id="charTilt" min="0" max="60" value="18">
+            </div>
+          </div>
+        </div>
+
+        <!-- 形态 -->
+        <div class="slider-group">
+          <div class="sg-head">
+            <button class="fold-btn sm" data-fold="sgShape" aria-expanded="true" title="折叠"></button>
+            <span>形态</span>
+          </div>
+          <div class="fold-body" id="fold-sgShape">
+            <div class="slider">
+              <label>笔画抖动 <b id="vStrokeJitter">22</b></label>
+              <input type="range" id="strokeJitter" min="0" max="100" value="22">
+            </div>
+            <div class="slider">
+              <label>大小抖动 <b id="vSizeJitter">10</b></label>
+              <input type="range" id="sizeJitter" min="0" max="100" value="10">
+            </div>
+            <div class="slider">
+              <label>形态变化 <b id="vFormVar">5</b></label>
+              <input type="range" id="formVar" min="0" max="40" value="5">
+            </div>
+            <div class="slider">
+              <label>曲率 <b id="vCurvature">3</b></label>
+              <input type="range" id="curvature" min="0" max="20" value="3">
+            </div>
+            <div class="slider">
+              <label>收笔锋 <b id="vFlick">2</b></label>
+              <input type="range" id="flick" min="0" max="20" value="2">
+            </div>
+          </div>
+        </div>
+
+        <!-- 力度 -->
+        <div class="slider-group">
+          <div class="sg-head">
+            <button class="fold-btn sm" data-fold="sgForce" aria-expanded="true" title="折叠"></button>
+            <span>力度</span>
+          </div>
+          <div class="fold-body" id="fold-sgForce">
+            <div class="slider">
+              <label>压力 <b id="vPressure">45</b></label>
+              <input type="range" id="pressure" min="0" max="100" value="45">
+            </div>
+            <div class="slider">
+              <label>笔宽抖动 <b id="vWidthJitter">22</b></label>
+              <input type="range" id="widthJitter" min="0" max="100" value="22">
+            </div>
+            <div class="slider">
+              <label>惯性（连笔） <b id="vInertia">25</b></label>
+              <input type="range" id="inertia" min="0" max="100" value="25">
+            </div>
+            <div class="slider">
+              <label>下沉感 <b id="vSinking">28</b></label>
+              <input type="range" id="sinking" min="0" max="100" value="28">
+            </div>
+          </div>
+        </div>
+
+        <!-- 墨色 -->
+        <div class="slider-group">
+          <div class="sg-head">
+            <button class="fold-btn sm" data-fold="sgInk" aria-expanded="true" title="折叠"></button>
+            <span>墨色</span>
+          </div>
+          <div class="fold-body" id="fold-sgInk">
+            <div class="slider">
+              <label>墨水洇纸 <b id="vBleed">18</b></label>
+              <input type="range" id="bleed" min="0" max="100" value="18">
+            </div>
+            <div class="grid2">
+              <label class="field"><span>笔型</span>
+                <select id="brush">
+                  <option value="pen">钢笔</option>
+                  <option value="brush">毛笔</option>
+                  <option value="fountain">钢笔尖</option>
+                  <option value="marker">马克笔</option>
+                  <option value="pencil">铅笔</option>
+                </select>
+              </label>
+              <label class="field"><span>墨色</span>
+                <input type="color" id="inkColor" value="#1a1f2b" style="padding:2px;height:34px">
+              </label>
+            </div>
+            <label class="field" style="display:flex;align-items:center;gap:7px">
+              <input type="checkbox" id="transparentBg" style="width:auto">
+              <span style="margin:0">透明背景（便于叠加）</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- 右栏折叠把手 -->
+<button class="pane-toggle" id="toggleRight" title="展开 / 收起笔迹参数栏" aria-label="展开或收起笔迹参数栏"></button>
+
+<!-- ============ 字体库弹窗 ============ -->
+<div class="modal-scrim" id="fontModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="fontModalTitle">
+    <div class="modal-head">
+      <h3 id="fontModalTitle">选择字体</h3>
+      <span class="modal-count" id="fontModalCount"></span>
+      <button class="icon-btn" id="btnCloseFontModal" title="关闭" aria-label="关闭"></button>
+    </div>
+    <div class="modal-tools">
+      <input type="search" id="gallerySearch" placeholder="搜字体名 / 风格" autocomplete="off">
+      <select id="galleryStyle"></select>
+    </div>
+    <div class="modal-body">
+      <div id="fontGallery" class="font-gallery"></div>
+    </div>
+    <div class="modal-foot">
+      <div class="punct-report" id="punctReport"></div>
+      <div class="modal-foot-side">
+        <img id="punctShot" class="hidden" alt="标点位置实测图">
+        <button class="btn sm" id="btnPunctCheck">标点位置体检</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 混合字体（默认折叠，收在字体弹窗之外） -->
+<div class="hidden" id="mixFontsHost">
+  <details class="mixbox" id="mixBox">
+    <summary>混合字体</summary>
+    <div id="mixFonts"></div>
+    <div class="dim" id="mixCount" style="font-size:12.5px;margin-top:6px"></div>
+    <label class="field" style="margin-top:8px">
+      <span>主字体占比</span>
+      <input type="range" id="fontMixRate" min="0" max="100" value="80">
+    </label>
+  </details>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="/static/v5-runtime.js?v=9"></script>
+<script src="/static/v5-icons.js?v=77"></script>
+<script src="/static/app.js?v=8"></script>
+<!-- ★ 2026-12-04：扁平单色图标库（替掉 emoji 的 Apple 立体渲染），必须在 v5-theme.js 之前 -->
+<!-- ★ 2026-12-07 页面粒子背景引擎（8 种效果 + 关闭）：单 canvas 固定层，rAF + 时间增量，尊重 prefers-reduced-motion -->
+<script src="/static/v5-particles.js?v=1"></script>
+<script src="/static/v5-theme.js?v=9"></script>
+<!-- ★ 2026-12-05 统一交互动效层（window.V5Motion）—— 按钮按下涟漪 / 进度条纹 / 状态脉冲 / 交错进场 -->
+<script src="/static/v5-motion.js?v=1"></script>
+<!-- ★ 2026-12-05 列表进场接线（全站共用一份，把各模块列表接上 v5-rise 交错淡入） -->
+<script src="/static/v5-motion-boot.js?v=1"></script>
+</body>
+</html>

@@ -1,0 +1,186 @@
+"""
+统一路径解析（迁入贾虎 AI 工作台版）
+
+★ 迁入工作台后的路径约定：
+   - **数据**：工作台统一库 ``~/AI-Hub/data/hub.db``（与其它模块共用，
+     本模块的表带 ``trading_`` 前缀）。
+   - **模块私有可写数据**（导出、日志、备份）：
+     ``~/AI-Hub/hub/modules/trading/data/``。
+   - **前端静态资源**：``~/AI-Hub/hub/modules/trading/frontend/src/``。
+
+   所有路径都从 ``hub.paths`` 推导，**不写死绝对路径**。
+
+   本模块是「工作台里的一个模块」，所以优先用工作台自己的
+   ``hub.paths``；只有在脱离工作台单独跑（比如桌面版残留）时才退回
+   原来的用户数据目录。
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from typing import List
+
+
+def _is_frozen() -> bool:
+    """是否运行在 PyInstaller 打包环境"""
+    return bool(getattr(sys, "frozen", False))
+
+
+def _hub_paths():
+    """拿到工作台的 hub.paths 模块（能找到就返回，找不到返回 None）。"""
+    if os.environ.get("AIHUB_DISABLE_HUB_PATHS"):
+        return None
+    try:
+        # 本文件在 ~/AI-Hub/hub/modules/trading/backend/app/core/paths.py
+        # → 上溯 5 层到 ~/AI-Hub → 加 hub/
+        here = Path(__file__).resolve()
+        for parent in here.parents:
+            cand = parent / "hub" / "paths.py"
+            if cand.is_file():
+                root = parent
+                if str(root) not in sys.path:
+                    sys.path.insert(0, str(root))
+                from hub import paths as _hp   # type: ignore
+
+                return _hp
+    except Exception:
+        pass
+    return None
+
+
+def app_dir() -> Path:
+    """应用根目录（打包后为 .app/Contents/Resources）"""
+    env = os.environ.get("TQ_APP_DIR")
+    if env:
+        return Path(env)
+    if _is_frozen():
+        # PyInstaller onedir：sys._MeIPASS 即 Resources 目录
+        return Path(sys._MEIPASS)  # type: ignore[attr-defined]
+    # 开发模式：本模块根目录（hub/modules/trading）
+    return Path(__file__).resolve().parent.parent.parent.parent
+
+
+def data_dir() -> Path:
+    """
+    可写数据目录（导出 / 日志 / 备份 / 快照）。
+
+    ★ 迁入工作台后：模块私有数据放 ``hub/modules/trading/data/``，
+      **不写进工作台的 data/ 目录**（那里只有 hub.db 和 .env）。
+    """
+    env = os.environ.get("TQ_DATA_DIR")
+    if env:
+        p = Path(env)
+    elif _is_frozen():
+        p = Path.home() / "Library" / "Application Support" / "老虎炒股"
+    else:
+        p = app_dir() / "data"
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
+    return p
+
+
+def _resource_dir(name: str) -> Path:
+    """
+    定位随包资源目录（web / seed）
+
+    打包后资源位置随 PyInstaller 版本与 bundle 结构而变：
+      · onedir 模式      → sys._MEIPASS/<name>
+      · macOS .app 模式  → Contents/Resources/<name> 或 Contents/Frameworks/<name>
+    所以这里做多路径探测，取第一个存在的。
+    """
+    candidates: List[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / name)
+    try:
+        exe_dir = Path(sys.executable).resolve().parent
+        candidates += [
+            exe_dir / name,
+            exe_dir.parent / "Resources" / name,
+            exe_dir.parent / "Frameworks" / name,
+            exe_dir.parent.parent / "Resources" / name,
+            exe_dir.parent.parent / "Frameworks" / name,
+            exe_dir.parent.parent.parent / "Resources" / name,
+            exe_dir.parent.parent.parent / "Frameworks" / name,
+        ]
+    except Exception:
+        pass
+    for c in candidates:
+        try:
+            if c.exists():
+                return c
+        except Exception:
+            continue
+    return candidates[0] if candidates else Path(name)
+
+
+def web_dir() -> Path:
+    """前端静态资源目录（迁入工作台后是 frontend/src/）"""
+    env = os.environ.get("TQ_WEB_DIR")
+    if env:
+        return Path(env)
+    if _is_frozen():
+        return _resource_dir("web")
+    # backend/app/core/paths.py → 上溯 3 层 = 模块根 → frontend/src
+    return Path(__file__).resolve().parent.parent.parent.parent / "frontend" / "src"
+
+
+def hub_db_path() -> Path:
+    """工作台统一数据库的位置（hub.db）。"""
+    hp = _hub_paths()
+    if hp is not None:
+        return Path(hp.DB_FILE)
+    return data_dir() / "hub.db"
+
+
+def ensure_dirs() -> None:
+    """确保所有子目录存在"""
+    d = data_dir()
+    for sub in ("", "dongtong", "logs", "exports"):
+        try:
+            (d / sub).mkdir(parents=True, exist_ok=True)
+        except Exception:
+            pass
+
+
+def seed_builtin_data() -> int:
+    """
+    首次运行：把 APP 内置的符号表快照 / 董通日报释放到用户数据目录（不覆盖已有）
+
+    打包后内置资源在 sys._MEIPASS/seed；开发模式无需（本来就在 data/）。
+    返回释放的文件数。
+    """
+    if not _is_frozen():
+        return 0
+    src = _resource_dir("seed")
+    if not src.exists():
+        return 0
+    dst = data_dir()
+    count = 0
+
+    # 董通日报
+    s_dir = src / "dongtong"
+    d_dir = dst / "dongtong"
+    if s_dir.exists():
+        try:
+            d_dir.mkdir(parents=True, exist_ok=True)
+            for f in s_dir.iterdir():
+                if f.is_file() and not (d_dir / f.name).exists():
+                    (d_dir / f.name).write_bytes(f.read_bytes())
+                    count += 1
+        except Exception:
+            pass
+
+    # 符号表 / 行业快照（大文件，省一次全量拉取）
+    for name in ("symbols_snapshot.json", "industry_snapshot.json"):
+        f = src / name
+        if f.exists() and not (dst / name).exists():
+            try:
+                (dst / name).write_bytes(f.read_bytes())
+                count += 1
+            except Exception:
+                pass
+    return count

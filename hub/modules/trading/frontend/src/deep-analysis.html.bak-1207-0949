@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>老虎炒股 · 深度研判</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="0; url=index.html#deep">
+<link rel="stylesheet" href="vendor/tq-style.css?v=2.7">
+<style>
+  body{display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
+  .jump{text-align:center;background:#fff;border:1px solid var(--line);
+    border-radius:var(--r-lg);padding:var(--sp-8) var(--sp-7);box-shadow:var(--shadow-2);max-width:380px}
+  .jump-ico{font-size:34px;margin-bottom:var(--sp-3);line-height:1}
+  .jump-t{font-size:var(--fs-16);font-weight:650;margin-bottom:var(--sp-2)}
+  .jump-d{font-size:var(--fs-13);color:var(--ink3);margin-bottom:var(--sp-5);line-height:1.7}
+  .jump a{display:inline-flex;align-items:center;justify-content:center;height:var(--h-ctl);
+    padding:0 20px;border-radius:var(--r-sm);background:var(--blue);color:#fff;font-weight:600;text-decoration:none}
+</style>
+</head>
+<body>
+  <div class="jump">
+    <div class="jump-ico">🐯</div>
+    <div class="jump-t">深度研判已并入驾驶舱</div>
+    <div class="jump-d">正在跳转…深度研判现在是驾驶舱的一个标签页，不再新开网页</div>
+    <a href="index.html#deep">立即进入深度研判 →</a>
+  </div>
+  <script>
+    location.replace('index.html#deep');
+  </script>
+</body>
+</html>

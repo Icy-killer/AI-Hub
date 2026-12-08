@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-accent="green" data-module="hub">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>贾虎 AI 工作台</title>
+<link rel="stylesheet" href="/assets/v5-tokens.css?v=49">
+<link rel="stylesheet" href="/assets/v5-themes.css?v=49">
+<link rel="stylesheet" href="/assets/v5-core.css?v=49">
+<!-- ★ 我的档案（设置页）-->
+<link rel="stylesheet" href="/assets/v5-profile.css?v=40">
+<link rel="stylesheet" href="/assets/style.css?v=14">
+<link rel="stylesheet" href="/assets/v5-flat.css?v=50">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%2307C160'/><text y='72' x='50' text-anchor='middle' font-size='58'>虎</text></svg>">
+</head>
+<body data-module="hub">
+
+<!-- 背景光斑 -->
+<div id="backdrop">
+  <div id="blob-3"></div>
+  <!-- v4：透视网格 + 地平线 —— 给毛玻璃一点可折射的「材质」 -->
+  <div class="grid-floor"></div>
+  <div class="horizon"></div>
+</div>
+
+<!-- v5：高清背景层（主程序自己的一张氛围图） -->
+<div class="v5-backdrop" id="hubBackdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+
+<!-- 粒子层：压在界面之上，但不吃点击 -->
+<canvas id="particleCanvas"></canvas>
+
+<div id="app">
+  <!-- ============ 左侧导航 ============ -->
+  <aside id="sidebar">
+    <div class="sidebar-head">
+      <div class="logo">虎</div>
+      <div class="logo-text">贾虎 AI 工作台</div>
+      <div class="logo-sub" id="hubVersion">—</div>
+    </div>
+
+    <div class="sidebar-scroll" id="navList"></div>
+
+    <div class="sidebar-foot">
+      <div class="nav-item" id="navSettings" data-nav="settings">
+        <span class="nav-icon" data-icon="gear"></span>
+        <span class="nav-label">设置</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ============ 主区 ============ -->
+  <main id="main">
+    <header id="topbar">
+      <div style="min-width:0">
+        <div class="topbar-title" id="viewTitle">今天</div>
+        <div class="topbar-desc" id="viewDesc"></div>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn icon" id="btnRefresh" title="刷新状态">↻</button>
+        <button class="btn icon" data-v5-theme-btn title="外观">🌗</button>
+        <button class="btn icon" data-v5-atmos-btn title="氛围">🎨</button>
+        <button class="btn warn" id="btnRepairAll" title="自愈：清端口、重起、半死不活的服务">一键修复</button>
+        <button class="btn primary" id="btnStartAll">▶ 一键全启</button>
+      </div>
+    </header>
+
+    <div id="content"></div>
+  </main>
+</div>
+
+<!-- ============ 右侧详情浮层 ============ -->
+<div id="mask"></div>
+<aside id="detail">
+  <div class="detail-head">
+    <div id="detailIcon"></div>
+    <div class="detail-title" id="detailTitle">详情</div>
+    <!-- ★ 2026-12-04：emoji ✕ → 扁平 SVG（苹果风格渲染问题） -->
+<button class="btn sm ghost icon" id="detailClose" title="关闭" aria-label="关闭"></button>
+  </div>
+  <div class="detail-body" id="detailBody"></div>
+</aside>
+
+<!-- ============ 服务舞台 ============ -->
+<div id="stage">
+  <div class="stage-bar">
+    <button class="btn sm ghost" id="stageBack">← 返回</button>
+    <span class="stage-title" id="stageTitle">服务</span>
+    <span class="stage-url" id="stageUrl"></span>
+    <div style="margin-left:auto;display:flex;gap:6px">
+      <button class="btn sm icon" id="stageReload" title="重新加载">↻</button>
+      <button class="btn sm icon" id="stageMin" title="最小化">—</button>
+      <button class="btn sm icon" id="stagePop" title="独立窗口打开">↗</button>
+    </div>
+  </div>
+  <div class="stage-wrap">
+    <div class="stage-banner" id="stageBanner"></div>
+    <div class="stage-loading" id="stageLoading">
+      <div class="bars"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="stage-loading-text" id="stageLoadText">正在启动服务…</div>
+      <div class="stage-loading-sub" id="stageLoadSub"></div>
+    </div>
+    <iframe id="stageFrame" class="stage-frame" src="about:blank"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"></iframe>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="/assets/particles.js"></script>
+<script src="/assets/v5-runtime.js?v=9"></script>
+<!-- ★ 2026-12-04：扁平单色图标库 —— **必须在 v5-theme.js 之前**
+     （主题/氛围按钮初始化时就要用 iconSvg） -->
+<script src="/assets/v5-icons.js?v=2"></script>
+<script src="/assets/v5-theme.js?v=10"></script>
+<script src="/assets/app.js?v=18"></script>
+</body>
+</html>

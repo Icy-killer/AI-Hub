@@ -1,0 +1,160 @@
+/* ============================================================
+   AI-Hub · v5 主题表（机器可读）
+   —— 每个模块一套品牌色；工作台用这个渲染卡片主题色
+   —— 与 v5-tokens.css 文末的 THEME MAP 保持一致
+   ============================================================ */
+
+/* ★ 工作台主色 —— 必须限定在 data-module="hub"
+   —— 否则这条 :root 规则会压过各模块自己 :root 里的品牌色
+      （因为本文件在模块自有样式之后加载），
+      导致 13 个模块全部显示成工作台的绿。
+   —— 模块页没有 data-module="hub"，所以它们各自的值原样生效。 */
+[data-module="hub"], :root:not([data-module]) {
+  --t-accent:      #12B96A;
+  --t-accent-hi:   #2ED183;
+  --t-accent-lo:   #0A7F49;
+  --t-bg-1:        #0B1013;
+  --t-bg-2:        #070C0E;
+  --t-ink:         #E9EFF2;
+}
+
+/* ================================================================
+   各模块主题（供工作台的模块卡片 / iframe 舞台取用）
+   —— 通过 data-module 属性切换
+   ================================================================ */
+[data-module="plant"] {
+  --t-accent: #9BD77A; --t-accent-hi: #B4E699; --t-accent-lo: #6FA852;
+  --t-bg-1: #1E2A1B; --t-bg-2: #12190F; --t-ink: #F5FFF0;
+}
+[data-module="health"] {
+  --t-accent: #6ED6A8; --t-accent-hi: #8CE6BF; --t-accent-lo: #45B487;
+  --t-bg-1: #101A18; --t-bg-2: #080F0E; --t-ink: #E9F2EE;
+}
+[data-module="travel"] {
+  /* ★ 2026-12-02：原 #5FC9C0 太亮 —— 白字压上去只有 1.98:1（实测
+     .tv-stepno / .tv-chip.on 全是白底白字级别的不可读）。
+     保留「湖蓝青」的性格，但压深到能承载白字。 */
+  --t-accent: #1E8C82; --t-accent-hi: #2AA79B; --t-accent-lo: #146B63;
+  --t-bg-1: #14232B; --t-bg-2: #0A1216; --t-ink: #EAF3F6;
+}
+[data-module="schedule"] {
+  --t-accent: #8FCF6B; --t-accent-hi: #ABE28A; --t-accent-lo: #639A45;
+  --t-bg-1: #17201A; --t-bg-2: #0D1310; --t-ink: #EAF3EC;
+}
+[data-module="finance"] {
+  --t-accent: #D4B06A; --t-accent-hi: #E8C88C; --t-accent-lo: #A3863F;
+  --t-bg-1: #14201C; --t-bg-2: #0A100E; --t-ink: #EDF5EF;
+}
+[data-module="trading"] {
+  --t-accent: #4C9FE8; --t-accent-hi: #78B9F0; --t-accent-lo: #2E78BC;
+  --t-bg-1: #0B1A28; --t-bg-2: #060F17; --t-ink: #E8F2FA;
+}
+[data-module="fortune"] {
+  --t-accent: #B49AEC; --t-accent-hi: #C9B4F3; --t-accent-lo: #8D74C2;
+  --t-bg-1: #1C1733; --t-bg-2: #100C1F; --t-ink: #F2EDFB;
+}
+[data-module="meeting"] {
+  --t-accent: #3ED9D0; --t-accent-hi: #6BE6DF; --t-accent-lo: #24A8A1;
+  --t-bg-1: #10262B; --t-bg-2: #08171A; --t-ink: #E8FAF8;
+}
+[data-module="news"] {
+  --t-accent: #F0A05A; --t-accent-hi: #F5BC85; --t-accent-lo: #C2783A;
+  --t-bg-1: #241A12; --t-bg-2: #140E09; --t-ink: #FFF2E6;
+}
+[data-module="imagegen"] {
+  --t-accent: #31C8F0; --t-accent-hi: #62D8F5; --t-accent-lo: #1C97B8;
+  --t-bg-1: #0C1E2A; --t-bg-2: #06121A; --t-ink: #E8F7FD;
+}
+[data-module="manju"] {
+  --t-accent: #FFA94D; --t-accent-hi: #FFBE7A; --t-accent-lo: #D17F2E;
+  --t-bg-1: #241608; --t-bg-2: #140C04; --t-ink: #FFF1E2;
+}
+[data-module="handwriting"] {
+  --t-accent: #8FB8FF; --t-accent-hi: #AACBFF; --t-accent-lo: #5E8AC9;
+  --t-bg-1: #161A2B; --t-bg-2: #0D101C; --t-ink: #EDF1FF;
+}
+
+/* ================================================================
+   ★ 配色四档（L2 覆写）—— **全站唯一定义**
+   —— 用户原话（2026-12-07）：「用彩色板表示配色，配色也趋同一致」
+   —— 四档：标准（无 data-atmos）/ 暖调 / 冷调 / 霓虹
+   —— ★ 同一档在**所有模块**（工作台 / 17 个模块 / 服务端渲染页）
+      得到的配色**完全一致** —— 模块专属覆盖已全部删除（见文件末尾说明）。
+
+   用法：
+     <html data-atmos="warm">   ← 暖调
+     <html data-atmos="cool">   ← 冷调
+     <html data-atmos="neon">   ← 霓虹
+     （无 data-atmos）          ← 标准（各模块自己的品牌色）
+
+   ★ 特异性说明（2026-12-07 修正，两轮）：
+     ① 原来写成裸的 `[data-atmos="warm"]`（特异性 0,1,0），
+        与 `[data-module="x"]`（0,1,0）**同分** —— 只能靠书写顺序取胜。
+     ② 改成 `:root[data-atmos="warm"]`（0,2,0）后，
+        遇到模块自己的 `:root[data-theme="dark"]`（0,2,0，如 novel /
+        novel_publisher）仍然**同分** → 本文件先加载时会被模块盖掉。
+     ③ 最终改为 **`:root:root[data-atmos="warm"]`（0,3,0）** ——
+        确定性地压过所有模块的 :root / :root[data-theme] 覆写，
+        「同一档在全站观感一致」不再依赖任何加载顺序。
+   ================================================================ */
+
+/* ---- 暖调：琥珀 / 鎏金系，底色偏暖棕 ---- */
+:root:root[data-atmos="warm"] {
+  /* ★ 2026-12-07：这三档的底色/文字色**全站唯一定义**
+     —— 有些模块（如 fortune）自己钉死了浅色底，
+        这里额外导出 --atmos-* 变量，让它们能对齐到同一档。 */
+  --atmos-bg-1: #1E1A14;
+  --atmos-bg-2: #100D09;
+  --atmos-ink: #F5EEE2;
+  --t-accent: #E0A45C;
+  --t-accent-hi: #F0BC7E;
+  --t-accent-lo: #B37C38;
+  --t-bg-1: #1E1A14;
+  --t-bg-2: #100D09;
+  --t-ink: #F5EEE2;
+}
+
+/* ---- 冷调：青 / 靛系，底色偏冷蓝 ---- */
+:root:root[data-atmos="cool"] {
+  /* ★ 2026-12-07：这三档的底色/文字色**全站唯一定义**
+     —— 有些模块（如 fortune）自己钉死了浅色底，
+        这里额外导出 --atmos-* 变量，让它们能对齐到同一档。 */
+  --atmos-bg-1: #0E1A20;
+  --atmos-bg-2: #060E12;
+  --atmos-ink: #E6F3F8;
+  --t-accent: #5AB8D6;
+  --t-accent-hi: #86D0E8;
+  --t-accent-lo: #388CA6;
+  --t-bg-1: #0E1A20;
+  --t-bg-2: #060E12;
+  --t-ink: #E6F3F8;
+}
+
+/* ---- 霓虹档：紫红高饱和，适合创造 / 影像类 ---- */
+:root:root[data-atmos="neon"] {
+  /* ★ 2026-12-07：这三档的底色/文字色**全站唯一定义**
+     —— 有些模块（如 fortune）自己钉死了浅色底，
+        这里额外导出 --atmos-* 变量，让它们能对齐到同一档。 */
+  --atmos-bg-1: #191325;
+  --atmos-bg-2: #0D0914;
+  --atmos-ink: #F0E8FA;
+  --t-accent: #C07CE8;
+  --t-accent-hi: #D6A0F5;
+  --t-accent-lo: #9354BC;
+  --t-bg-1: #191325;
+  --t-bg-2: #0D0914;
+  --t-ink: #F0E8FA;
+}
+
+/* ★★ 2026-12-07：模块 × 氛围 的专属覆盖**已全部移除**。
+   —— 用户原话：「配色也趋同一致」。
+   —— 原来 trading / fortune / health 各有一套暖调冷调，
+      同一档在不同模块看起来不一样 → 「配色不统一」。
+   —— 现在：**[data-atmos="warm"] 等 4 档是全局唯一定义**，
+      任何模块（工作台 / 17 个模块 / 服务端渲染页）切到同一档，
+      得到的配色**完全一致**。
+   —— 模块专属品牌色仍保留在上面的 [data-module="x"] 里，
+      但它**只在标准档（data-atmos 不存在）生效**；
+      选了暖/冷/霓虹后，全站统一走下面 4 档。
+
+   ================================================================ */

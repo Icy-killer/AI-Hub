@@ -1,0 +1,763 @@
+/* ============================================================================
+   ★ 2026-12-06 健康医疗 · 整改样式层（v5-health-v2.css）
+   ----------------------------------------------------------------------------
+   加载顺序：**在 v5-flat.css 与 v5-motion.css 之后**（见 index.html）。
+   原因：v5-flat.css 用 `!important` 统一压平输入控件，必须排在它后面才能改。
+
+   本文件负责：
+     ① 修「描述框周边一圈白色」—— 改成令牌色，跟整体一致
+     ② 问诊页简化后的新组件（渐进式第一步 / 快捷录入条 / 康养方案）
+     ③ 健康总览合并后的分段结构
+     ④ 快捷录入、跟进打卡的样式
+
+   ★ 规范：纯扁平 + 素白；只用 --ui-* 令牌；**零 emoji**；
+     不写死白/黑；明暗双主题都要 ≥4.5:1。
+   ============================================================================ */
+
+/* ──────────────────────────────────────────────
+   ① 修白圈 —— 描述框（输入框）周边那圈白色
+   ──────────────────────────────────────────────
+   ★ 定位证据（computed style 实测，亮色主题）：
+       .chat-input   background: var(--flat-surface) !important  → #FFFFFF
+       #askBox       background: var(--flat-surface) !important  → #FFFFFF
+       .content      background: #F2F3F5（--flat-bg）
+     → 一个**纯白矩形**（.chat-input，1080×108）套着一个**纯白输入框**，
+       落在浅灰内容区上 —— 这就是用户说的「描述框周边还有一圈白色的」。
+     → 修法：两者都换成令牌色（--ui-bg / --ui-surface），边框用 --ui-line 系列。
+       **不写死白**。
+   ────────────────────────────────────────────── */
+
+/* 输入区容器：不再用 --flat-surface（纯白）→ 用 --ui-bg（浅灰蓝）
+   ★ 注意：style.css:1657 有 `html[data-theme="light"] .chat-input`
+     （specificity 0,2,0 + !important）写着 background: var(--flat-surface)，
+     会压过 (0,1,0) 的规则 —— 所以这里必须**同款 specificity** 才压得住。 */
+.chat-input,
+html[data-theme="light"] .chat-input {
+  background: var(--ui-bg) !important;
+  border-top: 1px solid var(--ui-line) !important;
+}
+
+/* 描述框本体：不再用 --flat-surface（纯白）→ 用 --ui-surface（白 78% 半透明，
+   叠在 --ui-bg 上自然变浅，边缘不再是一圈硬白）
+   ★ style.css:1254 有 `html[data-theme="light"] .chat-input .textarea`
+     写死 rgba(255,255,255,.9)，同样要用同款 specificity 压住。 */
+.chat-input .textarea,
+.input-row .textarea,
+html[data-theme="light"] .chat-input .textarea {
+  background: var(--ui-surface) !important;
+  border: 1px solid var(--ui-line-2) !important;
+  color: var(--ui-text) !important;
+  box-shadow: none !important;
+}
+
+/* 焦点环：不用品牌色发光（拟物），用令牌边框 + 极淡的内圈 */
+.chat-input .textarea:focus,
+.input-row .textarea:focus {
+  border-color: var(--ui-accent-text) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-accent-text) 16%, transparent) !important;
+  background: var(--ui-surface) !important;
+}
+
+/* 暗色主题下同样走令牌（--ui-surface 暗色是深色，不会出现白圈） */
+html[data-theme="dark"] .chat-input {
+  background: var(--ui-bg) !important;
+}
+html[data-theme="dark"] .chat-input .textarea {
+  background: var(--ui-surface) !important;
+  border-color: var(--ui-line-2) !important;
+}
+
+/* ★ 描述框上方的分隔线也别用硬白 */
+.chat-input .input-row {
+  background: transparent;
+}
+
+/* ================================================================
+   ② 问诊页简化 —— 渐进式第一步
+   ================================================================
+   设计：首屏只有「一个输入框 + 5 个高频标签」。
+   角色选择 / 模板 / 历史 全部折叠到次级。
+   ──────────────────────────────────────────────────────────────── */
+
+.hc-step1 {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  padding: 16px 18px 14px;
+  margin-bottom: 14px;
+}
+
+.hc-step1-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.hc-step1-q {
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--ui-text);
+  line-height: 1.35;
+}
+.hc-step1-sub {
+  font-size: 12px;
+  color: var(--ui-text-3);
+}
+
+/* 高频标签（一行装得下 5 个） */
+.hc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.hc-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-line-2);
+  background: var(--ui-bg);
+  color: var(--ui-text-2);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color .18s ease, background-color .18s ease,
+              color .18s ease, transform .18s ease;
+}
+.hc-tag:hover {
+  border-color: var(--ui-accent-text);
+  color: var(--ui-text);
+  background: var(--ui-bg-elev);
+}
+.hc-tag:active { transform: scale(.97); }
+.hc-tag.on {
+  border-color: var(--ui-accent-text);
+  background: color-mix(in srgb, var(--ui-accent-text) 12%, var(--ui-bg));
+  color: var(--ui-accent-text);
+  font-weight: 600;
+}
+.hc-tag .hc-tag-i {
+  font-size: 12px;
+  color: var(--ui-text-3);
+}
+
+/* 第二步（选了标签之后展开） */
+.hc-step2 {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ui-line);
+  animation: hc-step-in .26s cubic-bezier(.22,.68,.32,1) both;
+}
+@keyframes hc-step-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.hc-step2-label {
+  font-size: 12px;
+  color: var(--ui-text-3);
+  margin-bottom: 8px;
+}
+
+/* 次级折叠区（角色 / 模板 / 历史） */
+.hc-fold {
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface);
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+.hc-fold > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 9px 13px;
+  font-size: 12.5px;
+  color: var(--ui-text-2);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  user-select: none;
+  transition: background-color .18s ease;
+}
+.hc-fold > summary::-webkit-details-marker { display: none; }
+.hc-fold > summary:hover { background: var(--ui-bg-elev); }
+.hc-fold[open] > summary { border-bottom: 1px solid var(--ui-line); }
+.hc-fold-body { padding: 11px 13px; }
+
+/* 折叠标题右侧的计数 */
+.hc-fold-count {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ui-text-3);
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+
+/* 快捷短语（历史复用） */
+.hc-phrase {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-bg);
+  color: var(--ui-text-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color .18s ease, color .18s ease;
+}
+.hc-phrase:hover {
+  border-color: var(--ui-accent-text);
+  color: var(--ui-text);
+}
+
+/* 输入区工具条（快捷短语 / 语音） */
+.chat-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.chat-tools .btn.sm.ghost {
+  background: var(--ui-bg) !important;
+  color: var(--ui-text-2) !important;
+  border-color: var(--ui-line) !important;
+}
+.chat-tools .btn.sm.ghost:hover {
+  border-color: var(--ui-accent-text) !important;
+  color: var(--ui-accent-text) !important;
+}
+.chat-phrase-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 9px;
+  padding: 10px 11px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface);
+  animation: hc-step-in .22s cubic-bezier(.22,.68,.32,1) both;
+}
+.chat-phrase-panel[hidden] { display: none; }
+
+/* 语音录制中 */
+.v5-rec {
+  animation: v5-pulse-out 1.5s ease-out infinite;
+  border-color: var(--ui-accent-text) !important;
+  color: var(--ui-accent-text) !important;
+}
+
+/* ================================================================
+   ③ 快捷录入条（首页大号条）
+   ================================================================ */
+.qe-bar {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  padding: 13px 15px 12px;
+  margin-bottom: 14px;
+}
+.qe-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.qe-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+.qe-hint {
+  font-size: 11.5px;
+  color: var(--ui-text-3);
+  margin-left: auto;
+}
+.qe-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
+  gap: 9px;
+}
+.qe-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.qe-lab {
+  font-size: 11px;
+  color: var(--ui-text-3);
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.qe-lab b {
+  font-weight: 600;
+  color: var(--ui-text-2);
+  font-size: 11.5px;
+}
+.qe-lab i {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--ui-text-3);
+}
+.qe-in {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-line-2);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font-size: 15px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color .18s ease, background-color .18s ease;
+}
+.qe-in:focus {
+  border-color: var(--ui-accent-text);
+  background: var(--ui-bg-elev);
+}
+.qe-in::placeholder {
+  color: var(--ui-text-3);
+  font-size: 12px;
+}
+.qe-bp {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.qe-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 11px;
+  flex-wrap: wrap;
+}
+.qe-tip {
+  font-size: 11px;
+  color: var(--ui-text-3);
+  line-height: 1.55;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--ui-line);
+}
+.qe-tip b { color: var(--ui-text-2); font-weight: 600; }
+
+/* 录入后的提示（超范围只提示复查，不诊断） */
+.qe-alert {
+  margin-top: 9px;
+  border: 1px solid var(--ui-warn-line, color-mix(in srgb, var(--ui-warn) 40%, transparent));
+  background: color-mix(in srgb, var(--ui-warn) 8%, transparent);
+  border-radius: 9px;
+  padding: 8px 11px;
+  font-size: 12px;
+  color: var(--ui-text-2);
+  line-height: 1.6;
+}
+.qe-alert-t {
+  font-weight: 600;
+  color: var(--ui-warn-text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+/* 批量补录 */
+.qe-batch {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-line);
+}
+.qe-batch-row {
+  display: grid;
+  grid-template-columns: 128px 1fr 1fr auto;
+  gap: 7px;
+  align-items: center;
+  margin-bottom: 7px;
+}
+.qe-batch-head-row {
+  font-size: 11px;
+  color: var(--ui-text-3);
+  margin-bottom: 7px;
+}
+.qe-batch-row .qe-in { padding: 6px 9px; font-size: 13px; }
+.qe-batch-head {
+  font-size: 11.5px;
+  color: var(--ui-text-3);
+  margin-bottom: 7px;
+}
+
+/* ================================================================
+   ④ 康养方案
+   ================================================================ */
+.wn-wrap {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  padding: 15px 16px 14px;
+}
+.wn-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 4px;
+}
+.wn-title {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ui-text);
+}
+.wn-sub {
+  font-size: 11.5px;
+  color: var(--ui-text-3);
+}
+.wn-badge {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--ui-text-3);
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  padding: 2px 9px;
+  background: var(--ui-bg);
+}
+
+/* 饮食卡片 */
+.wn-meal {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid var(--ui-line);
+  align-items: start;
+}
+.wn-meal:first-of-type { border-top: none; }
+.wn-meal-t {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ui-text);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.wn-meal-k {
+  font-size: 10.5px;
+  color: var(--ui-text-3);
+  font-weight: 400;
+}
+.wn-meal-s {
+  font-size: 13px;
+  color: var(--ui-text-2);
+  line-height: 1.65;
+}
+.wn-why {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--ui-text-3);
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  line-height: 1.55;
+}
+.wn-why svg { flex: 0 0 auto; margin-top: 2px; }
+
+/* 运动卡片 */
+.wn-ex {
+  border-top: 1px solid var(--ui-line);
+  padding: 13px 0 4px;
+  margin-top: 4px;
+}
+.wn-ex-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 9px;
+  margin: 10px 0 8px;
+}
+.wn-ex-cell {
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  padding: 9px 11px;
+  background: var(--ui-bg);
+}
+.wn-ex-k {
+  font-size: 10.5px;
+  color: var(--ui-text-3);
+  margin-bottom: 2px;
+}
+.wn-ex-v {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text);
+  line-height: 1.35;
+}
+.wn-ex-v i {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ui-text-3);
+  margin-left: 3px;
+}
+.wn-ex-test {
+  font-size: 12px;
+  color: var(--ui-text-2);
+  line-height: 1.6;
+}
+
+/* 跟进清单（可打卡） */
+.wn-follow {
+  border-top: 1px solid var(--ui-line);
+  margin-top: 11px;
+  padding-top: 12px;
+}
+.wn-follow-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--ui-line);
+}
+.wn-follow-item:last-child { border-bottom: none; }
+.wn-follow-box {
+  width: 19px; height: 19px;
+  flex: 0 0 auto;
+  border: 1px solid var(--ui-line-2);
+  border-radius: 6px;
+  background: var(--ui-bg);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: transparent;
+  transition: background-color .18s ease, border-color .18s ease, color .18s ease;
+}
+.wn-follow-box:hover { border-color: var(--ui-accent-text); }
+.wn-follow-box.on {
+  background: var(--ui-accent-text);
+  border-color: var(--ui-accent-text);
+  color: var(--ui-bg);
+}
+.wn-follow-t {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.wn-follow-name {
+  font-size: 12.5px;
+  color: var(--ui-text);
+  line-height: 1.45;
+}
+.wn-follow-why {
+  font-size: 11px;
+  color: var(--ui-text-3);
+  margin-top: 2px;
+  line-height: 1.5;
+}
+.wn-follow-cat {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  color: var(--ui-text-3);
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  padding: 2px 9px;
+  background: var(--ui-bg);
+}
+
+/* ================================================================
+   ⑤ 健康总览（合并趋势）—— 分段 tab
+   ================================================================ */
+.ov-tabs {
+  display: flex;
+  gap: 3px;
+  border-bottom: 1px solid var(--ui-line);
+  margin-bottom: 15px;
+}
+.ov-tab {
+  padding: 8px 15px;
+  border: none;
+  background: transparent;
+  color: var(--ui-text-3);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: color .18s ease, border-color .18s ease;
+}
+.ov-tab:hover { color: var(--ui-text-2); }
+.ov-tab.on {
+  color: var(--ui-text);
+  font-weight: 600;
+  border-bottom-color: var(--ui-accent-text);
+}
+
+/* AI 解读卡 */
+.ai-read {
+  border: 1px solid var(--ui-line);
+  border-left: 2px solid var(--ui-accent-text);
+  border-radius: 11px;
+  background: var(--ui-surface);
+  padding: 13px 15px;
+  margin-bottom: 14px;
+}
+.ai-read-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 9px;
+}
+.ai-read-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ui-accent-text);
+  border: 1px solid color-mix(in srgb, var(--ui-accent-text) 40%, transparent);
+  border-radius: 999px;
+  padding: 1px 9px;
+}
+.ai-read-meta {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--ui-text-3);
+}
+.ai-read-body {
+  font-size: 13.5px;
+  color: var(--ui-text-2);
+  line-height: 1.75;
+}
+.ai-read-body h3 {
+  font-size: 12.5px;
+  color: var(--ui-text);
+  margin: 12px 0 5px;
+  font-weight: 650;
+}
+.ai-read-body h3:first-child { margin-top: 0; }
+.ai-read-body p { margin: 0 0 5px; }
+.ai-read-body ul { margin: 0 0 5px; padding-left: 18px; }
+.ai-read-body li { margin-bottom: 3px; }
+.ai-read-foot {
+  margin-top: 11px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--ui-line);
+  font-size: 11px;
+  color: var(--ui-text-3);
+}
+
+/* 统一免责声明条 */
+.hc-disclaimer-note {
+  font-size: 11px;
+  color: var(--ui-text-3);
+  line-height: 1.6;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 10px;
+}
+.hc-disclaimer-note svg { flex: 0 0 auto; margin-top: 2px; }
+
+/* ================================================================
+   ⑥ 概览里的小指标格（快捷录入的最新值回显）
+   ================================================================ */
+.qe-echo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 8px;
+  margin-top: 11px;
+}
+.qe-echo-cell {
+  border: 1px solid var(--ui-line);
+  border-radius: 9px;
+  padding: 7px 10px;
+  background: var(--ui-bg);
+}
+.qe-echo-k {
+  font-size: 10.5px;
+  color: var(--ui-text-3);
+}
+.qe-echo-v {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text);
+  margin-top: 1px;
+}
+.qe-echo-v i {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--ui-text-3);
+  margin-left: 2px;
+}
+.qe-echo-d {
+  font-size: 10px;
+  color: var(--ui-text-3);
+  margin-top: 1px;
+}
+
+/* ================================================================
+   ⑦ 问诊输出分段卡片微调（结论 / 建议 / 跟进）
+   ================================================================ */
+.hc-sec {
+  border: 1px solid var(--ui-line) !important;
+  border-radius: 11px !important;
+  background: var(--ui-surface) !important;
+  box-shadow: none !important;
+}
+.hc-sec-concl {
+  border-left: 2px solid var(--ui-accent-text) !important;
+  background: var(--ui-surface) !important;
+}
+.hc-sec-t {
+  color: var(--ui-text) !important;
+}
+.hc-sec-b {
+  color: var(--ui-text-2) !important;
+}
+
+/* 跟进项段落（AI 输出里的「跟进项」） */
+.hc-sec-follow {
+  border-left: 2px solid var(--ui-ok-text) !important;
+}
+
+/* ================================================================
+   ⑧ 动效接入（复用共享层，不另写一套动画）
+   ================================================================ */
+/* 卡片进场 —— 用共享层的 .v5-rise，本文件只提供「哪些是卡片」的选择器 */
+.hc-step1, .qe-bar, .wn-wrap, .ai-read {
+  animation: v5-rise-in .34s cubic-bezier(.22,.68,.32,1) both;
+}
+
+/* 状态变化反馈（数据更新时的短暂高亮） */
+.v5-flash-ok {
+  animation: v5-flash-ok .9s ease-out both;
+}
+@keyframes v5-flash-ok {
+  0%   { background-color: color-mix(in srgb, var(--ui-ok) 16%, transparent); }
+  100% { background-color: transparent; }
+}
+
+/* 保存中的按钮态（转圈） */
+.v5-busy {
+  position: relative;
+  color: transparent !important;
+  pointer-events: none;
+}
+.v5-busy::after {
+  content: '';
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 13px; height: 13px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid color-mix(in srgb, var(--ui-text-3) 45%, transparent);
+  border-top-color: var(--ui-text-2);
+  border-radius: 50%;
+  animation: v5-spin .74s linear infinite;
+}
+
+/* 标签切换的横向滑动提示 */
+.hc-tag.on {
+  animation: hc-tag-pop .22s cubic-bezier(.22,.68,.32,1) both;
+}
+@keyframes hc-tag-pop {
+  from { transform: scale(.94); }
+  to   { transform: scale(1); }
+}

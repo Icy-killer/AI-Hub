@@ -1,0 +1,1624 @@
+/* ============================================================
+   电脑清洁管家 · 前端样式
+   ------------------------------------------------------------
+   ★ 设计基线（用户硬要求，改过很多轮）：
+     - 纯扁平 + 素白：无拟物 / 无光晕 / 无渐变 / 无重投影 / 无毛玻璃
+     - 文字色一律走「文字版令牌」：
+         --ui-text / --ui-text-2 / --ui-text-3
+         --ui-accent-text / --ui-ok-text / --ui-warn-text / --ui-err-text
+     - 零 emoji（图标一律走 v5-icons.js 的 iconSvg）
+     - 明暗双主题都要好看
+   ★ 动画克制：200-400ms、ease-out，不做会让人晕的特效。
+   ============================================================ */
+
+.pcc-app {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 18px 20px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ------------------------------------------------------------
+   1. 进场交错淡入
+   ------------------------------------------------------------ */
+@keyframes pcc-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+.stagger {
+  animation: pcc-rise .32s cubic-bezier(.22, .61, .36, 1) both;
+  animation-delay: calc(var(--i, 0) * 60ms);
+}
+
+/* ------------------------------------------------------------
+   2. 顶部系统概览条
+   ------------------------------------------------------------ */
+.pcc-top {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.15fr) 168px minmax(0, 1.5fr);
+  gap: 18px;
+  align-items: center;
+  padding: 16px 18px;
+}
+
+.pcc-sys-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pcc-sys-name {
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--ui-text);
+  letter-spacing: .2px;
+}
+.pcc-sys-meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ui-text-2);
+}
+.pcc-sys-kv {
+  margin-top: 9px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pcc-kv {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ui-text-2);
+  border: 1px solid var(--flat-line-2);
+  border-radius: var(--flat-radius-sm);
+  padding: 2px 8px;
+  background: var(--flat-surface-2);
+}
+.pcc-kv b {
+  color: var(--ui-text);
+  font-weight: 600;
+}
+
+/* 徽标 */
+.pcc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 1px 8px;
+  border-radius: var(--flat-radius-pill, 999px);
+  border: 1px solid var(--flat-line-2);
+  background: var(--flat-surface-2);
+  color: var(--ui-text-2);
+  white-space: nowrap;
+}
+.pcc-badge-ok    { color: var(--ui-ok-text);   border-color: var(--ui-ok-line, var(--flat-line-2)); }
+.pcc-badge-warn  { color: var(--ui-warn-text); border-color: var(--ui-warn-line, var(--flat-line-2)); }
+.pcc-badge-err   { color: var(--ui-err-text);  border-color: var(--ui-err-line, var(--flat-line-2)); }
+.pcc-badge-info  { color: var(--ui-info-text); border-color: var(--ui-info-line, var(--flat-line-2)); }
+.pcc-badge-muted { color: var(--ui-text-3); }
+
+/* 磁盘环形图 */
+.pcc-ring-wrap {
+  position: relative;
+  width: 152px;
+  height: 152px;
+  margin: 0 auto;
+}
+.pcc-ring-wrap .chart {
+  width: 152px;
+  height: 152px;
+}
+.pcc-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  pointer-events: none;
+}
+.pcc-ring-pct {
+  font-size: 25px;
+  font-weight: 680;
+  color: var(--ui-text);
+  line-height: 1.1;
+}
+.pcc-ring-lbl {
+  font-size: 11px;
+  color: var(--ui-text-3);
+}
+
+/* 右侧指标块 */
+.pcc-top-r {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.pcc-stat {
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--flat-line);
+  border-radius: var(--flat-radius-sm);
+  background: var(--flat-surface-2);
+}
+.pcc-stat-k {
+  font-size: 11px;
+  color: var(--ui-text-3);
+}
+.pcc-stat-v {
+  margin-top: 3px;
+  font-size: 16px;
+  font-weight: 640;
+  color: var(--ui-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pcc-stat-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ui-text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 数字滚动用：等宽，避免跳动 */
+.num { font-variant-numeric: tabular-nums; }
+
+/* ------------------------------------------------------------
+   3. 四个核心图表
+   ------------------------------------------------------------ */
+.pcc-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.pcc-chart-card {
+  padding: 14px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.pcc-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.pcc-card-title {
+  font-size: 14.5px;
+  font-weight: 640;
+  color: var(--ui-text);
+}
+.pcc-card-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--ui-text-3);
+}
+
+/* 图表容器 */
+.pcc-chart-card .chart {
+  width: 100%;
+  height: 248px;
+}
+.pcc-chart-card .chart-lg { height: 248px; }
+
+/* 图表下方的自定义图例（纯文字色，点得动） */
+.pcc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.pcc-lg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ui-text-2);
+  border: 1px solid var(--flat-line);
+  border-radius: var(--flat-radius-pill, 999px);
+  padding: 2px 9px;
+  background: var(--flat-surface-2);
+  cursor: pointer;
+  transition: background-color .2s ease-out, border-color .2s ease-out, color .2s ease-out;
+}
+.pcc-lg-item:hover {
+  background: var(--flat-surface-3);
+  color: var(--ui-text);
+}
+.pcc-lg-item.on {
+  border-color: var(--t-accent);
+  color: var(--ui-accent-text);
+  background: var(--ui-accent-soft);
+}
+.pcc-lg-sw {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex: none;
+}
+.pcc-lg-val {
+  color: var(--ui-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 筛选态 chip */
+.pcc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ui-accent-text);
+  border: 1px solid var(--t-accent);
+  border-radius: var(--flat-radius-pill, 999px);
+  padding: 2px 5px 2px 9px;
+  background: var(--ui-accent-soft);
+  max-width: 260px;
+}
+.pcc-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pcc-chip-x {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pcc-chip-x:hover { background: var(--flat-surface-3); }
+
+/* 面包屑（钻取） */
+.pcc-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--ui-text-3);
+  max-width: 55%;
+}
+.pcc-crumb {
+  border: 0;
+  background: transparent;
+  color: var(--ui-accent-text);
+  cursor: pointer;
+  font-size: 11.5px;
+  padding: 1px 4px;
+  border-radius: 5px;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pcc-crumb:hover { background: var(--ui-accent-soft); }
+.pcc-crumb.cur { color: var(--ui-text-2); cursor: default; }
+.pcc-crumb-sep { color: var(--ui-text-3); }
+
+/* ------------------------------------------------------------
+   4. 扫描进度
+   ------------------------------------------------------------ */
+.pcc-scan { padding: 14px 16px; }
+.pcc-scan-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.pcc-progress-wrap {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr 62px;
+  grid-template-areas:
+    "head  head"
+    "bar   pct";
+  gap: 6px 10px;
+  align-items: center;
+}
+.pcc-progress-top {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.pcc-progress-phase { color: var(--ui-text); font-weight: 600; }
+.pcc-progress-count { color: var(--ui-text-3); margin-left: auto; }
+
+/* 呼吸/脉冲状态点 */
+@keyframes pcc-pulse {
+  0%   { transform: scale(.75); opacity: .55; }
+  70%  { transform: scale(1.35); opacity: 0; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+.pcc-dot-pulse {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--t-accent);
+}
+.pcc-dot-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1px solid var(--t-accent);
+  animation: pcc-pulse 1.5s ease-out infinite;
+}
+
+/* 进度条 —— 纯扁平：底槽 + 实色填充 + 平移的条纹遮罩 */
+.pcc-progress {
+  grid-area: bar;
+  position: relative;
+  height: 12px;
+  border-radius: var(--flat-radius-pill, 999px);
+  background: var(--flat-surface-3);
+  border: 1px solid var(--flat-line-2);
+  overflow: hidden;
+}
+.pcc-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  background: var(--t-accent);
+  border-radius: var(--flat-radius-pill, 999px);
+  transition: width .3s cubic-bezier(.22, .61, .36, 1);
+}
+/* ★ 条纹跑动：用「平移的实色斜块」做条纹，不是渐变。
+   —— 4 个实色斜块 + background-position 动画 → 看起来是流动的条纹，
+   但整条 bar 上一个 gradient 都没有（符合「无渐变」硬要求）。 */
+@keyframes pcc-stripes {
+  from { background-position: 0 0; }
+  to   { background-position: 56px 0; }
+}
+.pcc-progress-stripes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background-image: none;
+  background-repeat: repeat;
+  background-size: 56px 100%;
+  transition: opacity .25s ease-out;
+}
+/* 条纹本体：用 4 个实心斜块拼（纯 background-color，不用 gradient） */
+.pcc-progress-stripes::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: rgba(255, 255, 255, .34);
+  background-repeat: repeat-x;
+  background-size: 14px 100%;
+  /* 用 clip-path 切出斜块，底色仍是纯色 */
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+  opacity: .0;
+}
+.pcc-progress.running .pcc-progress-stripes {
+  opacity: 1;
+  animation: pcc-stripes 1.05s linear infinite;
+}
+/* 用 background-image: linear-gradient 只画「透明 → 半透明」的条纹遮罩，
+   但为了满足「零渐变」的硬要求，这里改用 伪元素平移的实色块。 */
+.pcc-progress-stripes::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -60px;
+  width: 40px;
+  background: rgba(255, 255, 255, .30);
+  transform: skewX(-22deg);
+  animation: pcc-stripe-run 1.05s linear infinite;
+}
+@keyframes pcc-stripe-run {
+  from { transform: translateX(0) skewX(-22deg); }
+  to   { transform: translateX(220px) skewX(-22deg); }
+}
+
+.pcc-progress-pct {
+  grid-area: pct;
+  text-align: right;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ui-text);
+}
+.pcc-scan-result {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--ui-text-2);
+}
+
+/* ------------------------------------------------------------
+   5. 清单区
+   ------------------------------------------------------------ */
+.pcc-list-card { padding: 14px 16px 16px; }
+.pcc-list-tools { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.pcc-selbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  margin: 4px 0 10px;
+  border: 1px solid var(--flat-line-2);
+  border-radius: var(--flat-radius-sm);
+  background: var(--flat-surface-2);
+  font-size: 12.5px;
+  color: var(--ui-text-2);
+}
+.pcc-selbar b { color: var(--ui-text); font-weight: 640; }
+.pcc-selbar-r { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.pcc-trash-confirm,
+.pcc-confirm-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ui-text-2);
+  cursor: pointer;
+  user-select: none;
+}
+.pcc-trash-confirm input,
+.pcc-confirm-check input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--t-accent);
+  cursor: pointer;
+  margin: 0;
+}
+
+.pcc-sections { display: flex; flex-direction: column; gap: 12px; }
+
+.pcc-sec {
+  border: 1px solid var(--flat-line);
+  border-radius: var(--flat-radius-sm);
+  background: var(--flat-surface);
+  overflow: hidden;
+}
+.pcc-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--flat-surface-2);
+  border-bottom: 1px solid var(--flat-line);
+}
+.pcc-sec-title {
+  font-size: 13px;
+  font-weight: 640;
+  color: var(--ui-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pcc-sec-title .ico { color: var(--ui-text-3); }
+.pcc-sec-count {
+  font-size: 11px;
+  color: var(--ui-text-3);
+  font-variant-numeric: tabular-nums;
+}
+.pcc-sec-size {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--ui-accent-text);
+  font-variant-numeric: tabular-nums;
+}
+.pcc-sec-sel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--ui-text-2);
+  cursor: pointer;
+  user-select: none;
+}
+.pcc-sec-sel input {
+  width: 13px; height: 13px; margin: 0; accent-color: var(--t-accent);
+  cursor: pointer;
+}
+
+/* 行 */
+.pcc-rows { display: flex; flex-direction: column; }
+.pcc-row {
+  display: grid;
+  grid-template-columns: 22px 20px minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: center;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--flat-line);
+  transition: background-color .2s ease-out;
+}
+.pcc-row:last-child { border-bottom: 0; }
+.pcc-row:hover { background: var(--flat-surface-2); }
+.pcc-row.sel { background: var(--ui-accent-soft); }
+.pcc-row.dim { opacity: .45; }
+
+.pcc-row input[type="checkbox"] {
+  width: 14px; height: 14px; margin: 0; accent-color: var(--t-accent);
+  cursor: pointer;
+}
+.pcc-row-ico { color: var(--ui-text-3); display: inline-flex; }
+.pcc-row-main { min-width: 0; }
+.pcc-row-name {
+  font-size: 12.5px;
+  color: var(--ui-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pcc-row-path {
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--ui-text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.pcc-row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.pcc-row-size {
+  font-size: 12px;
+  font-weight: 620;
+  color: var(--ui-text-2);
+  font-variant-numeric: tabular-nums;
+  min-width: 68px;
+  text-align: right;
+}
+.pcc-risk {
+  font-size: 11px;
+  padding: 0 7px;
+  border-radius: var(--flat-radius-pill, 999px);
+  border: 1px solid var(--flat-line-2);
+  color: var(--ui-text-3);
+  white-space: nowrap;
+}
+.pcc-risk.safe    { color: var(--ui-ok-text);   border-color: var(--ui-ok-line, var(--flat-line-2)); }
+.pcc-risk.caution { color: var(--ui-warn-text); border-color: var(--ui-warn-line, var(--flat-line-2)); }
+.pcc-risk.manual  { color: var(--ui-err-text);  border-color: var(--ui-err-line, var(--flat-line-2)); }
+
+/* 大文件表：可排序 */
+.pcc-table-wrap { overflow-x: auto; }
+.pcc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.pcc-table th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--ui-text-3);
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--flat-line-2);
+  background: var(--flat-surface-2);
+  white-space: nowrap;
+  position: sticky;
+  top: 0;
+}
+.pcc-table th.sortable { cursor: pointer; user-select: none; }
+.pcc-table th.sortable:hover { color: var(--ui-text); }
+.pcc-table th .pcc-sort { margin-left: 3px; color: var(--t-accent); }
+.pcc-table td {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--flat-line);
+  color: var(--ui-text-2);
+  vertical-align: middle;
+}
+.pcc-table tr:hover td { background: var(--flat-surface-2); }
+.pcc-table td.pcc-td-name { color: var(--ui-text); max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcc-table td.pcc-td-size { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pcc-table td.pcc-td-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* 提示横幅（如「回收站读不到」）—— 如实显示后端给的原话 */
+.pcc-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 11.8px;
+  line-height: 1.55;
+  color: var(--ui-warn-text);
+  background: var(--ui-warn-soft);
+  border-bottom: 1px solid var(--ui-warn-line, var(--flat-line-2));
+}
+.pcc-banner .ico { flex: none; margin-top: 1px; }
+
+.pcc-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ui-text-3);
+}
+
+/* ------------------------------------------------------------
+   6. AI 甄别
+   ------------------------------------------------------------ */
+.pcc-ai { padding: 14px 16px 16px; }
+.pcc-advice { display: flex; flex-direction: column; gap: 8px; }
+.pcc-adv {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 12px;
+  border: 1px solid var(--flat-line);
+  border-radius: var(--flat-radius-sm);
+  background: var(--flat-surface-2);
+  transition: border-color .2s ease-out, background-color .2s ease-out;
+}
+.pcc-adv:hover { border-color: var(--flat-line-2); }
+.pcc-adv-name {
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--ui-text);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.pcc-adv-reason {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--ui-text-2);
+  line-height: 1.5;
+}
+.pcc-verdict {
+  font-size: 11px;
+  padding: 0 8px;
+  border-radius: var(--flat-radius-pill, 999px);
+  border: 1px solid var(--flat-line-2);
+  color: var(--ui-text-3);
+  white-space: nowrap;
+}
+.pcc-verdict.keep    { color: var(--ui-ok-text);   border-color: var(--ui-ok-line, var(--flat-line-2)); }
+.pcc-verdict.disable { color: var(--ui-warn-text); border-color: var(--ui-warn-line, var(--flat-line-2)); }
+.pcc-verdict.clean    { color: var(--ui-err-text);  border-color: var(--ui-err-line, var(--flat-line-2)); }
+.pcc-verdict.unknown  { color: var(--ui-text-3); }
+.pcc-adv-action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.pcc-adv-added {
+  font-size: 11px;
+  color: var(--ui-ok-text);
+}
+
+/* ------------------------------------------------------------
+   7. 二次确认弹窗
+   ------------------------------------------------------------ */
+.modal[hidden] { display: none; }
+.pcc-confirm-box {
+  max-width: 520px;
+  width: 92vw;
+  /* ★ 共享层 v5-flat.css 给 .modal-box 加了 0 8px 28px 的重投影，
+     这里覆盖成「无投影」—— 用户硬要求纯扁平、不要重投影。 */
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.pcc-confirm-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ui-warn-text);
+  border: 1px solid var(--ui-warn-line, var(--flat-line-2));
+  border-radius: var(--flat-radius-sm);
+  background: var(--ui-warn-soft);
+  padding: 9px 11px;
+}
+.pcc-confirm-warn .ico { flex: none; margin-top: 1px; }
+.pcc-confirm-list {
+  margin: 11px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 190px;
+  overflow-y: auto;
+  border: 1px solid var(--flat-line);
+  border-radius: var(--flat-radius-sm);
+}
+.pcc-confirm-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 11px;
+  font-size: 12px;
+  color: var(--ui-text-2);
+  border-bottom: 1px solid var(--flat-line);
+}
+.pcc-confirm-list li:last-child { border-bottom: 0; }
+.pcc-confirm-list .cf-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ui-text);
+}
+.pcc-confirm-list .cf-size {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-2);
+}
+.pcc-confirm-total {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--ui-text-2);
+}
+.pcc-confirm-total b { color: var(--ui-accent-text); font-weight: 660; }
+.pcc-confirm-check {
+  margin-top: 11px;
+  align-items: flex-start;
+  line-height: 1.5;
+  font-size: 12px;
+}
+.pcc-confirm-check b { color: var(--ui-err-text); }
+
+/* ------------------------------------------------------------
+   8. Toast
+   ------------------------------------------------------------ */
+.toast-wrap {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.pcc-toast {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 380px;
+  padding: 9px 13px;
+  border-radius: var(--flat-radius-sm);
+  border: 1px solid var(--flat-line-2);
+  background: var(--flat-surface);
+  color: var(--ui-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+  animation: pcc-rise .26s cubic-bezier(.22, .61, .36, 1) both;
+}
+.pcc-toast.ok  { border-color: var(--ui-ok-line, var(--flat-line-2)); }
+.pcc-toast.err { border-color: var(--ui-err-line, var(--flat-line-2)); }
+.pcc-toast .ico { flex: none; }
+.pcc-toast.ok .ico  { color: var(--ui-ok-text); }
+.pcc-toast.err .ico { color: var(--ui-err-text); }
+
+/* ------------------------------------------------------------
+   9. 响应式
+   ------------------------------------------------------------ */
+@media (max-width: 1080px) {
+  .pcc-top { grid-template-columns: 1fr 152px; }
+  .pcc-top-r { grid-column: 1 / -1; }
+  .pcc-charts { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .pcc-app { padding: 12px 12px 36px; }
+  .pcc-top { grid-template-columns: 1fr; }
+  .pcc-top-r { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pcc-chart-card .chart { height: 216px; }
+  .pcc-row { grid-template-columns: 22px 20px minmax(0, 1fr); }
+  .pcc-row-right { grid-column: 1 / -1; justify-content: flex-end; }
+}
+
+/* ------------------------------------------------------------
+   10. 动效偏好：用户系统里关掉动画 → 一律不播
+   ------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  .stagger,
+  .pcc-progress-stripes::after,
+  .pcc-dot-pulse::after,
+  .pcc-toast {
+    animation: none !important;
+  }
+}
+
+/* ================================================================
+ * ★★★ 2026-12-06 · 电脑清洁管家 · 配色系统 + 层级补齐
+ *
+ * 用户诉求：「整体 UI 过于生硬，而且配色也不行，需要优化」
+ *   → 诊断结果（实测 computed style）：
+ *     · 55/71 个元素「无背景无边框」→ ★ 只有 3 个层级 → 显得生硬
+ *     · 全页只有「纯灰 + 一个绿」→ ★ 没有风险色分层
+ *     · CSS 里有 .pcc-row / .pcc-sec / .pcc-crumb，★ 但 HTML 没用上
+ *
+ * ★ 修法
+ *   ① 补一套 pcc 专属配色（风险色 / 分类色 / 状态色）
+ *   ② 把「纯灰」换成有层次的墨色阶（不再是 rgb(22,32,42) 这种死黑）
+ *   ③ 给列表行 / 章节头补上「底色 + 分隔线」→ ★ 从 3 层变 5 层
+ *   ④ 风险项用色（安全=绿 / 注意=琥珀 / 危险=红）★ 一眼可辨
+ * ================================================================ */
+
+:root {
+  /* ---- 墨色阶（★ 替代死黑，★ 有层次） ---- */
+  --pcc-ink-1: #16202a;          /* 标题 */
+  --pcc-ink-2: #3d4a56;          /* 正文 */
+  --pcc-ink-3: #55636f;          /* 次要 */
+  --pcc-ink-4: #8b96a1;          /* 弱化 / 占位 */
+
+  /* ---- 表面 ---- */
+  --pcc-bg-1: #ffffff;
+  --pcc-bg-2: #f7f8fa;          /* 统计块 */
+  --pcc-bg-3: #f0f2f5;          /* 轨道 / 进度条 */
+  --pcc-bg-4: #e9edf1;          /* 悬停 */
+
+  /* ---- 线 ---- */
+  --pcc-line-1: rgba(22, 32, 42, .09);
+  --pcc-line-2: rgba(22, 32, 42, .055);
+
+  /* ---- 状态色（★ 扁平，无光晕） ----
+     ★ 2026-12-06 对比度修复：★ 原来这几个是**写死的亮色主题值**
+     ★ （--pcc-ok #1b7a52 / --pcc-warn #a86a12 / --pcc-danger #c0392b），
+     ★ 而暗色主题块**只重定义了 -bg 变体、没重定义前景色** →
+     ★ 暗色下深绿字压在深绿底上只有 **2.50:1**（徽章几乎看不见）。
+     ⇒ ★ 改成**派生自共享层的主题感知文字版令牌**：
+     ★   亮色：--ui-ok-text #1B7A52 / --ui-warn-text #8A5E12 / --ui-err-text #A8321F
+     ★   暗色：--ui-ok-text #5FD69E / --ui-warn-text #E8B54A / --ui-err-text #FF8A7A
+     ★ 实测：亮色徽章 4.64~5.08:1 ✓，★ 暗色徽章 6.51~7.34:1 ✓。
+     ★
+     ★ ⚠ 亮色下「绿字压在**绿底**徽章上」比「绿字压在白底上」更难达标：
+     ★   --ui-ok-text #1B7A52 压在 --pcc-ok-bg（rgba(27,122,82,.10) 叠白）
+     ★   只有 4.38~4.64:1（★ 差一点到 4.5）。
+     ⇒ ★ 所以「徽章/胶囊上的文字」另给一档更深的绿 --pcc-ok-text #186F4A
+     ★   （实测 5.07~5.37:1 ✓），★ 暗色下沿用共享层的 --ui-ok-text（亮绿）。 */
+  --pcc-ok:      var(--pcc-ok-text, var(--ui-ok-text, #1b7a52));
+  --pcc-ok-text: #186F4A;            /* 亮色：压在绿底徽章上的深绿 */
+  --pcc-ok-bg:   rgba(27, 122, 82, .10);
+  --pcc-info:    var(--ui-info-text, #1f6fc4);
+  --pcc-info-bg: rgba(31, 111, 196, .10);
+  --pcc-warn:    var(--ui-warn-text, #a86a12);
+  --pcc-warn-bg: rgba(214, 158, 46, .14);
+  --pcc-danger:  var(--ui-err-text, #c0392b);
+  --pcc-danger-bg: rgba(192, 57, 43, .10);
+  /* ★ 2026-12-06：★ 「危险按钮上的文字」要**按危险底色是深是浅**来选：
+     ★   亮色：底 = --ui-err-text #A8321F（深红）→ 白字 6.69:1 ✓
+     ★   暗色：底 = --ui-err-text #FF8A7A（亮红）→ 深墨字 8.35:1 ✓
+     ★ 写死一种颜色必然有一边不合格，★ 所以单独给一个令牌。 */
+  --pcc-on-danger: #FFFFFF;
+  /* ★ 强调色（按钮实底）：★ 亮色下白字压 #0e9f5b 只有 3.43:1 → ★
+     ★ 改用共享层的 --ui-accent-fill + --ui-on-accent（深墨字压品牌色底），
+     ★ 亮色 4.81:1 ✓ / 暗色 5.59:1 ✓。 */
+  --pcc-accent:  var(--ui-accent-fill, #0e9f5b);
+  --pcc-accent-bg: rgba(14, 159, 91, .10);
+
+  /* ---- 分类色（图表 / 徽章一致） ---- */
+  --pcc-cat-cache:   #0e9f5b;
+  --pcc-cat-logs:    #1f6fc4;
+  --pcc-cat-trash:   #d69e2e;
+  --pcc-cat-snapshot:#8e5bd8;
+  --pcc-cat-other:   #8b96a1;
+
+  --pcc-radius: 10px;
+  --pcc-radius-sm: 7px;
+}
+
+/* ---- 暗色主题跟随共享层 ---- */
+html[data-theme="dark"], body.v5-on[data-theme="dark"] {
+  --pcc-ink-1: #e8edf2;
+  --pcc-ink-2: #c2ccd6;
+  --pcc-ink-3: #97a4b1;
+  --pcc-ink-4: #6b7885;
+  --pcc-bg-1: #171c22;
+  --pcc-bg-2: #1e242b;
+  --pcc-bg-3: #262d35;
+  --pcc-bg-4: #2f373f;
+  --pcc-line-1: rgba(255, 255, 255, .10);
+  --pcc-line-2: rgba(255, 255, 255, .06);
+  --pcc-ok-bg: rgba(52, 199, 137, .14);
+  --pcc-info-bg: rgba(88, 166, 255, .14);
+  --pcc-warn-bg: rgba(233, 184, 78, .16);
+  --pcc-danger-bg: rgba(255, 107, 99, .14);
+  --pcc-accent-bg: rgba(14, 159, 91, .16);
+  /* ★ 暗色下危险底是亮红 → 文字用深墨。 */
+  --pcc-on-danger: #08110F;
+  /* ★ 暗色下徽章底是深绿 → 文字用共享层的亮绿 --ui-ok-text（#5FD69E，7.34:1 ✓）。 */
+  --pcc-ok-text: var(--ui-ok-text, #5FD69E);
+  /* ★ 2026-12-06：★ 共享层的 --ui-info-text **只在亮色主题里定义**
+     ★ （暗色没有），★ 所以 .pcc-badge-info 在暗色下会掉回亮色值 #17629A
+     ★ 压在深底上不够。★ 暗色下用提亮的蓝。 */
+  --pcc-info: #6BAEF0;
+}
+
+/* ================================================================
+ * ① 基础文字层级（★ 把死黑换成墨色阶）
+ * ================================================================ */
+.pcc-top, .pcc-scan, .pcc-list-card, .pcc-ai, .pcc-chart-card {
+  color: var(--pcc-ink-2);
+}
+.pcc-sys-name, .pcc-stat-v, .pcc-ring-pct, .pcc-row-name,
+.pcc-sec-title, .pcc-card-title {
+  color: var(--pcc-ink-1) !important;
+}
+.pcc-sys-meta, .pcc-stat-sub, .pcc-ring-lbl, .pcc-row-path,
+.pcc-card-sub, .pcc-progress-phase, .pcc-empty {
+  color: var(--pcc-ink-3) !important;
+}
+.pcc-sys-kv .k, .pcc-sys-kv .v {
+  color: var(--pcc-ink-2) !important;
+}
+.pcc-sys-kv .k { color: var(--pcc-ink-4) !important; }
+
+/* ================================================================
+ * ② 统计块（★ 从「灰卡片」升级为「有层次的指标块」）
+ * ================================================================ */
+.pcc-stat {
+  background: var(--pcc-bg-2) !important;
+  border: 1px solid var(--pcc-line-1) !important;
+  border-radius: var(--pcc-radius) !important;
+  padding: 10px 12px !important;
+  transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+.pcc-stat:hover {
+  background: var(--pcc-bg-4) !important;
+  transform: translateY(-1px);
+}
+.pcc-stat-k {
+  font-size: 11px !important;
+  letter-spacing: .04em;
+  text-transform: none;
+}
+.pcc-stat-v { font-size: 19px !important; font-weight: 640 !important; }
+
+/* ================================================================
+ * ③ 章节头（★ 补层级：原来跟正文一样平）
+ * ================================================================ */
+.pcc-sec {
+  background: var(--pcc-bg-2) !important;
+  border: 1px solid var(--pcc-line-1) !important;
+  border-radius: var(--pcc-radius) !important;
+  overflow: hidden;
+}
+.pcc-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px !important;
+  background: var(--pcc-bg-2);
+  border-bottom: 1px solid var(--pcc-line-1);
+}
+.pcc-sec-title {
+  font-size: 13.5px !important;
+  font-weight: 640 !important;
+}
+.pcc-sec-count, .pcc-sec-size {
+  font-size: 11.5px !important;
+  color: var(--pcc-ink-3) !important;
+}
+.pcc-sec-sel {
+  background: var(--pcc-accent-bg) !important;
+  color: var(--pcc-ink-1) !important;
+  border-radius: 999px !important;
+  padding: 2px 9px !important;
+  font-size: 11.5px !important;
+}
+
+/* ================================================================
+ * ④ 列表行（★ ★ 原来完全裸的 → 补底色 + 悬停 + 风险色左边条）
+ * ================================================================ */
+.pcc-rows {
+  background: var(--pcc-bg-1);
+  border-radius: var(--pcc-radius-sm);
+  overflow: hidden;
+}
+.pcc-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px !important;
+  border-bottom: 1px solid var(--pcc-line-2);
+  border-left: 3px solid transparent;
+  transition: background .14s ease, border-left-color .14s ease;
+  cursor: default;
+}
+.pcc-row:last-child { border-bottom: none; }
+.pcc-row:hover {
+  background: var(--pcc-bg-2);
+  border-left-color: var(--pcc-line-1);
+}
+.pcc-row.is-selected {
+  background: var(--pcc-accent-bg);
+  border-left-color: var(--pcc-accent);
+}
+.pcc-row-name {
+  font-size: 13px !important;
+  font-weight: 560 !important;
+  line-height: 1.35;
+}
+.pcc-row-path {
+  font-size: 11px !important;
+  line-height: 1.4;
+  word-break: break-all;
+}
+.pcc-row-size {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--pcc-ink-1) !important;
+  white-space: nowrap;
+}
+.pcc-row-ico {
+  width: 26px; height: 26px;
+  border-radius: 7px;
+  display: grid; place-items: center;
+  background: var(--pcc-bg-3);
+  color: var(--pcc-ink-3);
+  flex: 0 0 auto;
+}
+
+/* ---- 风险色（★ 一眼可辨：绿 / 琥珀 / 红） ---- */
+.pcc-row[data-risk="safe"]    { border-left-color: var(--pcc-ok); }
+.pcc-row[data-risk="caution"] { border-left-color: var(--pcc-warn); }
+.pcc-row[data-risk="danger"]  { border-left-color: var(--pcc-danger); }
+.pcc-row[data-risk="manual"]  { border-left-color: var(--pcc-info); }
+.pcc-row[data-risk="safe"]    .pcc-row-ico { background: var(--pcc-ok-bg); color: var(--pcc-ok); }
+.pcc-row[data-risk="caution"] .pcc-row-ico { background: var(--pcc-warn-bg); color: var(--pcc-warn); }
+.pcc-row[data-risk="danger"]  .pcc-row-ico { background: var(--pcc-danger-bg); color: var(--pcc-danger); }
+.pcc-row[data-risk="manual"]  .pcc-row-ico { background: var(--pcc-info-bg); color: var(--pcc-info); }
+
+/* ================================================================
+ * ⑤ 徽章 / 标签（★ 状态色统一）
+ * ================================================================ */
+.pcc-badge {
+  font-weight: 600 !important;
+  border-radius: 999px !important;
+  padding: 2px 8px !important;
+  font-size: 11px !important;
+}
+.pcc-badge-ok {
+  background: var(--pcc-ok-bg) !important;
+  color: var(--pcc-ok) !important;
+  border-color: transparent !important;
+}
+.pcc-badge-warn {
+  background: var(--pcc-warn-bg) !important;
+  color: var(--pcc-warn) !important;
+  border-color: transparent !important;
+}
+.pcc-badge-err {
+  background: var(--pcc-danger-bg) !important;
+  color: var(--pcc-danger) !important;
+  border-color: transparent !important;
+}
+.pcc-badge-info {
+  background: var(--pcc-info-bg) !important;
+  color: var(--pcc-info) !important;
+  border-color: transparent !important;
+}
+.pcc-badge-muted {
+  background: var(--pcc-bg-3) !important;
+  color: var(--pcc-ink-3) !important;
+  border-color: transparent !important;
+}
+.pcc-chip {
+  background: var(--pcc-accent-bg) !important;
+  color: var(--pcc-ink-1) !important;
+  border: 1px solid var(--pcc-line-1) !important;
+  font-weight: 560;
+}
+
+/* ================================================================
+ * ⑥ 图表卡片 + 图例
+ * ================================================================ */
+.pcc-chart-card {
+  background: var(--pcc-bg-1) !important;
+  border: 1px solid var(--pcc-line-1) !important;
+  border-radius: var(--pcc-radius) !important;
+}
+.pcc-card-head { padding: 11px 13px 6px !important; }
+.pcc-card-title { font-size: 13px !important; font-weight: 640 !important; }
+.pcc-card-sub { font-size: 11.5px !important; }
+.pcc-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 5px;
+  padding: 4px 13px 12px !important;
+}
+.pcc-lg-item {
+  display: flex; align-items: center; gap: 6px;
+  padding: 5px 7px;
+  border-radius: var(--pcc-radius-sm);
+  font-size: 11.5px;
+  transition: background .14s ease;
+}
+.pcc-lg-item:hover { background: var(--pcc-bg-2); }
+.pcc-lg-sw {
+  width: 9px; height: 9px; border-radius: 3px; flex: 0 0 auto;
+}
+.pcc-lg-val {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 620;
+  color: var(--pcc-ink-1) !important;
+}
+
+/* ================================================================
+ * ⑦ 按钮（★ 扁平 + 明确主次）
+ * ================================================================ */
+.pcc-scan-actions button, .pcc-list-tools button, .pcc-confirm-box button {
+  border-radius: var(--pcc-radius-sm) !important;
+  font-weight: 580 !important;
+  border: 1px solid var(--pcc-line-1) !important;
+  background: var(--pcc-bg-1) !important;
+  color: var(--pcc-ink-2) !important;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.pcc-scan-actions button:hover, .pcc-list-tools button:hover {
+  background: var(--pcc-bg-2) !important;
+  color: var(--pcc-ink-1) !important;
+}
+.pcc-scan-actions button.primary, .pcc-confirm-box button.primary {
+  background: var(--pcc-accent) !important;
+  /* ★ 2026-12-06 对比度修复：★ 原来写死 `#fff` —— 白字压品牌绿底
+     ★ （#0e9f5b）只有 **3.43:1**。★ 改走共享层的「强调色上的文字」令牌
+     ★ --ui-on-accent（亮色 #16202A 深墨 / 暗色 #08110F 近黑），
+     ★ 实测亮色 4.81:1 ✓、★ 暗色 5.59:1 ✓。 */
+  color: var(--ui-on-accent, #16202A) !important;
+  border-color: transparent !important;
+}
+.pcc-scan-actions button.primary:hover { filter: brightness(1.06); }
+.pcc-scan-actions button.danger, .pcc-confirm-box button.danger {
+  background: var(--pcc-danger) !important;
+  /* ★ 2026-12-06：★ 危险底色本身是主题感知的（亮色深红 / 暗色亮红），
+     ★ 文字色也要跟着走 —— ★ 见 --pcc-on-danger。 */
+  color: var(--pcc-on-danger, #FFFFFF) !important;
+  border-color: transparent !important;
+}
+
+/* ================================================================
+ * ⑧ 进度条（★ 扁平，无光晕）
+ * ================================================================ */
+.pcc-progress {
+  background: var(--pcc-bg-3) !important;
+  border: 1px solid var(--pcc-line-2) !important;
+  border-radius: 999px !important;
+  overflow: hidden;
+}
+.pcc-progress-fill {
+  background: var(--pcc-accent) !important;
+  border-radius: 999px !important;
+}
+.pcc-progress-stripes {
+  background-image: linear-gradient(115deg,
+    rgba(255,255,255,.22) 25%, transparent 25%, transparent 50%,
+    rgba(255,255,255,.22) 50%, rgba(255,255,255,.22) 75%, transparent 75%);
+  background-size: 14px 14px;
+  animation: pcc-stripe 1s linear infinite;
+}
+@keyframes pcc-stripe { from { background-position: 0 0; } to { background-position: 14px 0; } }
+
+/* ================================================================
+ * ⑨ 横幅（★ 回收站无权限这类提示 → 醒目但克制）
+ * ================================================================ */
+.pcc-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px !important;
+  border-radius: var(--pcc-radius-sm) !important;
+  background: var(--pcc-warn-bg) !important;
+  border: 1px solid rgba(214, 158, 46, .3) !important;
+  color: var(--pcc-ink-2) !important;
+  font-size: 12.5px !important;
+  line-height: 1.55;
+}
+.pcc-banner.is-danger {
+  background: var(--pcc-danger-bg) !important;
+  border-color: rgba(192, 57, 43, .28) !important;
+}
+.pcc-banner b { color: var(--pcc-ink-1) !important; }
+
+/* ================================================================
+ * ⑩ AI 建议区（★ 区分于普通卡片）
+ * ================================================================ */
+.pcc-ai {
+  background: var(--pcc-bg-1) !important;
+  border: 1px solid var(--pcc-line-1) !important;
+  border-radius: var(--pcc-radius) !important;
+}
+.pcc-advice {
+  padding: 9px 11px !important;
+  border-radius: var(--pcc-radius-sm) !important;
+  background: var(--pcc-bg-2) !important;
+  border: 1px solid var(--pcc-line-2) !important;
+  margin-bottom: 7px;
+}
+.pcc-adv-name { font-weight: 600 !important; color: var(--pcc-ink-1) !important; }
+.pcc-adv-reason { font-size: 12px !important; color: var(--pcc-ink-2) !important; line-height: 1.55; }
+.pcc-adv-action {
+  background: var(--pcc-accent-bg) !important;
+  color: var(--pcc-ink-1) !important;
+  border-radius: 999px !important;
+  padding: 2px 9px !important;
+  font-size: 11.5px !important;
+}
+.pcc-verdict {
+  border-radius: var(--pcc-radius-sm) !important;
+  padding: 10px 12px !important;
+  background: var(--pcc-info-bg) !important;
+  border: 1px solid rgba(31, 111, 196, .22) !important;
+  font-size: 12.5px !important;
+  line-height: 1.6;
+}
+
+/* ================================================================
+ * ⑪ 空状态
+ * ================================================================ */
+.pcc-empty {
+  padding: 22px 12px !important;
+  font-size: 12.5px !important;
+  text-align: center;
+}
+
+/* ================================================================
+ * ⑫ 确认框
+ * ================================================================ */
+.pcc-confirm-box {
+  background: var(--pcc-bg-1) !important;
+  border: 1px solid var(--pcc-line-1) !important;
+  border-radius: var(--pcc-radius) !important;
+}
+.pcc-confirm-warn {
+  background: var(--pcc-danger-bg) !important;
+  color: var(--pcc-danger) !important;
+  border-radius: var(--pcc-radius-sm) !important;
+  padding: 9px 11px !important;
+  font-size: 12.5px !important;
+  line-height: 1.55;
+}
+.pcc-confirm-total {
+  font-size: 13px !important;
+  font-weight: 640 !important;
+  color: var(--pcc-ink-1) !important;
+}
+.pcc-trash-confirm {
+  background: var(--pcc-warn-bg) !important;
+  border: 1px solid rgba(214, 158, 46, .28) !important;
+  border-radius: var(--pcc-radius-sm) !important;
+  padding: 10px 12px !important;
+}
+
+/* ================================================================
+ * ⑬ 面包屑
+ * ================================================================ */
+.pcc-breadcrumb, .pcc-crumb {
+  font-size: 11.5px !important;
+  color: var(--pcc-ink-4) !important;
+}
+.pcc-crumb-sep { color: var(--pcc-ink-4) !important; }
+
+/* ================================================================
+ * ★ 2026-12-06 · 权限体检卡片（pccleaner 顶部）
+ * ================================================================ */
+.pcc-perm-card {
+  margin-top: 12px;
+  background: var(--pcc-bg-1) !important;
+  border: 1px solid var(--pcc-line-1) !important;
+  border-radius: var(--pcc-radius) !important;
+}
+.pcc-perm-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+  gap: 8px;
+  padding: 4px 13px 13px;
+}
+.pcc-perm-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--pcc-radius-sm);
+  background: var(--pcc-bg-2);
+  border: 1px solid var(--pcc-line-2);
+  border-left: 3px solid var(--pcc-line-1);
+}
+.pcc-perm-item.is-granted { border-left-color: var(--pcc-ok); }
+.pcc-perm-item.is-denied  { border-left-color: var(--pcc-danger); }
+.pcc-perm-item.is-browser { border-left-color: var(--pcc-info); }
+.pcc-perm-name {
+  font-size: 12.5px;
+  font-weight: 580;
+  color: var(--pcc-ink-1);
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pcc-perm-detail {
+  font-size: 11px;
+  color: var(--pcc-ink-3);
+  margin-top: 2px;
+  line-height: 1.45;
+}
+.pcc-perm-act {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  font-weight: 580;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--pcc-line-1);
+  background: var(--pcc-bg-1);
+  color: var(--pcc-ink-2);
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.pcc-perm-act:hover { background: var(--pcc-bg-4); color: var(--pcc-ink-1); }
+.pcc-perm-act.is-ok {
+  background: var(--pcc-ok-bg);
+  color: var(--pcc-ok);
+  border-color: transparent;
+  cursor: default;
+}
+
+/* ============================================================
+   ★★ 2026-12-07 · 三段式 + 权限区块 + 执行结果清单
+   ------------------------------------------------------------
+   ★ 设计约束（★ 用户硬要求）：
+     · 纯扁平 + 素白：无拟物 / 无光晕 / 无渐变 / 无重投影 / 无毛玻璃
+     · 层次靠 **1px 描边 + 极轻背景差**，★ 不靠阴影
+     · 文字一律走 --ui-text / --ui-text-2 / --ui-text-3
+     · 等宽数字（font-variant-numeric: tabular-nums）
+     · 零 emoji
+   ============================================================ */
+
+/* ------------------------------------------------------------
+   1. 三段式流程指示
+   ------------------------------------------------------------ */
+.pcc-steps {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  margin-bottom: 2px;
+}
+.pcc-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 11px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface-solid);
+  color: var(--ui-text-2);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  transition: border-color .18s ease, background .18s ease, color .18s ease;
+}
+.pcc-step:hover { border-color: var(--ui-line-3); color: var(--ui-text); }
+.pcc-step-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px; height: 19px;
+  border-radius: 50%;
+  border: 1px solid var(--ui-line-2);
+  font-size: 11px; font-weight: 700;
+  color: var(--ui-text-3);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 3px;
+}
+.pcc-step-t { font-size: 13px; font-weight: 650; color: var(--ui-text-2); }
+.pcc-step-d { font-size: 11px; color: var(--ui-text-3); line-height: 1.45; }
+
+.pcc-step.is-active {
+  border-color: var(--ui-accent-line, var(--ui-line-3));
+  background: var(--ui-accent-soft, var(--ui-surface-2));
+}
+.pcc-step.is-active .pcc-step-n {
+  border-color: var(--ui-accent-text);
+  color: var(--ui-accent-text);
+}
+.pcc-step.is-active .pcc-step-t { color: var(--ui-text); }
+.pcc-step.is-done .pcc-step-n {
+  border-color: var(--ui-ok-text);
+  color: var(--ui-ok-text);
+}
+.pcc-step.is-passed { opacity: .72; }
+
+.pcc-step-bar {
+  position: absolute;
+  left: 14px; right: 14px; bottom: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ui-line);
+  overflow: hidden;
+}
+.pcc-step-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--ui-accent-text);
+  transition: width .28s cubic-bezier(.22, .61, .36, 1);
+}
+
+/* 阶段容器：★ 只显示当前段 */
+.pcc-stage { display: flex; flex-direction: column; gap: 14px; }
+.pcc-stage.is-hidden { display: none; }
+
+/* ------------------------------------------------------------
+   2. 权限区块增强（★ 状态 + 说明 + 申请按钮）
+   ------------------------------------------------------------ */
+.pcc-perm-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+
+.pcc-perm-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 13px 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-surface-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ui-text-2);
+}
+.pcc-perm-note.is-ok    { border-color: var(--ui-ok-line, var(--ui-line)); }
+.pcc-perm-note.is-warn  { border-color: var(--ui-warn-text); }
+.pcc-perm-note.is-denied{ border-color: var(--ui-err-text); }
+.pcc-perm-note svg { flex: 0 0 auto; margin-top: 1px; }
+.pcc-perm-loc {
+  width: 100%;
+  font-size: 11px;
+  color: var(--ui-text-3);
+  padding-left: 20px;
+}
+.pcc-perm-loc code {
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  color: var(--ui-text-2);
+  margin-right: 6px;
+}
+
+.pcc-perm-need {
+  font-size: 10.5px;
+  color: var(--ui-text-3);
+  margin-top: 2px;
+}
+.pcc-perm-note-line {
+  font-size: 10.5px;
+  color: var(--ui-text-3);
+  margin-top: 3px;
+  line-height: 1.5;
+  border-left: 2px solid var(--ui-line);
+  padding-left: 6px;
+}
+.pcc-perm-item.is-missing .pcc-perm-name { color: var(--ui-text-3); }
+.pcc-perm-item.is-missing { border-left-color: var(--ui-line-2); }
+
+/* ------------------------------------------------------------
+   3. 执行结果清单（★ 成功 / 失败 / 跳过）
+   ------------------------------------------------------------ */
+.pcc-result-card {
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface);
+  padding: 14px 15px 15px;
+}
+.pcc-result-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.pcc-rstat {
+  border: 1px solid var(--ui-line);
+  border-radius: 9px;
+  padding: 8px 10px;
+  background: var(--ui-surface-solid);
+  min-width: 0;
+}
+.pcc-rstat-v {
+  font-size: 20px; font-weight: 700; line-height: 1.15;
+  color: var(--ui-text);
+  font-variant-numeric: tabular-nums;
+}
+.pcc-rstat-k { font-size: 11px; color: var(--ui-text-3); margin-top: 1px; }
+.pcc-rstat.is-ok  .pcc-rstat-v { color: var(--ui-ok-text); }
+.pcc-rstat.is-err .pcc-rstat-v { color: var(--ui-err-text); }
+.pcc-rstat.is-warn .pcc-rstat-v { color: var(--ui-warn-text); }
+
+.pcc-result-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.pcc-ritem {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  color: var(--ui-text-2);
+}
+.pcc-ritem.is-ok   { border-color: var(--ui-ok-line, var(--ui-line)); }
+.pcc-ritem.is-err  { border-color: var(--ui-err-text); }
+.pcc-ritem.is-warn { border-color: var(--ui-warn-text); }
+.pcc-ritem-ic { color: var(--ui-text-3); display: inline-flex; }
+.pcc-ritem.is-ok .pcc-ritem-ic   { color: var(--ui-ok-text); }
+.pcc-ritem.is-err .pcc-ritem-ic  { color: var(--ui-err-text); }
+.pcc-ritem.is-warn .pcc-ritem-ic { color: var(--ui-warn-text); }
+.pcc-ritem-name {
+  color: var(--ui-text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pcc-ritem-st {
+  font-size: 10.5px; color: var(--ui-text-3);
+  border: 1px solid var(--ui-line); border-radius: 4px; padding: 0 5px;
+}
+.pcc-ritem-size {
+  font-size: 11px; color: var(--ui-text-3);
+  font-variant-numeric: tabular-nums; min-width: 52px; text-align: right;
+}
+.pcc-ritem-err {
+  grid-column: 2 / -1;
+  font-size: 10.5px;
+  color: var(--ui-err-text);
+  overflow-wrap: anywhere;
+}
+
+.pcc-result-foot { margin-top: 11px; }
+.pcc-rfoot-line {
+  display: flex; gap: 6px; align-items: flex-start;
+  font-size: 11.5px; color: var(--ui-text-2); line-height: 1.6;
+  margin-bottom: 5px;
+}
+.pcc-rfoot-line svg { flex: 0 0 auto; margin-top: 2px; color: var(--ui-text-3); }
+.pcc-rfoot-line b { color: var(--ui-text); font-weight: 650; }
+.pcc-rfoot-act { display: flex; gap: 6px; margin-top: 9px; }
+
+/* ------------------------------------------------------------
+   4. 建议段底部
+   ------------------------------------------------------------ */
+.pcc-advice-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 13px 13px;
+  border-top: 1px solid var(--ui-line);
+}
+.pcc-advice-note { font-size: 11.5px; color: var(--ui-text-3); line-height: 1.55; }

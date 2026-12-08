@@ -1,0 +1,16 @@
+# 会议录音模块 · 运行依赖
+#
+# 装到工作台 venv：
+#   uv pip install --python /Users/jiahu/AI-Hub/.venv/bin/python -r requirements.txt
+#
+# 说明：
+#   - 本地语音转写用 faster-whisper（CTranslate2 后端，Apple Silicon 走 MPS）
+#   - 声纹识别用 onnxruntime + cnceleb_resnet34.onnx（模型在 assets/models/meeting/）
+#   - ffmpeg 是系统级，模块用 imageio-ffmpeg 自带的二进制兜底
+#   - 其余全部标准库
+
+imageio-ffmpeg>=0.4.9
+faster-whisper>=1.0.3
+numpy>=1.24
+onnxruntime>=1.16
+pillow>=10.0

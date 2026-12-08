@@ -1,0 +1,405 @@
+/* ============================================================
+   AI-Hub · v5 统一令牌层（Design Tokens）
+   ============================================================
+
+   这份文件是**全站配色的唯一真源**。
+
+   ── 三层令牌 ──────────────────────────────────────────────
+   L1  语义层（semantic）—— 所有模块共用，名字与色相无关
+       --ui-bg / --ui-surface / --ui-text / --ui-accent / --ui-ok / --ui-err …
+       ★ 换主题色时**只改 L2**，L1 的语义映射自动跟着走
+
+   L2  主题层（theme）—— 每个模块一套「品牌色」
+       --t-accent / --t-accent-hi / --t-accent-lo / --t-bg-1 / --t-bg-2 / --t-ink
+       ★ 13 个模块各一套，见文末 THEME MAP
+
+   L3  材质层（material）—— 玻璃与阴影的参数
+       --ui-glass-* / --ui-shadow-*
+
+   ── 色彩纪律 ──────────────────────────────────────────────
+   1. **一个界面只有一个色相家族**。
+      chrome（顶栏/侧栏/边框/文字）必须用**中性色**，绝不用品牌色。
+      品牌色只出现在：强调按钮 / 选中态 / 图标底座 / 数据高亮 / 焦点环。
+   2. **状态色永远独立于品牌色**。
+      成功绿 / 危险红 / 警告橙 / 信息蓝 —— 不跟随模块主题。
+      理由：红绿是语义，用户必须一眼认出，不能被模块色稀释。
+   3. **涨跌色按市场惯例**：中国市场涨=红、跌=绿（--ui-up / --ui-down）。
+      这条覆盖一切主题色。
+   4. **对比度底线**：正文 ≥ 4.5:1，次要文字 ≥ 3:1，
+      大字（≥18px）≥ 3:1。暗亮两套都要满足。
+   5. **暗亮切换只换 L1 的一组变量**，不改任何模块色。
+
+   ── 用法 ─────────────────────────────────────────────────
+   <link rel="stylesheet" href="/v5-tokens.css">   ← 在 v5-core.css 之前
+   然后在模块自己的 :root 里覆盖 L2：
+     :root {
+       --t-accent: #6ED6A8;  --t-accent-hi: #8CE6BF;  --t-accent-lo: #45B487;
+       --t-bg-1: #101A18;    --t-bg-2: #080F0E;      --t-ink: #E9F2EE;
+     }
+   ============================================================ */
+
+/* ================================================================
+   L1 · 语义层 —— 暗色主题（默认）
+   ================================================================ */
+:root {
+  color-scheme: dark;
+
+  /* ---- 背景三层 ---- */
+  --ui-bg:            #0B1013;   /* 最底层：页面底色 */
+  --ui-bg-elev:       #111A1E;   /* 抬升层：内容区 */
+  --ui-bg-sunken:     #070C0E;   /* 下沉层：输入框、代码块 */
+
+  /* ---- 表面（玻璃）---- */
+  --ui-surface:       rgba(255, 255, 255, .055);  /* 卡片 */
+  --ui-surface-2:     rgba(255, 255, 255, .085);  /* 卡片内层 / hover */
+  --ui-surface-solid: #131C20;                     /* 需要不透明的场合（弹层底） */
+  --ui-overlay:       rgba(6, 10, 12, .82);        /* 遮罩 */
+
+  /* ---- 文字 ---- */
+  --ui-text:          #E9EFF2;   /* 主文字   ≥ 12:1 */
+  --ui-text-2:        #A8B6BD;   /* 次要文字 ≥  5:1 */
+  --ui-text-3:        #9BAAB1;   /* 弱化文字 ≥  5.6:1（小字按正文标准）*/
+  --ui-text-4:        #8496A0;   /* 极弱（仅装饰）≥ 4.5:1 */
+  --ui-text-inv:      #08110F;   /* 强调色上的文字 */
+
+  /* ---- 线条 ---- */
+  --ui-line:          rgba(255, 255, 255, .09);
+  --ui-line-2:        rgba(255, 255, 255, .15);
+  --ui-line-3:        rgba(255, 255, 255, .24);
+
+  /* ---- 品牌色（由 L2 注入，默认给一个中性青绿）---- */
+  --t-accent:         #6ED6A8;
+  --t-accent-hi:      #8CE6BF;
+  --t-accent-lo:      #45B487;
+  --t-bg-1:           #101A18;
+  --t-bg-2:           #080F0E;
+  --t-ink:            #E9F2EE;
+
+  /* ---- 品牌色的语义映射（L1 ← L2 的桥）---- */
+  --ui-accent:        var(--t-accent);
+  --ui-accent-hi:     var(--t-accent-hi);
+  --ui-accent-lo:     var(--t-accent-lo);
+  --ui-accent-soft:   color-mix(in srgb, var(--t-accent) 14%, transparent);
+  --ui-accent-glow:   color-mix(in srgb, var(--t-accent) 34%, transparent);
+  --ui-accent-text:   var(--t-accent);   /* 品牌色当文字用时要保证对比 */
+  --ui-accent-line:   color-mix(in srgb, var(--t-accent) 32%, transparent);
+  /* ★ 强调色按钮的填充色：白字压在上面要 ≥4.5:1。
+     品牌色本身是「点缀色」，当填充底要压深一档 —— 否则
+     trading 的蓝按钮白字只有 4.07:1（实测）。
+     统一在这里压深，模块不用各自调。 */
+  --ui-accent-fill:   color-mix(in srgb, var(--t-accent) 82%, #0B1013);
+  --ui-on-accent:     var(--ui-text-inv);
+
+  /* ---- 状态色（★ 永不跟随主题）---- */
+  --ui-ok:            #4FD1A0;
+  --ui-ok-soft:       color-mix(in srgb, #4FD1A0 14%, transparent);
+  --ui-ok-line:       color-mix(in srgb, #4FD1A0 32%, transparent);
+  --ui-err:           #F08A7C;
+  --ui-err-soft:      color-mix(in srgb, #F08A7C 14%, transparent);
+  --ui-err-line:      color-mix(in srgb, #F08A7C 32%, transparent);
+  --ui-warn:          #EDBB63;
+  --ui-warn-soft:     color-mix(in srgb, #EDBB63 14%, transparent);
+  --ui-warn-line:     color-mix(in srgb, #EDBB63 32%, transparent);
+  --ui-info:          #6BB8E8;
+  --ui-info-soft:     color-mix(in srgb, #6BB8E8 14%, transparent);
+  --ui-info-line:     color-mix(in srgb, #6BB8E8 32%, transparent);
+  --ui-purple:        #B49AEC;
+  --ui-purple-soft:   color-mix(in srgb, #B49AEC 14%, transparent);
+  --ui-purple-line:   color-mix(in srgb, #B49AEC 32%, transparent);
+
+  /* ---- 涨跌（中国市场惯例：涨红跌绿）---- */
+  --ui-up:            #F0685C;
+  --ui-up-soft:       color-mix(in srgb, #F0685C 14%, transparent);
+  --ui-down:          #3FBF8F;
+  --ui-down-soft:     color-mix(in srgb, #3FBF8F 14%, transparent);
+  --ui-flat:          var(--ui-text-3);
+
+  /* ---- 背景大图相关 ---- */
+  --ui-bg-scrim:      .46;   /* 压暗强度（V5.init 的 scrim 也用这个量级）*/
+  --ui-bg-bright:     .84;   /* 大图亮度 */
+  --ui-bg-sat:        .72;   /* 大图饱和度 */
+  --ui-content-veil:  rgba(0, 0, 0, .26);  /* 内容区底衬 */
+
+  /* ---- 字体 ---- */
+  --ui-font: -apple-system, BlinkMacSystemFont, "PingFang SC",
+             "Helvetica Neue", "Microsoft YaHei", "Source Han Sans SC", sans-serif;
+  --ui-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  /* ---- 字号阶（模块必须用这套，不要各自定义）---- */
+  --ui-fs-xs:   10.5px;
+  --ui-fs-sm:   11.5px;
+  --ui-fs-base: 12.5px;
+  --ui-fs-md:   13.5px;
+  --ui-fs-lg:   15px;
+  --ui-fs-xl:   17px;
+  --ui-fs-2xl:  21px;
+  --ui-fs-3xl:  28px;
+  --ui-lh:      1.6;
+  --ui-lh-tight: 1.35;
+
+  /* ---- 间距阶 ---- */
+  --ui-sp-1: 4px;  --ui-sp-2: 7px;  --ui-sp-3: 10px;
+  --ui-sp-4: 14px; --ui-sp-5: 18px; --ui-sp-6: 24px;
+  --ui-sp-7: 32px; --ui-sp-8: 44px;
+
+  /* ---- 圆角 ---- */
+  --ui-r-sm:  8px;
+  --ui-r:     12px;
+  --ui-r-md:  14px;
+  --ui-r-lg:  20px;
+  --ui-r-xl:  26px;
+
+  /* ---- L3 材质 ---- */
+  --ui-glass:        saturate(155%) blur(22px);
+  --ui-glass-strong: saturate(170%) blur(34px);
+  --ui-glass-nav:    saturate(165%) blur(28px);
+  --ui-glass-edge:   inset 0 1px 0 rgba(255, 255, 255, .10),
+                     inset 0 -1px 0 rgba(0, 0, 0, .24);
+  --ui-glass-sheen:  linear-gradient(135deg, rgba(255,255,255,.075) 0%,
+                                     rgba(255,255,255,.018) 38%, transparent 68%);
+  --ui-shadow-1: 0 1px 2px rgba(0,0,0,.30);
+  --ui-shadow-2: 0 2px 10px rgba(0,0,0,.34), 0 1px 2px rgba(0,0,0,.24);
+  --ui-shadow-3: 0 10px 32px rgba(0,0,0,.42), 0 2px 8px rgba(0,0,0,.26);
+  --ui-shadow-4: 0 26px 70px rgba(0,0,0,.60), 0 8px 22px rgba(0,0,0,.34);
+
+  /* ---- 动效 ---- */
+  --ui-ease:      cubic-bezier(.22, .68, .32, 1);
+  --ui-ease-out:  cubic-bezier(.16, 1, .3, 1);
+  --ui-spring:    cubic-bezier(.34, 1.56, .64, 1);
+  --ui-dur:       .22s;
+}
+
+/* ================================================================
+   L1 · 亮色主题
+   —— 与暗色主题成对：中性色全部换成浅色阶，状态色保持同一语义但提亮
+   ================================================================ */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --ui-bg:            #EDF1F4;
+  --ui-bg-elev:       #F5F8FA;
+  --ui-bg-sunken:     #E4E9EE;
+
+  --ui-surface:       rgba(255, 255, 255, .72);
+  --ui-surface-2:     rgba(255, 255, 255, .88);
+  --ui-surface-solid: #FFFFFF;
+  --ui-overlay:       rgba(20, 30, 36, .38);
+
+  --ui-text:          #16202A;   /* ≥ 14:1 */
+  --ui-text-2:        #45525E;   /* ≥  7:1 */
+  --ui-text-3:        #5C6A77;   /* ≥  5.4:1（实测压深）*/
+  --ui-text-4:        #7E8A94;
+  --ui-text-inv:      #FFFFFF;
+
+  --ui-line:          rgba(18, 30, 40, .10);
+  --ui-line-2:        rgba(18, 30, 40, .16);
+  --ui-line-3:        rgba(18, 30, 40, .26);
+
+  /* 状态色在亮背景上要压深才够对比 */
+  --ui-ok:            #0E8F63;
+  --ui-err:           #C4433A;
+  --ui-warn:          #A96A08;
+  --ui-info:          #1E6FA8;
+  --ui-purple:        #6B48C4;
+
+  --ui-up:            #C9382C;
+  --ui-down:          #0E8F63;
+
+  --ui-content-veil:  rgba(255, 255, 255, .30);
+
+  --ui-glass-edge:   inset 0 1px 0 rgba(255, 255, 255, .95),
+                     inset 0 -1px 0 rgba(18, 30, 40, .06);
+  --ui-glass-sheen:  linear-gradient(135deg, rgba(255,255,255,.55) 0%,
+                                     rgba(255,255,255,.14) 38%, transparent 68%);
+  --ui-shadow-1: 0 1px 2px rgba(20, 32, 42, .07);
+  --ui-shadow-2: 0 2px 10px rgba(20, 32, 42, .09), 0 1px 2px rgba(20, 32, 42, .05);
+  --ui-shadow-3: 0 10px 32px rgba(20, 32, 42, .13), 0 2px 8px rgba(20, 32, 42, .07);
+  --ui-shadow-4: 0 26px 70px rgba(20, 32, 42, .20), 0 8px 22px rgba(20, 32, 42, .11);
+}
+
+/* ================================================================
+   亮色主题下的品牌色 —— 需要压深才够对比
+   （L2 的 t-accent 是给暗色用的；亮色下用 t-accent-lo 更稳）
+   ================================================================ */
+:root[data-theme="light"] {
+  --ui-accent-text: color-mix(in srgb, var(--t-accent) 72%, #0B1013);
+  --ui-accent-fill: color-mix(in srgb, var(--t-accent) 88%, #0B1013);
+  --ui-on-accent:   #FFFFFF;
+}
+/* 亮色下如果模块给了深色 lo，就直接用它 */
+:root[data-theme="light"][data-accent-set="lo"] {
+  --ui-accent-fill: var(--t-accent-lo);
+}
+
+/* ================================================================
+   自动跟随系统（无 data-theme 时）
+   ================================================================ */
+/* 「跟随系统」必须显式 opt-in（data-theme="auto"）。
+   否则 macOS 默认浅色 → 令牌层切亮色 → 但模块自己的 CSS 还是暗色写法 → 界面花掉。
+   ★ 暗色是本工作台的默认形态：背景大图 + 毛玻璃体系是为暗色设计的。 */
+@media (prefers-color-scheme: light) {
+  :root[data-theme="auto"] {
+    color-scheme: light;
+
+    --ui-bg:            #EDF1F4;
+    --ui-bg-elev:       #F5F8FA;
+    --ui-bg-sunken:     #E4E9EE;
+    --ui-surface:       rgba(255, 255, 255, .72);
+    --ui-surface-2:     rgba(255, 255, 255, .88);
+    --ui-surface-solid: #FFFFFF;
+    --ui-overlay:       rgba(20, 30, 36, .38);
+    --ui-text:          #16202A;
+    --ui-text-2:        #45525E;
+    --ui-text-3:        #5C6A77;
+    --ui-text-4:        #7E8A94;
+    --ui-text-inv:      #FFFFFF;
+    --ui-line:          rgba(18, 30, 40, .10);
+    --ui-line-2:        rgba(18, 30, 40, .16);
+    --ui-line-3:        rgba(18, 30, 40, .26);
+    --ui-ok:            #0E8F63;
+    --ui-err:           #C4433A;
+    --ui-warn:          #A96A08;
+    --ui-info:          #1E6FA8;
+    --ui-purple:        #6B48C4;
+    --ui-up:            #C9382C;
+    --ui-down:          #0E8F63;
+    --ui-content-veil:  rgba(255, 255, 255, .30);
+    --ui-glass-edge:   inset 0 1px 0 rgba(255, 255, 255, .95),
+                       inset 0 -1px 0 rgba(18, 30, 40, .06);
+    --ui-accent-text: color-mix(in srgb, var(--t-accent) 72%, #0B1013);
+    --ui-accent-fill: color-mix(in srgb, var(--t-accent) 88%, #0B1013);
+    --ui-on-accent:   #FFFFFF;
+  }
+}
+
+/* ================================================================
+   通用语义工具类（所有模块共用，不要重复写）
+   ================================================================ */
+.ui-ok     { color: var(--ui-ok); }
+.ui-err    { color: var(--ui-err); }
+.ui-warn   { color: var(--ui-warn); }
+.ui-info   { color: var(--ui-info); }
+.ui-muted  { color: var(--ui-text-3); }
+.ui-faint  { color: var(--ui-text-4); }
+
+.ui-tag {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: var(--ui-r-sm);
+  font-size: var(--ui-fs-xs); line-height: 1.6;
+  background: var(--ui-surface-2);
+  border: 1px solid var(--ui-line);
+  color: var(--ui-text-3);
+  white-space: nowrap;
+}
+.ui-tag.ok     { background: var(--ui-ok-soft);     border-color: var(--ui-ok-line);     color: var(--ui-ok); }
+.ui-tag.err    { background: var(--ui-err-soft);    border-color: var(--ui-err-line);    color: var(--ui-err); }
+.ui-tag.warn   { background: var(--ui-warn-soft);   border-color: var(--ui-warn-line);   color: var(--ui-warn); }
+.ui-tag.info   { background: var(--ui-info-soft);   border-color: var(--ui-info-line);   color: var(--ui-info); }
+.ui-tag.purple { background: var(--ui-purple-soft); border-color: var(--ui-purple-line); color: var(--ui-purple); }
+.ui-tag.accent { background: var(--ui-accent-soft); border-color: var(--ui-accent-line); color: var(--ui-accent-text); }
+
+/* 涨 / 跌 —— 中国市场惯例 */
+.ui-up   { color: var(--ui-up); }
+.ui-down { color: var(--ui-down); }
+
+/* ================================================================
+   ★ L2 · 主题表（THEME MAP）
+   —— 13 个模块的品牌色。改这里就能整体换色。
+   —— 命名规则：模块 id → 一套 {accent, accent-hi, accent-lo, bg-1, bg-2, ink}
+   —— 色相分布刻意错开（相邻模块不同色相），避免整个工作台「一片绿」
+   ================================================================
+   plant       嫩叶绿   #9BD77A   ← 生命
+   health      医疗青绿 #6ED6A8   ← 洁净 / 专业
+   travel      湖蓝青   #5FC9C0   ← 开阔
+   schedule    草绿     #8FCF6B   ← 日常 / 轻快
+   finance     鎏金     #D4B06A   ← 财富
+   trading     交易蓝   #4C9FE8   ← 金融（中国市场红绿另走 --ui-up/down）
+   fortune     星紫     #B49AEC   ← 玄秘
+   meeting     青蓝     #3ED9D0   ← 会议
+   news        琥珀橙   #F0A05A   ← 资讯 / 温暖
+   imagegen    天蓝     #31C8F0   ← 创造
+   manju       珊瑚橙   #FFA94D   ← 动画
+   handwriting 钢笔蓝   #8FB8FF   ← 手写
+   hub         主绿     #12B96A   ← 工作台主色
+   ================================================================ */
+
+/* ================================================================
+   主题切换按钮（模块顶栏共用）
+   —— 放在 L1/L2/L3 之后，因为它要用到这三层的变量
+   ================================================================ */
+.v5-theme-btn,
+[data-v5-theme-btn] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--ui-r-sm);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--ui-text-2);
+  background: var(--ui-surface-2);
+  border: 1px solid var(--ui-line-2);
+  box-shadow: var(--ui-shadow-1);
+  transition: background var(--ui-dur) var(--ui-ease),
+              color var(--ui-dur) var(--ui-ease),
+              border-color var(--ui-dur) var(--ui-ease),
+              transform var(--ui-dur) var(--ui-spring);
+  -webkit-tap-highlight-color: transparent;
+}
+.v5-theme-btn:hover,
+[data-v5-theme-btn]:hover {
+  color: var(--ui-accent-text);
+  background: var(--ui-accent-soft);
+  border-color: var(--ui-accent-line);
+  transform: translateY(-1px);
+}
+.v5-theme-btn:focus-visible,
+[data-v5-theme-btn]:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+/* ================================================================
+   ★ 舞台模式（工作台 iframe 内，工作台切亮色时生效）
+   —— 方案 A：模块舞台不切亮，改为「去大图 + 纯深底 + 卡片玻璃」
+   —— 理由：玻璃效果只在深色上成立；浅色玻璃 + 深色大图 = 灰蒙蒙。
+   —— 浅色玻璃 + 深色大图 = 灰蒙蒙，所以宁可去大图也不要硬凑浅色。
+   ================================================================ */
+:root.stage-plain {
+  /* 舞台里强制暗色语义（即使宿主是亮色）*/
+  color-scheme: dark;
+}
+/* 去掉背景大图与其上的压暗层 */
+:root.stage-plain .v5-backdrop {
+  background-image: none !important;
+  background: var(--ui-bg) !important;
+  animation: none !important;
+}
+:root.stage-plain .v5-backdrop::before,
+:root.stage-plain .v5-backdrop::after {
+  content: none !important;
+}
+/* 网格与暗角也一并收掉，避免残留「氛围感」造成割裂 */
+:root.stage-plain .v5-grid {
+  opacity: 0 !important;
+}
+:root.stage-plain .v5-vignette {
+  background: none !important;
+}
+/* 页面底色改成纯深底 */
+:root.stage-plain body {
+  background: var(--ui-bg) !important;
+}
+/* 内容区不再是大图上的玻璃，改成纯色分层 */
+:root.stage-plain .wrap,
+:root.stage-plain .content,
+:root.stage-plain .main {
+  background: var(--ui-bg) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}

@@ -1,0 +1,726 @@
+/* ============================================================
+   AI-Hub · v5 图表样式（ECharts 容器 + 图表周边 UI）
+   —— 与 v5-chart.js 配套
+   —— 配色一律走令牌，暗/亮两套主题自动跟随
+   ============================================================ */
+
+/* ---------- 图表容器 ---------- */
+/* ★ 图表容器高度：ECharts 需要一个确定的高度，否则画布是 0 高 */
+/* ★ 2026-12-03：图表容器不留内边距 —— 让绘图区**做满整个框线**。
+   （原来 padding 让 canvas 缩了一圈，图表看着「没占满」） */
+.chart {
+  padding: 0;
+  width: 100%;
+  height: 220px;
+  position: relative;
+}
+
+.chart.sm { height: 160px; }
+.chart.md { height: 260px; }
+.chart.lg { height: 320px; }
+.chart.xl { height: 400px; }
+/* 图例型图表（饼图）限宽，避免图例飘到天边 */
+.chart.chart-legend-col { max-width: 640px; }
+
+/* 图表降级提示（ECharts 没加载时） */
+.chart-fallback {
+  display: flex; align-items: center; justify-content: center;
+  height: 100%; min-height: 160px;
+  color: var(--ui-text-3, #9BAAB1);
+  font-size: 12.5px;
+  border: 1px dashed var(--ui-line-2, rgba(255,255,255,.15));
+  border-radius: 12px;
+}
+
+/* ★ 图表空状态 —— DOM 画，跟着主题走 */
+.chart-empty {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  text-align: center;
+  padding: 12px 18px;
+  color: var(--ui-text-3, #9BAAB1);
+  font-size: 12.5px;
+  line-height: 1.7;
+  pointer-events: none;
+}
+.chart-is-empty { background: transparent; }
+
+/* ---------- 图表卡片 ----------
+   ★ 2026-12-03 扁平化：圆角 14px → 8px（iOS 扁平风）、
+     去掉顶部渐变亮边（拟物光晕）、背景改纯色。 */
+.chart-card {
+  background: var(--flat-surface, var(--ui-surface, rgba(255,255,255,.045)));
+  border: 1px solid var(--flat-line-2, var(--ui-line, rgba(255,255,255,.09)));
+  border-radius: 8px;
+  padding: 12px 12px 8px;
+  margin-bottom: 14px;
+  position: relative;
+  overflow: hidden;
+}
+
+/* ★ 图表容器高度：ECharts 需要一个确定的高度，否则画布是 0 高 */
+.chart-card .chart-head {
+  display: flex; align-items: baseline; gap: 9px;
+  margin-bottom: 10px;
+}
+.chart-card .chart-title {
+  font-size: 13px; font-weight: 600;
+  color: var(--ui-text, #E9F2EE);
+}
+.chart-card .chart-sub {
+  font-size:12px; color: var(--ui-text-3, #9BAAB1);
+}
+.chart-card .chart-note {
+  margin-left: auto;
+  font-size:12px; color: var(--ui-text-3, #9BAAB1);
+  text-align: right;
+}
+
+/* ★ 2026-12-03：删掉「顶部一道渐变亮边」——
+   那是拟物语言的高光边，也是一种光晕。
+   扁平风格下用纯 1px 描边即可。 */
+
+/* 图表 + 文字并排 */
+.chart-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+@media (max-width: 900px) {
+  .chart-split { grid-template-columns: 1fr; }
+}
+
+/* 雷达图这类「正方形」图表限宽居中，不然会被拉成扁的 */
+.chart.chart-square {
+  max-width: 460px;
+  margin: 0 auto;
+}
+
+/* ---------- 偏离度明细（跟雷达并排） ---------- */
+.chart-drift-list {
+  display: flex; flex-direction: column;
+  justify-content: center;
+  gap: 9px;
+  min-width: 0;
+}
+.dl-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) 56px 44px;
+  align-items: center;
+  gap: 9px;
+  font-size:12.5px;
+}
+.dl-name {
+  color: var(--ui-text-2, #A8B6BD);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dl-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--ui-line, rgba(255,255,255,.09));
+  overflow: hidden;
+}
+.dl-bar .dl-tick {
+  position: absolute; left: 50%; top: 0; bottom: 0;
+  width: 1px; background: var(--ui-line-3, rgba(255,255,255,.24));
+  z-index: 2;
+}
+.dl-bar .dl-fill {
+  position: absolute; top: 0; bottom: 0;
+  border-radius: 4px;
+}
+.dl-fill.over {
+  left: 50%;
+  background: var(--ui-err, #F08A7C);
+}
+.dl-fill.under {
+  right: 50%;
+  background: var(--ui-info, #6BB8E8);
+}
+.dl-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.dl-val.over { color: var(--ui-err, #F08A7C); }
+.dl-val.under { color: var(--ui-info, #6BB8E8); }
+.dl-act {
+  text-align: right;
+  color: var(--ui-text-3, #9BAAB1);
+  font-size:12px;
+}
+
+/* ---------- 代谢因子明细（跟雷达并排） ---------- */
+.chart-factor-list {
+  display: flex; flex-direction: column;
+  justify-content: center;
+  gap: 11px;
+  min-width: 0;
+}
+.fl-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr) 78px 62px;
+  align-items: center;
+  gap: 10px;
+  font-size:12.5px;
+}
+.fl-name {
+  color: var(--ui-text-2, #A8B6BD);
+  white-space: nowrap;
+  /* ★ 2026-12-03 修「错位」：grid 列宽固定 78px，
+     但没有 overflow 裁剪 → 名称一长就撑破格子（实测 90px > 78px）。 */
+  overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.fl-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--ui-line, rgba(255,255,255,.09));
+  overflow: hidden;
+}
+.fl-bar .fl-fill {
+  display: block; height: 100%;
+  border-radius: 4px;
+  background: var(--ui-ok, #4FD1A0);
+}
+.fl-row.over .fl-bar .fl-fill { background: var(--ui-err, #F08A7C); }
+.fl-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--ui-text, #E9F2EE);
+}
+.fl-row.over .fl-val { color: var(--ui-err, #F08A7C); }
+.fl-unit { font-size:12px; color: var(--ui-text-3, #9BAAB1); font-weight: 400; }
+.fl-ref {
+  text-align: right;
+  color: var(--ui-text-3, #9BAAB1);
+  font-size:12px;
+}
+
+/* ---------- 图例（DOM 做的，主题色跟着令牌） ---------- */
+.chart-legend {
+  display: flex; flex-wrap: wrap; gap: 7px 12px;
+  margin-top: 10px;
+  font-size:12.5px;
+  color: var(--ui-text-2, #A8B6BD);
+}
+.chart-legend i {
+  display: inline-block; width: 9px; height: 9px;
+  border-radius: 3px; margin-right: 5px;
+  vertical-align: -1px;
+  background: var(--lg, var(--ui-accent, #6ED6A8));
+}
+.chart-legend .lg-item { display: inline-flex; align-items: center; }
+
+/* ---------- 统计小方块 ---------- */
+.chart-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 9px;
+  margin-top: 10px;
+}
+.chart-stat {
+  border: 1px solid var(--ui-line, rgba(255,255,255,.09));
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--ui-bg-sunken, rgba(0,0,0,.18));
+}
+.chart-stat .cs-label {
+  font-size:12px; color: var(--ui-text-3, #9BAAB1);
+  display: flex; align-items: center; gap: 5px;
+}
+.chart-stat .cs-value {
+  font-size: 15px; font-weight: 650;
+  color: var(--ui-text, #E9F2EE);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.chart-stat .cs-sub {
+  font-size:12px; color: var(--ui-text-3, #9BAAB1);
+}
+
+/* ---------- 搜索框 ---------- */
+.v5-search {
+  position: relative;
+  display: flex; align-items: center;
+  gap: 8px;
+}
+.v5-search input {
+  flex: 1; min-width: 0;
+  background: var(--ui-bg-sunken, rgba(0,0,0,.2));
+  border: 1px solid var(--ui-line-2, rgba(255,255,255,.15));
+  border-radius: 10px;
+  color: var(--ui-text, #E9F2EE);
+  padding: 8px 11px 8px 32px;
+  font-size: 12.5px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+.v5-search input::placeholder { color: var(--ui-text-3, #9BAAB1); }
+.v5-search input:focus {
+  border-color: var(--ui-accent-line, rgba(110,214,168,.32));
+  box-shadow: 0 0 0 3px var(--ui-accent-soft, rgba(110,214,168,.14));
+}
+.v5-search .vs-icon {
+  position: absolute; left: 10px;
+  font-size: 12px; color: var(--ui-text-3, #9BAAB1);
+  pointer-events: none;
+}
+.v5-search .vs-clear {
+  background: none; border: 0; cursor: pointer;
+  color: var(--ui-text-3, #9BAAB1); font-size: 14px;
+  padding: 2px 4px; line-height: 1;
+}
+.v5-search .vs-clear:hover { color: var(--ui-text, #E9F2EE); }
+
+/* 搜索结果面板 */
+.v5-search-panel {
+  margin-top: 10px;
+  border: 1px solid var(--ui-line, rgba(255,255,255,.09));
+  border-radius: 12px;
+  background: var(--ui-surface, rgba(255,255,255,.045));
+  overflow: hidden;
+}
+.v5-search-status {
+  padding: 8px 12px;
+  font-size:12.5px;
+  color: var(--ui-text-3, #9BAAB1);
+  border-bottom: 1px solid var(--ui-line, rgba(255,255,255,.09));
+  display: flex; align-items: center; gap: 8px;
+}
+.v5-search-status.loading { color: var(--ui-accent-text, #6ED6A8); }
+.v5-search-status.err { color: var(--ui-err, #F08A7C); }
+.v5-search-status.empty { color: var(--ui-warn, #EDBB63); }
+
+/* 加载中的小转圈 */
+.v5-spin {
+  width: 11px; height: 11px;
+  border: 2px solid var(--ui-line-2, rgba(255,255,255,.15));
+  border-top-color: var(--ui-accent-text, #6ED6A8);
+  border-radius: 50%;
+  animation: v5-spin .7s linear infinite;
+  flex: 0 0 auto;
+}
+@keyframes v5-spin { to { transform: rotate(360deg); } }
+
+.v5-result {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ui-line, rgba(255,255,255,.07));
+  cursor: pointer;
+  transition: background .15s ease;
+}
+.v5-result:last-child { border-bottom: 0; }
+.v5-result:hover { background: var(--ui-glass-hover, rgba(255,255,255,.06)); }
+.v5-result .vr-icon { font-size: 15px; flex: 0 0 auto; }
+.v5-result .vr-body { flex: 1; min-width: 0; }
+.v5-result .vr-title {
+  font-size: 12.5px; color: var(--ui-text, #E9F2EE);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.v5-result .vr-meta {
+  font-size:12px; color: var(--ui-text-3, #9BAAB1);
+  margin-top: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.v5-result .vr-act { flex: 0 0 auto; }
+
+/* ============================================================
+   ★ 日程：月历 / 周历
+   ============================================================ */
+
+/* 视图切换条 */
+.cal-toolbar {
+  display: flex; align-items: center; gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.cal-toolbar .ct-nav {
+  display: flex; align-items: center; gap: 4px;
+}
+.cal-toolbar .ct-month {
+  font-size: 14.5px; font-weight: 650;
+  color: var(--ui-text, #E9F2EE);
+  min-width: 128px; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.cal-seg {
+  display: inline-flex;
+  border: 1px solid var(--ui-line-2, rgba(255,255,255,.15));
+  border-radius: 9px; overflow: hidden;
+}
+.cal-seg button {
+  background: transparent; border: 0; cursor: pointer;
+  padding: 5px 13px;
+  font-size:12.5px; font-family: inherit;
+  color: var(--ui-text-3, #9BAAB1);
+  transition: background .16s ease, color .16s ease;
+}
+.cal-seg button:hover { color: var(--ui-text, #E9F2EE); }
+.cal-seg button.on {
+  background: var(--ui-accent-soft, rgba(110,214,168,.14));
+  color: var(--ui-accent-text, #6ED6A8);
+  font-weight: 600;
+}
+
+/* ---- 月历 ---- */
+.cal-month {
+  border: 1px solid var(--ui-line, rgba(255,255,255,.09));
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--ui-surface, rgba(255,255,255,.045));
+}
+.cal-month-head {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--ui-line, rgba(255,255,255,.09));
+  /* ★ v6：原来用 --ui-bg-sunken（暗色下 #070C0E 近乎纯黑），
+     表头成了一条黑带。这里改成半透明玻璃底 + 顶部高光，iOS 感。 */
+  background: var(--ui-surface, rgba(255,255,255,.045));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
+}
+.cal-month-head div {
+  text-align: center;
+  padding: 7px 0;
+  font-size:12px;
+  color: var(--ui-text-3, #9BAAB1);
+  letter-spacing: .5px;
+}
+.cal-month-head div.we { color: var(--ui-accent-text, #6ED6A8); }
+
+.cal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: minmax(96px, auto);
+}
+.cal-cell {
+  border-right: 1px solid var(--ui-line, rgba(255,255,255,.07));
+  border-bottom: 1px solid var(--ui-line, rgba(255,255,255,.07));
+  padding: 5px 5px 4px;
+  display: flex; flex-direction: column; gap: 3px;
+  min-width: 0;
+  transition: background .16s ease;
+}
+.cal-cell:nth-child(7n) { border-right: 0; }
+.cal-cell.out { opacity: .42; }
+.cal-cell:hover { background: var(--ui-glass-hover, rgba(255,255,255,.045)); }
+.cal-cell.today { background: var(--ui-accent-soft, rgba(110,214,168,.10)); }
+.cal-cell.drop {
+  background: var(--ui-accent-glow, rgba(110,214,168,.22));
+  box-shadow: inset 0 0 0 1px var(--ui-accent, #6ED6A8);
+}
+
+.cal-cell-num {
+  display: flex; align-items: center; gap: 4px;
+  font-size:12.5px;
+  color: var(--ui-text-2, #A8B6BD);
+  font-variant-numeric: tabular-nums;
+}
+.cal-cell.today .cal-cell-num {
+  color: var(--ui-accent-text, #6ED6A8);
+  font-weight: 700;
+}
+.cal-cell.today .cal-cell-num::after {
+  content: '今';
+  font-size:12px;
+  border: 1px solid var(--ui-accent-line, rgba(110,214,168,.32));
+  border-radius: 4px;
+  padding: 0 3px;
+  color: var(--ui-accent-text, #6ED6A8);
+  font-weight: 500;
+}
+.cal-cell-num .ccn-count {
+  margin-left: auto;
+  font-size:12px;
+  color: var(--ui-text-3, #9BAAB1);
+}
+
+/* 月历里的事件色块 */
+.cal-ev {
+  font-size:12px;
+  line-height: 1.35;
+  padding: 2px 5px;
+  border-radius: 5px;
+  border-left: 2.5px solid var(--ev, var(--ui-accent, #6ED6A8));
+  background: var(--evbg, var(--ui-accent-soft, rgba(110,214,168,.13)));
+  color: var(--ui-text, #E9F2EE);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer;
+  transition: transform .14s ease, filter .14s ease;
+}
+.cal-ev:hover { filter: brightness(1.22); transform: translateX(1px); }
+.cal-ev.ev-done { opacity: .5; text-decoration: line-through; }
+.cal-ev .ce-time { color: var(--ui-text-3, #9BAAB1); margin-right: 3px; }
+.cal-more {
+  font-size:12px;
+  color: var(--ui-text-3, #9BAAB1);
+  padding-left: 4px;
+  cursor: pointer;
+}
+.cal-more:hover { color: var(--ui-accent-text, #6ED6A8); }
+
+/* ---- 周历 ---- */
+.cal-week {
+  border: 1px solid var(--ui-line, rgba(255,255,255,.09));
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--ui-surface, rgba(255,255,255,.045));
+}
+/* 头部与主体共用同一套列宽：52px + 7 等分 */
+.cal-week-head {
+  display: grid;
+  grid-template-columns: 52px repeat(7, minmax(0, 1fr));
+  border-bottom: 1px solid var(--ui-line, rgba(255,255,255,.09));
+  background: var(--ui-bg-sunken, rgba(0,0,0,.18));
+}
+.cal-week-head .cw-tz {
+  display: flex; align-items: center; justify-content: center;
+  font-size:12px; color: var(--ui-text-3, #9BAAB1);
+  border-right: 1px solid var(--ui-line, rgba(255,255,255,.09));
+}
+.cal-week-head .cw-day {
+  text-align: center; padding: 6px 0 5px;
+  border-right: 1px solid var(--ui-line, rgba(255,255,255,.07));
+  min-width: 0;
+}
+.cal-week-head .cw-day .cwd-w {
+  font-size:12px; color: var(--ui-text-3, #9BAAB1);
+}
+.cal-week-head .cw-day .cwd-d {
+  font-size: 14px; font-weight: 600;
+  color: var(--ui-text-2, #A8B6BD);
+  font-variant-numeric: tabular-nums;
+}
+.cal-week-head .cw-day.today .cwd-d { color: var(--ui-accent-text, #6ED6A8); }
+.cal-week-head .cw-day.today .cwd-w { color: var(--ui-accent-text, #6ED6A8); }
+
+.cal-week-body {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  max-height: 58vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.cal-week-body::-webkit-scrollbar { width: 8px; }
+.cal-week-body::-webkit-scrollbar-thumb {
+  background: var(--ui-line-2, rgba(255,255,255,.15)); border-radius: 4px;
+}
+.cw-hours {
+  border-right: 1px solid var(--ui-line, rgba(255,255,255,.09));
+}
+.cw-hour {
+  height: 42px;
+  border-bottom: 1px solid var(--ui-line, rgba(255,255,255,.06));
+  font-size:12px;
+  color: var(--ui-text-3, #9BAAB1);
+  text-align: right;
+  padding-right: 6px;
+  position: relative;
+  top: -7px;
+}
+.cw-cols {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  position: relative;
+}
+.cw-col {
+  border-right: 1px solid var(--ui-line, rgba(255,255,255,.06));
+  position: relative;
+}
+.cw-col:last-child { border-right: 0; }
+.cw-col.today { background: var(--ui-accent-soft, rgba(110,214,168,.06)); }
+.cw-line {
+  height: 42px;
+  border-bottom: 1px solid var(--ui-line, rgba(255,255,255,.05));
+  box-sizing: border-box;
+}
+.cw-col.today .cw-line { border-bottom-color: var(--ui-line, rgba(255,255,255,.08)); }
+
+/* 周历里的事件块（按时间定位） */
+.cw-ev {
+  position: absolute;
+  left: 3px; right: 3px;
+  border-radius: 6px;
+  padding: 3px 5px;
+  font-size:12px;
+  line-height: 1.3;
+  background: var(--evbg, var(--ui-accent-soft, rgba(110,214,168,.15)));
+  border-left: 2.5px solid var(--ev, var(--ui-accent, #6ED6A8));
+  color: var(--ui-text, #E9F2EE);
+  overflow: hidden;
+  cursor: pointer;
+  z-index: 2;
+  transition: filter .14s ease, transform .14s ease;
+}
+.cw-ev:hover { filter: brightness(1.25); transform: scale(1.015); z-index: 5; }
+.cw-ev .cwe-t { font-weight: 600; }
+.cw-ev .cwe-time { color: var(--ui-text-3, #9BAAB1); font-size:12px; }
+.cw-ev.dragging { opacity: .6; }
+
+/* 拖拽改期时的落点提示 */
+.cw-ev.ghost {
+  pointer-events: none;
+  opacity: .85;
+  box-shadow: 0 4px 14px rgba(0,0,0,.3);
+  z-index: 9;
+}
+
+/* ---- 日程：打卡热力图 ---- */
+.heat-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 12px);
+  gap: 3px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.heat-cell {
+  width: 12px; height: 12px;
+  border-radius: 3px;
+  background: var(--ui-line, rgba(255,255,255,.07));
+  position: relative;
+  cursor: pointer;
+  transition: transform .12s ease;
+}
+.heat-cell:hover { transform: scale(1.25); }
+.heat-cell[data-lv="1"] { background: var(--ui-accent-soft, rgba(110,214,168,.22)); }
+.heat-cell[data-lv="2"] { background: var(--ui-accent-line, rgba(110,214,168,.38)); }
+.heat-cell[data-lv="3"] { background: var(--ui-accent, #6ED6A8); opacity: .68; }
+.heat-cell[data-lv="4"] { background: var(--ui-accent, #6ED6A8); }
+.heat-cell.td { box-shadow: 0 0 0 1.5px var(--ui-warn, #EDBB63); }
+
+/* ---- 拖拽调配（理财资产池） ---- */
+.alloc-pool {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.alloc-chip {
+  border: 1px solid var(--ui-line-2, rgba(255,255,255,.15));
+  border-radius: 11px;
+  padding: 10px 11px;
+  background: var(--ui-bg-sunken, rgba(0,0,0,.18));
+  cursor: grab;
+  transition: border-color .16s ease, transform .16s ease, box-shadow .16s ease;
+  user-select: none;
+}
+.alloc-chip:active { cursor: grabbing; }
+.alloc-chip.dragging {
+  opacity: .45;
+  transform: scale(.97);
+  border-color: var(--ui-accent-text, #6ED6A8);
+}
+.alloc-chip.drop-target {
+  border-color: var(--ui-accent-text, #6ED6A8);
+  box-shadow: 0 0 0 2px var(--ui-accent-soft, rgba(110,214,168,.2));
+}
+.alloc-chip .ac-name {
+  font-size: 12.5px; color: var(--ui-text, #E9F2EE);
+  display: flex; align-items: center; gap: 6px;
+}
+.alloc-chip .ac-amt {
+  font-size: 15px; font-weight: 650;
+  color: var(--ui-accent-text, #6ED6A8);
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.alloc-chip .ac-pct {
+  font-size:12px; color: var(--ui-text-3, #9BAAB1);
+}
+
+/* 实时收益预览条 */
+.preview-bar {
+  border: 1px solid var(--ui-accent-line, rgba(110,214,168,.32));
+  background: var(--ui-accent-soft, rgba(110,214,168,.10));
+  border-radius: 12px;
+  padding: 11px 13px;
+  margin-top: 11px;
+}
+.preview-bar .pb-row {
+  display: flex; align-items: baseline; gap: 9px;
+  margin-bottom: 5px;
+}
+.preview-bar .pb-label { font-size:12.5px; color: var(--ui-text-2, #A8B6BD); }
+.preview-bar .pb-val {
+  font-size: 16px; font-weight: 650;
+  color: var(--ui-accent-text, #6ED6A8);
+  font-variant-numeric: tabular-nums;
+}
+.preview-bar .pb-delta { font-size:12px; color: var(--ui-text-3, #9BAAB1); }
+.preview-bar .pb-delta.up { color: var(--ui-ok, #4FD1A0); }
+.preview-bar .pb-delta.down { color: var(--ui-err, #F08A7C); }
+.preview-bar .pb-hint { font-size:12px; color: var(--ui-text-3, #9BAAB1); }
+
+/* ============================================================
+   ★ 出行：实时方案预览
+   ============================================================ */
+.preview-steps {
+  border-left: 2px solid var(--ui-line-2, rgba(255,255,255,.15));
+  margin-left: 8px;
+  padding-left: 14px;
+}
+.preview-step {
+  position: relative;
+  padding-bottom: 13px;
+}
+.preview-step:last-child { padding-bottom: 0; }
+.preview-step::before {
+  content: '';
+  position: absolute; left: -21px; top: 4px;
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--st, var(--ui-accent, #6ED6A8));
+  box-shadow: 0 0 0 3px var(--ui-bg, #0B1013);
+}
+.preview-step .pst-t {
+  font-size: 12.5px; color: var(--ui-text, #E9F2EE);
+}
+.preview-step .pst-m {
+  font-size:12px; color: var(--ui-text-3, #9BAAB1);
+  margin-top: 2px;
+}
+.preview-step .pst-cost {
+  font-size:12px; color: var(--ui-accent-text, #6ED6A8);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 时间轴（健康用） */
+.tl { position: relative; padding-left: 20px; }
+.tl::before {
+  content: ''; position: absolute; left: 5px; top: 4px; bottom: 4px;
+  width: 1.5px; background: var(--ui-line-2, rgba(255,255,255,.15));
+}
+.tl-item { position: relative; padding-bottom: 15px; }
+.tl-item::before {
+  content: ''; position: absolute; left: -18px; top: 4px;
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--dot, var(--ui-accent, #6ED6A8));
+  box-shadow: 0 0 0 3px var(--ui-bg, #0B1013);
+}
+.tl-item.abnormal::before { background: var(--ui-err, #F08A7C); }
+.tl-item .tli-date {
+  font-size:12px; color: var(--ui-text-3, #9BAAB1);
+  font-variant-numeric: tabular-nums;
+}
+.tl-item .tli-name {
+  font-size: 12.5px; color: var(--ui-text, #E9F2EE);
+  margin-top: 1px;
+}
+.tl-item .tli-val {
+  font-size:12px; color: var(--ui-text-2, #A8B6BD);
+  font-variant-numeric: tabular-nums;
+}
+.tl-item .tli-flag {
+  display: inline-block; margin-left: 6px;
+  font-size:12px; padding: 1px 5px; border-radius: 5px;
+  background: var(--ui-err-soft, rgba(240,138,124,.14));
+  color: var(--ui-err, #F08A7C);
+  border: 1px solid var(--ui-err-line, rgba(240,138,124,.32));
+}
+.tl-item .tli-flag.normal {
+  background: var(--ui-ok-soft, rgba(79,209,160,.14));
+  color: var(--ui-ok, #4FD1A0);
+  border-color: var(--ui-ok-line, rgba(79,209,160,.32));
+}

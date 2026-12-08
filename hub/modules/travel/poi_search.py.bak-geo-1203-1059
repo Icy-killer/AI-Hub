@@ -1,0 +1,433 @@
+"""出行游玩 · v2 精准 POI 检索（实测可用版）。
+
+**实测踩过的坑（2026-12-02）**：
+1. Photon 的 `osm_tag` 参数**在这台机器上会让结果直接变 0 条**（加了必空）。
+   → 不用它，改用「英文地名 + 英文 amenity 词」自然命中。
+2. 中文品类词（餐厅/沐足/酒店）**匹配不到** —— Photon 索引的是 OSM
+   `name` 字段，中文泛词命中的是「地块」「垃圾中转站」这种地址描述。
+   → 品类词必须翻译成英文 amenity（restaurant / hotel / cafe…）。
+3. 中文地名（顺德大良）能命中部分 POI，但**和英文 amenity 组合更准**
+   （"Shunde Daliang restaurant" → 龙的酒楼）。
+
+**最终检索式**：`{英文地名} {英文amenity}`，逐个 amenity 试，
+命中就收，攒够为止。
+"""
+from __future__ import annotations
+
+import json
+import urllib.parse
+import urllib.request
+from typing import Any
+
+from . import knowledge_v2 as K
+
+_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+       "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
+
+# ================================================================
+# 1. 活动 → 英文 amenity 检索词（核心表）
+# ================================================================
+#: ★ 用英文 amenity 搜 —— 中文词命中不了
+ACTIVITY_EN_TERMS: dict[str, list[str]] = {
+    "food": ["restaurant", "fast food", "cafe", "food court"],
+    "sight": ["museum", "attraction", "park", "scenic spot"],
+    "spa": ["massage", "spa", "foot massage"],
+    "massage": ["massage", "spa"],
+    "ktv": ["karaoke", "nightclub", "bar", "music venue"],
+    "hike": ["peak", "nature reserve", "scenic spot", "trail"],
+    "coffee": ["cafe", "coffee", "tea house"],
+    "parenting": ["children playground", "zoo", "theme park", "museum"],
+    "shopping": ["mall", "department store", "shopping centre"],
+    "hotel": ["hotel", "guest house", "resort", "hostel"],
+    "night": ["bar", "pub", "nightclub"],
+    "sport": ["fitness centre", "sports centre", "swimming pool", "stadium"],
+}
+
+#: 地名的拼音/英文写法（Photon 认这些）
+#: key = 中文地名/区域名，value = 英文检索词
+PLACE_EN: dict[str, str] = {
+    # 佛山
+    "佛山": "Foshan", "顺德区": "Shunde", "顺德": "Shunde",
+    "顺德大良": "Daliang Shunde", "顺德北滘": "Beijiao Shunde",
+    "顺德容桂": "Ronggui Shunde", "顺德伦教": "Lunjiao Shunde",
+    "顺德陈村": "Chencun Shunde", "顺德乐从": "Lecong Shunde",
+    "顺德杏坛": "Xingtan Shunde", "顺德均安": "Jun'an Shunde",
+    "禅城区": "Chancheng Foshan", "南海区": "Nanhai Foshan",
+    "桂城": "Guicheng Nanhai", "千灯湖": "Qiandenghu Nanhai",
+    "祖庙": "Zumiao Chancheng", "西樵山": "Xiqiao Mountain",
+    "三水区": "Sanshui Foshan", "高明区": "Gaoming Foshan",
+    "佛山祖庙": "Zumiao Foshan", "佛山西站": "Foshan West Railway Station",
+    # 广州
+    "广州": "Guangzhou", "天河区": "Tianhe Guangzhou",
+    "珠江新城": "Zhujiang New Town Guangzhou", "天河路": "Tianhe Road Guangzhou",
+    "北京路": "Beijing Road Guangzhou", "上下九": "Shangxiajiu Guangzhou",
+    "琶洲": "Pazhou Guangzhou", "番禺长隆": "Chimelong Guangzhou",
+    "白云新城": "Baiyun Guangzhou", "广州南沙": "Nansha Guangzhou",
+    "南沙区": "Nansha Guangzhou", "灵山岛尖": "Lingshan Island Guangzhou",
+    # 深圳
+    "深圳": "Shenzhen", "南山区": "Nanshan Shenzhen",
+    "福田区": "Futian Shenzhen", "罗湖区": "Luohu Shenzhen",
+    "宝安区": "Baoan Shenzhen", "深圳湾": "Shenzhen Bay",
+    "福田CBD": "Futian Shenzhen", "华强北": "Huaqiangbei Shenzhen",
+    "南山科技园": "Shenzhen High Tech Park", "大梅沙": "Dameisha Shenzhen",
+    "较场尾": "Jiaochangwei Shenzhen",
+    # 东莞
+    "东莞": "Dongguan", "南城街道": "Nancheng Dongguan",
+    "东城街道": "Dongcheng Dongguan", "松山湖": "Songshan Lake Dongguan",
+    "虎门镇": "Humen Dongguan", "长安镇": "Chang'an Dongguan",
+    "厚街镇": "Houjie Dongguan", "东莞市区": "Dongguan City",
+    # 中山
+    "中山": "Zhongshan", "东区街道": "Dongqu Zhongshan",
+    "石岐街道": "Shiqi Zhongshan", "古镇镇": "Guzhen Zhongshan",
+    "小榄镇": "Xiaolan Zhongshan", "岐江公园": "Qijiang Park Zhongshan",
+    # 通用
+    "市中心": "city centre", "中心城区": "city centre",
+    "老城区": "old town", "新城": "new town",
+}
+
+
+#: 城市中心坐标（用来算距离，过滤掉跨城的噪声结果）
+CITY_CENTER: dict[str, tuple[float, float]] = {
+    "佛山": (23.0219, 113.1214),
+    "广州": (23.1291, 113.2644),
+    "深圳": (22.5431, 114.0579),
+    "东莞": (23.0207, 113.7518),
+    "中山": (22.5170, 113.3928),
+}
+
+#: 允许的最大距离（km）—— 超出说明搜到别的城市去了
+MAX_DIST_KM = 80.0
+
+
+def _haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    import math
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = (math.sin(dp / 2) ** 2
+         + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2)
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def _en_place(area: str, city: str) -> str:
+    """中文地名 → 英文检索词。找不到就用拼音兜底。"""
+    a = (area or "").strip()
+    if a in PLACE_EN:
+        return PLACE_EN[a]
+    c = (city or "").strip()
+    if c in PLACE_EN:
+        return PLACE_EN[c]
+    # 逐段尝试拼接
+    for k, v in PLACE_EN.items():
+        if a and k in a:
+            return v
+    return ""
+
+
+# ================================================================
+# 2. 低层 HTTP
+# ================================================================
+def _get_json(url: str, params: dict[str, Any],
+              timeout: int = 12) -> Any:
+    q = urllib.parse.urlencode(params, doseq=True)
+    req = urllib.request.Request(f"{url}?{q}", headers={
+        "User-Agent": _UA, "Accept": "application/json",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8", "replace"))
+    except Exception:       # noqa: BLE001
+        return None
+
+
+# ================================================================
+# 3. 真实性校验
+# ================================================================
+_ADMIN_SUFFIX = ("市", "区", "县", "镇", "街道", "省", "村", "社区")
+
+
+def _is_admin_name(name: str) -> bool:
+    n = name.strip()
+    if len(n) <= 4 and n.endswith(_ADMIN_SUFFIX):
+        return True
+    if n in ("中国", "广东", "佛山", "佛山市", "顺德", "顺德区", "禅城区",
+             "南海区", "三水区", "高明区", "广州", "广州市", "深圳", "深圳市",
+             "东莞", "东莞市", "中山", "中山市", "广东省"):
+        return True
+    return False
+
+
+def _is_suggestion(name: str) -> bool:
+    return any(k in name for k in (
+        "想了解", "做旅行", "答疑解惑", "相关搜索", "猜你想问",
+        "百度为您推荐", "更多结果", "首页", "导航", "路况",
+        "地块", "建设项目", "工程", "中转站", "回收站", "垃圾",
+        "临时", "占位", "储备地块", "控制性详细规划",
+    ))
+
+
+#: ★ OSM 类别白名单 —— 只有这些类别才算「能去的地点」
+#: 实测不加过滤时，Photon 会把公交站、地铁站、工厂、银行都返回来
+#: （搜「佛山 KTV」返回「佛山地铁2号线」×4）。
+#: 这些进了 AI 上下文，模型就会把地铁站当 KTV 用。
+VALID_OSM_VALUES = {
+    # 餐饮
+    "restaurant", "fast_food", "cafe", "bar", "pub", "food_court",
+    "tea_house", "ice_cream", "confectionery", "bakery", "biergarten",
+    # 住宿
+    "hotel", "hostel", "guest_house", "apartment", "resort", "motel",
+    "chalet", "villa", "camp_site", "caravan_site",
+    # 景点 / 文化
+    "attraction", "museum", "gallery", "artwork", "viewpoint",
+    "monument", "memorial", "ruins", "castle", "zoo", "theme_park",
+    "aquarium", "planetarium", "cultural_centre", "arts_centre",
+    # 休闲
+    "park", "garden", "nature_reserve", "picnic_site", "playground",
+    "play_area", "sports_centre", "fitness_centre", "swimming_pool",
+    "pitch", "stadium", "golf_course", "sports_hall", "bowling_alley",
+    # 购物
+    "mall", "department_store", "supermarket", "clothes", "shoes",
+    "bag", "jewelry", "watch", "cosmetics", "books", "convenience",
+    "marketplace", "electronics", "furniture", "car", "bicycle",
+    # 服务
+    "massage", "spa", "sauna", "nightclub", "karaoke", "casino",
+    "music_venue", "theatre", "cinema", "library", "place_of_worship",
+    "community_centre", "post_office", "bank", "pharmacy",
+    "hospital", "clinic", "doctor", "police", "fire_station",
+    "townhall", "school", "university", "college", "kindergarten",
+}
+
+
+def _looks_real(name: str, osm_value: str = "") -> bool:
+    n = (name or "").strip()
+    if len(n) < 2 or len(n) > 40:
+        return False
+    if _is_admin_name(n) or _is_suggestion(n):
+        return False
+    # ★ OSM 类别白名单 —— 有类别且不在白名单 → 丢掉
+    if osm_value:
+        v = osm_value.split("=")[-1].strip().lower()
+        if v and v not in VALID_OSM_VALUES:
+            return False
+    return True
+
+
+# ================================================================
+# 4. Photon 检索
+# ================================================================
+def _photon(keyword: str, limit: int = 12,
+            lang: str = "default") -> list[dict[str, Any]]:
+    data = _get_json("https://photon.komoot.io/api/", {
+        "q": keyword, "limit": max(1, min(limit, 20)), "lang": lang})
+    if not isinstance(data, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    for f in (data.get("features") or []):
+        if not isinstance(f, dict):
+            continue
+        props = f.get("properties") or {}
+        geom = f.get("geometry") or {}
+        coords = geom.get("coordinates") or []
+        name = str(props.get("name") or "").strip()
+        if not name:
+            continue
+        lat = float(coords[1]) if len(coords) > 1 else 0.0
+        lng = float(coords[0]) if len(coords) > 0 else 0.0
+        out.append({
+            "name": name,
+            "lat": lat, "lng": lng,
+            "street": str(props.get("street") or ""),
+            "district": str(props.get("district") or props.get("city") or ""),
+            "osm_tag": str(props.get("osm_tag") or ""),
+            "osm_value": str(props.get("osm_value") or ""),
+            "type": str(props.get("type") or ""),
+            "state": str(props.get("state") or ""),
+            "source": "OpenStreetMap",
+            "source_url": (f"https://www.openstreetmap.org/?mlat={lat}&mlon={lng}"
+                           f"#map=17/{lat}/{lng}") if lat else "",
+        })
+    return out
+
+
+# ================================================================
+# 5. 主接口
+# ================================================================
+# ================================================================
+# 缓存（Photon 偶尔限流，缓存能扛住连续点击）
+# ================================================================
+_CACHE: dict[str, list[dict[str, Any]]] = {}
+_CACHE_TTL = 1800        # 30 分钟
+
+
+def _cache_get(key: str) -> list[dict[str, Any]] | None:
+    return _CACHE.get(key)
+
+
+def _cache_put(key: str, rows: list[dict[str, Any]]) -> None:
+    if len(_CACHE) > 200:
+        _CACHE.clear()
+    _CACHE[key] = rows
+
+
+
+def _fmt_hour(v: Any) -> str:
+    """把 '9.0' / 9.0 转成 '09:00'。"""
+    try:
+        h = float(v)
+    except (TypeError, ValueError):
+        return ""
+    if h <= 0:
+        return ""
+    hh = int(h)
+    mm = int(round((h - hh) * 60))
+    if mm >= 60:
+        hh += 1; mm = 0
+    return f"{hh:02d}:{mm:02d}"
+
+def _local_fallback(city: str, area: str, activity: str,
+                    limit: int = 8) -> list[dict[str, Any]]:
+    """★ 本地点库兜底 —— 外部检索挂掉时至少有真实地点。
+
+    实测 2026-12-02：Photon 会在连续请求后返回空（限流），
+    单靠它整条链路就废了。本地库里 22 个已采集的真实地点
+    （含品类、人均、地址）虽然少，但**是真的**。
+    """
+    try:
+        from . import store
+        allp = store.list_places()
+    except Exception:       # noqa: BLE001
+        return []
+    cats = set(K.activity_cats(activity))
+    out: list[dict[str, Any]] = []
+    for r in allp:
+        if str(r.get("status") or "active") != "active":
+            continue
+        pc = str(r.get("category") or "")
+        # ★ 精确匹配：品类必须命中该活动的 cats。
+        #   之前用「大组」宽松匹配，导致 spa 活动里混进「Livehouse」「桌游吧」
+        #   （它们属于 play 大组）—— 沐足报告里出现 Livehouse 很不专业。
+        if pc not in cats:
+            continue
+        if city and str(r.get("city") or "") not in ("", city):
+            continue
+        if area and area not in str(r.get("district") or "") \
+                and area not in str(r.get("address") or ""):
+            # 区域不匹配也先收着 —— 总比没有强
+            pass
+        out.append({
+            "name": r.get("name"), "lat": r.get("lat") or 0,
+            "lng": r.get("lng") or 0,
+            "district": r.get("district") or "", "street": r.get("address") or "",
+            "address": r.get("address") or "",
+            "osm_tag": f"local:{pc}", "osm_value": pc, "type": "",
+            "avg_cost": r.get("avg_cost"), "rating": r.get("score"),
+            "open_from": _fmt_hour(r.get("open_from")),
+            "open_to": _fmt_hour(r.get("open_to")),
+            "phone": r.get("phone") or "",
+            "source": "本地库", "source_url": "",
+            "activity": activity, "activity_name": K.activity_label(activity),
+            "query_area": area or city,
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
+def search_activity(city: str, area: str, activity: str,
+                    limit: int = 8) -> list[dict[str, Any]]:
+    """按「城市 + 区域 + 娱乐方式」搜精准 POI。"""
+    ck = f"{city}|{area}|{activity}|{limit}"
+    cached = _cache_get(ck)
+    if cached is not None:
+        return cached[:limit]
+    en_area = _en_place(area, city)
+    terms = ACTIVITY_EN_TERMS.get(activity, ["point of interest"])
+    # 区域没配英文 → 用城市
+    if not en_area:
+        en_area = PLACE_EN.get(city, "")
+
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+
+    def _push(rows: list[dict[str, Any]]) -> None:
+        for r in rows:
+            nm = r.get("name") or ""
+            if not _looks_real(nm, str(r.get("osm_value") or "")):
+                continue
+            if not r.get("lat") or not r.get("lng"):
+                continue
+            # ★ 距离校验：Photon 会搜到别的城市去
+            #   （实测搜「顺德大良 餐厅」返回了马来西亚的 "Friends Fast Food"）
+            ctr = CITY_CENTER.get(city)
+            if ctr:
+                d = _haversine(ctr[0], ctr[1], r["lat"], r["lng"])
+                if d > MAX_DIST_KM:
+                    continue
+                r["distance_km"] = round(d, 1)
+            key = f"{nm}@{r['lat']:.4f},{r['lng']:.4f}"
+            if key in seen:
+                continue
+            seen.add(key)
+            r["activity"] = activity
+            r["activity_name"] = K.activity_label(activity)
+            r["query_area"] = area or city
+            r.setdefault("avg_cost", None)
+            r.setdefault("rating", None)
+            r.setdefault("open_from", "")
+            r.setdefault("open_to", "")
+            r.setdefault("phone", "")
+            r.setdefault("address", r.get("street") or "")
+            out.append(r)
+
+    # ① 区域 + 英文 amenity（最准）
+    if en_area:
+        for term in terms[:4]:
+            _push(_photon(f"{en_area} {term}", limit=limit))
+            if len(out) >= limit:
+                return out[:limit]
+
+    # ② 只用 amenity + 城市（区域没配英文时）
+    for term in terms[:3]:
+        _push(_photon(f"{city} {term}", limit=limit))
+        if len(out) >= limit:
+            return out[:limit]
+
+    # ③ 区域名本身（拿不到 amenity 时，至少给该区域的地点）
+    if en_area:
+        _push(_photon(en_area, limit=limit))
+
+    # ④ ★ 本地点库兜底 —— 外部检索挂了也要有真实地点
+    if len(out) < limit:
+        for r in _local_fallback(city, area, activity, limit):
+            nm = r.get("name") or ""
+            # 本地库的类别已在 _local_fallback 里筛过，这里只查名字
+            if not _looks_real(nm):
+                continue
+            key = nm
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(r)
+
+    _cache_put(ck, out[:limit])
+    return out[:limit]
+
+
+def search_multi(city: str, area: str, activities: list[str],
+                 per_activity: int = 6,
+                 total: int = 40) -> list[dict[str, Any]]:
+    """多个娱乐方式一起搜，合并去重。"""
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for act in activities:
+        for r in search_activity(city, area, act, limit=per_activity):
+            key = f"{r['name']}@{r['lat']:.4f},{r['lng']:.4f}"
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(r)
+            if len(out) >= total:
+                return out
+    return out

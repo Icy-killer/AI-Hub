@@ -1,0 +1,17 @@
+{
+  "meta": {
+    "title": "AI comic drama",
+    "description": "Local AI comic-drama pipeline: theme to vertical short. Script, storyboard, keyframes, video generation and assembly all run on this machine with no paid API.",
+    "detail": "docs/DETAIL.md"
+  },
+  "tools": {
+    "manju_doctor": "Check environment",
+    "manju_script": "Write script",
+    "manju_storyboard": "Build storyboard",
+    "manju_keyframes": "Render keyframes",
+    "manju_video": "Render clips",
+    "manju_assemble": "Assemble final cut",
+    "manju_status": "Project status",
+    "manju_probe": "Probe capabilities"
+  }
+}

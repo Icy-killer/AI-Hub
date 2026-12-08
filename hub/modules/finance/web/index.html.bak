@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="finance" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>家庭理财</title>
+<!-- ★ v5 统一令牌（配色唯一真源）-->
+<link rel="stylesheet" href="/v5-tokens.css">
+<link rel="stylesheet" href="/v5-themes.css">
+<link rel="stylesheet" href="/v5-core.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-module="finance" data-theme="dark">
+<!-- ★ v5 主题切换（暗/亮）-->
+<button class="v5-theme-btn" data-v5-theme-btn title="切换明暗" aria-label="切换明暗">🌗</button>
+
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <div class="brand-logo">财</div>
+      <div>
+        <div class="brand-name">家庭理财</div>
+        <div class="brand-sub">预算 · 配置 · 沉淀</div>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="nav-i on" data-view="dash"><span class="ni">◈</span>财务总览</button>
+      <button class="nav-i" data-view="budget"><span class="ni">▤</span>月度预算</button>
+      <button class="nav-i" data-view="asset"><span class="ni">◫</span>资产池</button>
+      <button class="nav-i" data-view="alloc"><span class="ni">◐</span>资产配置</button>
+      <button class="nav-i" data-view="save"><span class="ni">◍</span>沉淀计划</button>
+      <button class="nav-i" data-view="member"><span class="ni">☺</span>家庭成员</button>
+      <button class="nav-i" data-view="goal"><span class="ni">◎</span>目标</button>
+    </nav>
+    <div class="side-foot">
+      <div class="side-note" id="sideNote">目标年化 5%</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <div class="top-l">
+        <h1 id="topTitle">总览</h1>
+        <div class="top-sub" id="topSub"></div>
+      </div>
+      <div class="top-r">
+        <input class="input" id="askInput" placeholder="问 AI：这钱该怎么配？">
+        <button class="btn" id="btnAsk">问 AI</button>
+        <button class="btn" id="btnAddExp">＋ 记一笔</button>
+        <button class="btn" id="btnDiag">AI 诊断</button>
+        <button class="btn" id="btnRefresh">↻</button>
+      </div>
+    </header>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-bg" data-close="1"></div>
+  <div class="modal-box">
+    <div class="modal-head">
+      <div class="modal-title" id="modalTitle">标题</div>
+      <button class="icon-btn" id="modalClose">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="/v5-runtime.js"></script>
+<script src="/app.js"></script>
+<script src="/v5-theme.js"></script>
+</body>
+</html>

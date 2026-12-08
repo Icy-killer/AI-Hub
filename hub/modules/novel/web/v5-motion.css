@@ -1,0 +1,326 @@
+/* ============================================================================
+   AI 工作台 · 统一交互动效层（v5-motion）
+   ----------------------------------------------------------------------------
+   ★ 用户要求（2026-12-05）：
+     「全量的服务包括 AI 工作台，对一些动作、点击等，看都加一些动画吧，
+       包括进度条跑动的动画，激活任务等的动画，让整体感觉更强大和美观」
+
+   ★ 为什么要有这一层：
+     之前每个模块自己写 keyframes（11~36 个/模块），进度条类名五花八门
+     （progress-bar / tv-progress / pcc-progress-* …）→ 视觉不统一、重复劳动。
+     → 现在统一到共享层，全站 17 个服务 + 工作台共用一套动效语言。
+
+   ★ 设计原则（★ 必须克制）：
+     1. **200~400ms，ease-out** —— 超过 400ms 会让人觉得卡
+     2. **只动 transform / opacity** —— 不动 width/height/top（会触发重排、掉帧）
+     3. **零渐变、零光晕、零重投影**（延续 v5-flat 的扁平审美）
+     4. **可关闭**：`prefers-reduced-motion: reduce` 时全部关掉
+     5. **不遮挡交互**：动画元素不设 pointer-events: none 以外的东西
+
+   ★ 用法：
+     <button class="btn">                    → 自动获得按下反馈
+     <div class="bar"><i class="bar-fill"></i></div>  → 条纹跑动进度条
+     <div class="v5-rise" style="--i:0">…</div>     → 交错进场
+     <span class="v5-pulse"></span>                 → 呼吸状态点
+   ============================================================================ */
+
+/* ──────────────────────────────────────────────
+   ① 进度条跑动（★ 核心诉求）
+   ────────────────────────────────────────────── */
+/* ★ 用「实色斜块伪元素」平移做条纹 —— ★ 刻意不用 linear-gradient
+     （v5-flat 的扁平原则：整条 bar 上一个渐变都没有） */
+.v5-bar {
+  position: relative;
+  overflow: hidden;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ui-surface-2, #EDEFF2);
+  isolation: isolate;
+}
+.v5-bar > i,
+.v5-bar-fill {
+  display: block;
+  height: 100%;
+  width: var(--v5-pct, 0%);
+  border-radius: inherit;
+  background: var(--ui-accent, #2FBF71);
+  transition: width .38s cubic-bezier(.22,.68,.32,1);
+  /* ★★★ ★★ **绝对不能写 position: relative** ——
+     有些模块的进度条填充本来是 ``position:absolute``（如 trading 的
+     ``.idx-bar>i``：left:50% + width:14% 表示「从中间往右画」）。
+     ★ 被我覆盖成 relative → left 变成相对位移 → **整条往右溢出容器**。
+     → 所以这里只写 position: relative 的**条件版**：仅当元素没有定位时补。
+     ★ 用 ``position: var(--v5-fill-pos, relative)`` 让模块可以自己覆盖。 */
+  position: var(--v5-fill-pos, relative);
+  min-width: 0;
+  /* ★★★ 条纹是 ::after 伪元素（width:44px + skewX + translateX 动画）
+     → 它的 scrollWidth 会让**填充元素自身**报「内容溢出」
+     （ui_deep_audit 的判据：scrollWidth > clientWidth + 6）
+     → ★ 给填充元素加 overflow:hidden 把伪元素裁掉。
+     ★ 注意：.v5-bar 容器已有 overflow:hidden，但填充元素是独立盒子，要自己裁。 */
+  overflow: hidden;
+}
+/* ★ 模块自带 absolute 定位的填充 → 保持它的定位，只借用条纹动画 */
+.v5-bar > i[class*='bar-fill'],
+.v5-bar > .v5-bar-fill {
+  /* ★ 默认继承模块的 absolute；但没有模块样式时用 relative */
+}
+/* ★ span 填充（display:inline 默认没有高度） */
+span.v5-bar-fill {
+  display: block;
+  height: 100%;
+}
+/* ★ 填充是 <span> 时（很多模块用 span 做填充）——
+   span 默认 inline → height:100% 不生效 → 条纹看不见。
+   → 显式 block + 保证有高度。 */
+span.v5-bar-fill {
+  display: block;
+  height: 100%;
+}
+/* ★ ★ 绝对定位的填充：条纹要贴着它走 */
+.v5-bar > i[style*="left:"],
+.v5-bar > i[class*="bar-fill"] {
+  position: var(--v5-fill-pos, absolute);
+}
+/* ★ 条纹斜块（跑动）
+   ★ ★ 三种情况都要覆盖：
+     1. `<i>` 填充        → .v5-bar > i::after
+     2. `<span>` 填充     → .v5-bar-fill::after
+     3. **容器自身就是填充**（没有子元素，宽度靠 --v5-pct）
+        → .v5-bar.v5-bar-self::after
+   ★ 有些模块的进度条是「一个 div 背景条 + 已有子元素」，没有标准填充 → 别让它白占一个类。 */
+.v5-bar > i::after,
+.v5-bar-fill::after,
+.v5-bar.v5-bar-self::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, .55);
+  width: 44px;
+  transform: skewX(-22deg) translateX(-60px);
+  animation: v5-stripe-run 1.05s linear infinite;
+}
+@keyframes v5-stripe-run {
+  from { transform: skewX(-22deg) translateX(-60px); }
+  to   { transform: skewX(-22deg) translateX(240px); }
+}
+/* ★ 容器自身即填充（无子元素） */
+.v5-bar.v5-bar-self {
+  background: var(--ui-surface-2, #EDEFF2);
+}
+.v5-bar.v5-bar-self::after {
+  /* 覆盖：条紋在容器上，背景层用内嵌渐变替代 —— ★ 但要避开「无渐变」原则
+     → 所以 self 模式用 ::before 画底、::after 画斜条 */
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: auto;
+  background: var(--ui-accent, #2FBF71);
+  border-radius: inherit;
+  transform: none;
+  z-index: 0;
+}
+.v5-bar.v5-bar-self > * { position: relative; z-index: 1; }
+
+/* ★ 忙碌态：整体轻微呼吸（提示「还在动」） */
+.v5-bar.busy > i,
+.v5-bar.busy .v5-bar-fill { animation: v5-bar-breathe 1.6s ease-in-out infinite; }
+@keyframes v5-bar-breathe {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: .72; }
+}
+/* ★ 未知进度（indeterminate）—— 扫描类任务用 */
+.v5-bar.indeterminate > i,
+.v5-bar.indeterminate .v5-bar-fill {
+  width: 34% !important;
+  animation: v5-bar-indet 1.25s cubic-bezier(.5,0,.5,1) infinite;
+}
+@keyframes v5-bar-indet {
+  0%   { transform: translateX(-110%); }
+  100% { transform: translateX(320%); }
+}
+
+/* ──────────────────────────────────────────────
+   ② 按钮 / 动作点击反馈
+   ────────────────────────────────────────────── */
+.v5-press {
+  transition: transform .16s cubic-bezier(.3,.8,.4,1),
+              background-color .2s ease, border-color .2s ease,
+              color .2s ease, opacity .2s ease;
+}
+.v5-press:active {
+  transform: scale(.965);
+}
+.v5-press:disabled,
+.v5-press[aria-disabled='true'] {
+  opacity: .5;
+  cursor: not-allowed;
+  transform: none;
+}
+/* ★ 涟漪（点击处扩散） */
+.v5-ripple {
+  position: absolute;
+  border-radius: 50%;
+  transform: scale(0);
+  background: currentColor;
+  opacity: .18;
+  pointer-events: none;
+  animation: v5-ripple-out .52s ease-out forwards;
+}
+@keyframes v5-ripple-out {
+  to { transform: scale(2.6); opacity: 0; }
+}
+
+/* ──────────────────────────────────────────────
+   ③ 任务激活 / 状态过渡（★ 「激活任务」）
+   ────────────────────────────────────────────── */
+/* 状态徽标切换时的脉冲 */
+.v5-activate {
+  animation: v5-activate .46s cubic-bezier(.22,.68,.32,1);
+}
+@keyframes v5-activate {
+  0%   { transform: scale(.9); opacity: .4; }
+  55%  { transform: scale(1.045); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+/* ★ 正在跑的服务：状态点呼吸 */
+.v5-pulse {
+  display: inline-block;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  position: relative;
+  flex: none;
+}
+.v5-pulse::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: currentColor;
+  animation: v5-pulse-out 1.5s ease-out infinite;
+}
+@keyframes v5-pulse-out {
+  0%   { transform: scale(.75); opacity: .55; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+/* ★ 正在处理：旋转环 */
+.v5-spin {
+  display: inline-block;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-top-color: currentColor;
+  animation: v5-spin .74s linear infinite;
+  flex: none;
+}
+@keyframes v5-spin { to { transform: rotate(360deg); } }
+
+/* ──────────────────────────────────────────────
+   ④ 列表 / 卡片进场（交错淡入）
+   ────────────────────────────────────────────── */
+.v5-rise {
+  animation: v5-rise-in .34s cubic-bezier(.22,.68,.32,1) both;
+  animation-delay: calc(var(--i, 0) * 55ms);
+}
+@keyframes v5-rise-in {
+  from { opacity: 0; transform: translateY(9px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+/* 横向滑入（列表项） */
+.v5-slide-in {
+  animation: v5-slide-in .3s cubic-bezier(.22,.68,.32,1) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+@keyframes v5-slide-in {
+  from { opacity: 0; transform: translateX(-12px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+/* ──────────────────────────────────────────────
+   ⑤ 数字滚动 / 骨架屏
+   ────────────────────────────────────────────── */
+.v5-count {
+  font-variant-numeric: tabular-nums;
+  transition: opacity .16s ease;
+}
+/* 数值变化时的轻微高亮 */
+.v5-count.tick {
+  animation: v5-count-tick .42s ease-out;
+}
+@keyframes v5-count-tick {
+  0%   { transform: translateY(-3px); opacity: .55; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+/* 骨架屏（加载占位） */
+.v5-skel {
+  background: var(--ui-surface-2, #EDEFF2);
+  border-radius: 6px;
+  animation: v5-skel 1.25s ease-in-out infinite;
+}
+@keyframes v5-skel {
+  0%, 100% { opacity: .55; }
+  50%      { opacity: .95; }
+}
+
+/* ──────────────────────────────────────────────
+   ⑥ 页面 / 弹层过渡
+   ────────────────────────────────────────────── */
+.v5-fade-in { animation: v5-fade-in .24s ease-out both; }
+@keyframes v5-fade-in { from { opacity: 0; } to { opacity: 1; } }
+.v5-pop-in {
+  animation: v5-pop-in .3s cubic-bezier(.22,.9,.3,1) both;
+}
+@keyframes v5-pop-in {
+  from { opacity: 0; transform: translateY(10px) scale(.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+/* ★ 成功 / 失败的落地反馈 */
+.v5-ok-flash { animation: v5-ok-flash .6s ease-out; }
+@keyframes v5-ok-flash {
+  0%   { background-color: color-mix(in srgb, var(--ui-ok, #2FBF71) 22%, transparent); }
+  100% { background-color: transparent; }
+}
+.v5-err-flash { animation: v5-err-flash .6s ease-out; }
+@keyframes v5-err-flash {
+  0%   { background-color: color-mix(in srgb, var(--ui-warn, #E5484D) 22%, transparent); }
+  100% { background-color: transparent; }
+}
+
+/* ──────────────────────────────────────────────
+   ⑦ 悬浮与聚焦反馈
+   ────────────────────────────────────────────── */
+.v5-lift {
+  transition: transform .22s cubic-bezier(.22,.68,.32,1),
+              border-color .2s ease, background-color .2s ease;
+}
+.v5-lift:hover { transform: translateY(-2px); }
+
+/* ──────────────────────────────────────────────
+   ⑧ 无障碍：用户系统关掉动画时，全部停
+   ────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .v5-bar > i::after,
+  .v5-bar-fill::after,
+  .v5-bar.busy > i,
+  .v5-bar.busy .v5-bar-fill,
+  .v5-bar.indeterminate > i,
+  .v5-bar.indeterminate .v5-bar-fill,
+  .v5-pulse::after,
+  .v5-spin,
+  .v5-rise,
+  .v5-slide-in,
+  .v5-skel,
+  .v5-fade-in,
+  .v5-pop-in,
+  .v5-ok-flash,
+  .v5-err-flash,
+  .v5-activate,
+  .v5-count.tick {
+    animation: none !important;
+  }
+  .v5-press:active,
+  .v5-lift:hover { transform: none; }
+  .v5-bar > i,
+  .v5-bar-fill { transition: none; }
+}

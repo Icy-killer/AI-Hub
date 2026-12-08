@@ -1,0 +1,135 @@
+"""E书与壁纸下载中心 · 路径、容量上限与保存规则。
+
+**全部路径从 ``hub.paths`` 推导**，不写死绝对路径。
+
+★★ 安全约定：
+   - 下载只落到 ``data/ebookwall/`` 下面，分 ``epub/`` 与 ``images/`` 两个子目录
+   - 任何文件名都过 ``safe_filename()``（去非法字符、去路径分隔符）
+   - 文件大小上限：EPUB ≤ ``MAX_EPUB_MB``，图片 ≤ ``MAX_IMAGE_MB``
+   - ★ **只做静态检查** —— 绝不执行下载内容，绝不解压到工作区之外
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from hub import paths as hub_paths
+
+MODULE_DIR = Path(__file__).resolve().parent
+
+DEFAULT_PORT = 8928
+
+# ── 容量上限（可配）─────────────────────────────────────────
+MAX_EPUB_MB = 50          # EPUB 上限 50MB
+MAX_IMAGE_MB = 30         # 图片上限 30MB
+MAX_ENTRIES = 500         # 搜索结果单页最多返回条数
+
+#: 压缩炸弹判定阈值：解压总大小 / 压缩文件大小 超过这个倍数 → 可疑
+ZIP_BOMB_RATIO = 100.0
+#: 解压后总大小上限（单个文件）
+ZIP_MAX_UNCOMPRESSED_MB = 300
+#: zip 内条目数上限
+ZIP_MAX_ENTRIES = 5000
+
+#: zip 内出现这些扩展名 → 可疑（脚本 / 可执行）
+DANGEROUS_EXTS = {
+    ".js", ".exe", ".sh", ".bat", ".cmd", ".vbs", ".ps1", ".com", ".scr",
+    ".msi", ".dll", ".so", ".dylib", ".jar", ".apk", ".app", ".deb", ".rpm",
+    ".hta", ".cpl", ".pif", ".reg", ".lnk", ".wsf", ".wsh", ".py", ".rb",
+    ".php", ".jsp", ".asp",
+}
+
+#: 图片类型允许的扩展名
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tiff", ".tif", ".avif"}
+
+#: EPUB 允许的容器名
+EPUB_EXTS = {".epub"}
+
+
+def data_dir() -> Path:
+    """本模块的数据根目录（``~/AI-Hub/data/ebookwall/``）。"""
+    return hub_paths.DATA_DIR / "ebookwall"
+
+
+def epub_dir() -> Path:
+    return data_dir() / "epub"
+
+
+def image_dir() -> Path:
+    return data_dir() / "images"
+
+
+def ensure_dirs() -> None:
+    for d in (data_dir(), epub_dir(), image_dir()):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+def target_dir(kind: str) -> Path:
+    """按类型给保存目录。``kind`` 取 ``epub`` / ``image``。"""
+    return epub_dir() if kind == "epub" else image_dir()
+
+
+# ── 文件名清洗 ──────────────────────────────────────────────
+#: Windows/macOS/Linux 通用非法字符
+_ILLEGAL = re.compile(r'[\x00-\x1f\x7f<>:"/\\|?*]')
+#: 连续空白 → 单空格
+_WS = re.compile(r"\s+")
+
+
+def safe_filename(name: str, *, fallback: str = "download",
+                  max_len: int = 120) -> str:
+    """把任意标题清洗成安全的文件名。
+
+    规则：
+      1. 去掉路径分隔符与控制字符（``/`` ``\\`` ``..`` 会被彻底移除）
+      2. 连续空白压成一个空格，两端去空
+      3. 去掉 Windows 保留名（CON / PRN / AUX / NUL / COM1..9 / LPT1..9）
+      4. 长度截断到 ``max_len``（**按字符，不破坏扩展名**）
+    """
+    s = str(name or "")
+    s = s.replace("\n", " ").replace("\r", " ")
+    s = _ILLEGAL.sub("", s)
+    # 去掉残留的 ".."（路径穿越残留）
+    while ".." in s:
+        s = s.replace("..", ".")
+    s = _WS.sub(" ", s).strip(" .")
+    if not s:
+        s = fallback
+    # Windows 保留名
+    stem = s.split(".")[0].upper()
+    if stem in {"CON", "PRN", "AUX", "NUL"} or \
+            (len(stem) == 4 and stem[:3] in {"COM", "LPT"} and stem[3].isdigit()):
+        s = "_" + s
+    if len(s) > max_len:
+        s = s[:max_len].strip(" .")
+    return s or fallback
+
+
+def unique_path(directory: Path, filename: str) -> Path:
+    """重名自动改名：``a.epub`` → ``a (1).epub`` → ``a (2).epub``。"""
+    p = directory / filename
+    if not p.exists():
+        return p
+    stem = p.stem
+    suffix = p.suffix
+    for i in range(1, 1000):
+        cand = directory / f"{stem} ({i}){suffix}"
+        if not cand.exists():
+            return cand
+    return directory / f"{stem} ({999}){suffix}"
+
+
+def max_bytes_for(kind: str) -> int:
+    """该类型的下载大小上限（字节）。"""
+    mb = MAX_EPUB_MB if kind == "epub" else MAX_IMAGE_MB
+    return mb * 1024 * 1024
+
+
+def human_size(n: float) -> str:
+    """字节 → 人类可读。"""
+    n = float(n or 0)
+    for unit in ("B", "KB", "MB", "GB"):
+        if abs(n) < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024.0
+    return f"{n:.1f} GB"

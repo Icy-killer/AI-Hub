@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# 贾虎 AI 工作台 · 命令行控制
+#
+#   ./bin/hubctl status              看所有应用状态
+#   ./bin/hubctl start <id>          启动某个应用
+#   ./bin/hubctl stop <id>           停止某个应用
+#   ./bin/hubctl restart <id>        重启
+#   ./bin/hubctl start-all           全启
+#   ./bin/hubctl stop-all            全停
+#   ./bin/hubctl list                列注册表
+#   ./bin/hubctl log <id> [n]        看日志
+#   ./bin/hubctl backup [note]       备份
+#   ./bin/hubctl backups             列出备份
+#   ./bin/hubctl restore <file>      还原
+#   ./bin/hubctl ai "问一句话"        问本机模型
+
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PY="$ROOT/.venv/bin/python"
+API="${AIHUB_API:-http://127.0.0.1:8900}"
+
+if [ ! -x "$PY" ]; then
+  echo "❌ 找不到虚拟环境：$PY"; exit 1
+fi
+
+cmd="${1:-status}"; shift || true
+
+call() {
+  local method="$1"; local path="$2"; shift 2
+  if [ $# -gt 0 ]; then
+    curl -s -X "$method" "$API$path" -H 'Content-Type: application/json' -d "$1"
+  else
+    curl -s -X "$method" "$API$path" -H 'Content-Type: application/json'
+  fi
+}
+
+case "$cmd" in
+  status)
+    call GET /api/status | "$PY" -c "
+import json,sys
+d=json.load(sys.stdin)
+s=d.get('summary',{})
+print(f\"共 {s.get('total',0)} 个应用 · 运行 {s.get('running',0)} · 停止 {s.get('stopped',0)} · 失败 {s.get('failed',0)} · 降级 {s.get('degraded',0)}\")
+print()
+for a in d.get('apps',[]):
+    icon={'running':'🟢','stopped':'⚪','failed':'🔴','degraded':'🟡'}.get(a.get('state'),'⚫')
+    port=f\":{a['port']}\" if a.get('port') else ''
+    print(f\"  {icon} {a.get('name',''):<24s} {a.get('kind',''):<9s}{port:<7s} {a.get('state','')}\")
+"
+    ;;
+  list)
+    call GET /api/registry | "$PY" -c "
+import json,sys
+d=json.load(sys.stdin)
+for g in d.get('groups',[]):
+    print(f\"\n【{g['icon']} {g['category']}】 {g.get('desc','')}\")
+    for a in g.get('apps',[]):
+        print(f\"   {a['id']:<18s} {a.get('kind',''):<9s} {a['name']}\")
+"
+    ;;
+  start|stop|restart)
+    id="${1:?需要应用 id}"
+    timeout='{\"timeout\":40}'
+    call POST "/api/apps/$id/$cmd" "$timeout" | "$PY" -c "
+import json,sys
+d=json.load(sys.stdin)
+print(f\"{d.get('name')}: {d.get('state')}\")
+if d.get('message'): print(' ', d['message'])
+if d.get('log_tail'): print(d['log_tail'][-1200:])
+"
+    ;;
+  start-all)
+    call POST /api/apps/start-all '{"timeout":40}' | "$PY" -c "
+import json,sys
+d=json.load(sys.stdin)
+for a in d.get('apps',[]):
+    print(f\"  {a.get('state','?'):<10s} {a.get('name','')}\")
+"
+    ;;
+  stop-all)
+    call POST /api/apps/stop-all | "$PY" -c "
+import json,sys
+d=json.load(sys.stdin)
+for a in d.get('apps',[]):
+    print(f\"  {a.get('state','?'):<10s} {a.get('name','')}\")
+"
+    ;;
+  log)
+    id="${1:?需要应用 id}"; n="${2:-80}"
+    call GET "/api/log/$id?lines=$n" | "$PY" -c "
+import json,sys
+print(json.load(sys.stdin).get('log',''))
+"
+    ;;
+  backup)
+    note="${1:-命令行备份}"
+    call POST /api/backup/create "{\"note\":\"$note\"}" | "$PY" -c "
+import json,sys
+d=json.load(sys.stdin)
+print(f\"✅ {d.get('filename')}  {d.get('size_bytes',0)} 字节  {d.get('files',0)} 个文件\")
+"
+    ;;
+  backups)
+    call GET /api/backup/list | "$PY" -c "
+import json,sys
+for b in json.load(sys.stdin).get('backups',[]):
+    print(f\"  {b.get('filename'):<38s} {b.get('size_bytes',0):>10}  {b.get('ts','')}  {b.get('note') or ''}\")
+"
+    ;;
+  restore)
+    file="${1:?需要备份文件名}"
+    call POST "/api/backup/$file/restore" | "$PY" -c "
+import json,sys
+d=json.load(sys.stdin)
+print('✅ 已还原:', ', '.join(d.get('restored',[])))
+print('   回滚点:', d.get('rollback'))
+"
+    ;;
+  ai)
+    q="${1:?需要问题}"
+    payload=$(printf '%s' "$q" | "$PY" -c "
+import json,sys
+print(json.dumps({'messages':[{'role':'user','content':sys.stdin.read()}]}))
+")
+    call POST /api/ai/chat "$payload" | "$PY" -c "
+import json,sys
+d=json.load(sys.stdin)
+if 'text' in d:
+    print(d['text'])
+    print(f\"\n-- [{d.get('provider')}/{d.get('model')}] {d.get('latency_ms')}ms{'(降级)' if d.get('degraded') else ''}\")
+else:
+    print('❌', d)
+"
+    ;;
+  *)
+    echo "用法: hubctl {status|list|start|stop|restart|start-all|stop-all|log|backup|backups|restore|ai} [参数]"
+    exit 1
+    ;;
+esac

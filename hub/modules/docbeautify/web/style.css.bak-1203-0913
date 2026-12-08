@@ -1,0 +1,843 @@
+/* ============================================================
+   文档美化 · 模块样式（2026-12-02 重写：亮色 + 扁平 + 全令牌）
+
+   ★ 规则（这次踩的坑写在这里）：
+     1. **不写死任何颜色**。全部走 v5 共享层的语义变量
+        （--ui-text / --flat-surface / --flat-line / --t-accent …）。
+     2. **不要用 `--accent-hi`（#8CE6BF 浅薄荷）当文字色** ——
+        它是暗色主题下的「亮强调色」，在白底上只有约 1.6:1，等于隐形。
+        当文字用的强调色一律用 `--ui-accent-text`
+        （亮色下 = color-mix(t-accent 45%, #0C141C)，实测 ≥ 4.5:1）。
+     3. **不要用 `--line-1 / --line-2`** —— 那是 v5-core 的暗色描边
+        （rgba(255,255,255,.10)），白底上等于没有线。
+        亮色描边用 `--flat-line / --flat-line-2`。
+     4. **按钮文字色不要写 #fff**：v5-flat.css 把 `.db-btn.primary` 的
+        背景强制成 `--t-accent`（#6ED6A8 薄荷绿），白字压在上面只有 1.9:1。
+        → 用 `--ui-on-accent`（亮色下 = #16202A 深墨字）。
+     5. 卡片底用 `--flat-surface`（纯白），不要用 `--ui-surface`
+        （亮色下是 rgba(255,255,255,.78) 半透明，会把底下的灰透上来）。
+
+   共享层文件（v5-*.css / v5-*.js）本模块**不修改**，只引用。
+   ============================================================ */
+
+/* ---- 模块主题 ----
+   ★ docbeautify 不在共享层的 THEME MAP 里，所以 --t-accent 会落到
+     暗色主题的默认值 #6ED6A8（浅薄荷）—— 亮色下当按钮底 + 深墨字
+     勉强能看，但当「强调色文字」就废了。
+     → 本模块自己定一套：亮色主色 #12B96A（工作台主绿）。
+     ★ 写在 html[data-module="docbeautify"] 上（不是 body）：
+       共享层的 [data-module="xxx"] 规则作用在 <html> 上，
+       body 上的同名变量是「子元素重定义」—— 只能覆盖继承来的值，
+       但 :root 上定义的 --ui-accent 已经算好了，body 覆盖不了它。
+       写在 html 上才能让 --ui-accent / --ui-accent-text 一起跟着走。
+     ★ 只改本模块的 --t-accent-*，不动共享层。 */
+html[data-module="docbeautify"] {
+  --t-accent:      #12B96A;
+  --t-accent-hi:   #0FA85E;
+  --t-accent-lo:   #0B7A47;
+}
+
+body[data-module="docbeautify"] {
+  --accent:      var(--ui-accent, #12B96A);
+  --accent-hi:   var(--ui-accent-hi, #0FA85E);
+  --accent-lo:   var(--ui-accent-lo, #0B7A47);
+  --accent-soft: var(--ui-accent-soft, rgba(18, 185, 106, .12));
+  --accent-glow: transparent;          /* 扁平风：不要光晕 */
+  --accent-ink:  var(--ui-on-accent, #16202A);
+
+  /* ★ 模块内部统一用这几个「安全别名」，避免到处踩上面的坑 */
+  --db-line:     var(--flat-line);
+  --db-line-2:   var(--flat-line-2);
+  --db-line-3:   var(--flat-line-3);
+  --db-surface:  var(--flat-surface);
+  --db-surface-2:var(--flat-surface-2);
+  --db-surface-3:var(--flat-surface-3);
+  --db-text:     var(--ui-text);
+  --db-text-2:   var(--ui-text-2);
+  --db-text-3:   var(--ui-text-3);
+  --db-text-4:   var(--ui-text-4);
+  --db-accent-t: var(--ui-accent-text);   /* 强调色当文字用 */
+  --db-accent: var(--t-accent);           /* 强调色当底用 */
+}
+
+/* ============================================================
+   基础
+   ============================================================ */
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: var(--font, -apple-system, BlinkMacSystemFont, "PingFang SC",
+           "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
+  color: var(--db-text);
+  background: var(--flat-bg, #F2F3F5);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ============================================================
+   布局
+   ============================================================ */
+.db-app {
+  display: grid;
+  grid-template-columns: 232px 1fr;
+  height: 100vh;
+}
+.db-side {
+  display: flex; flex-direction: column;
+  border-right: 1px solid var(--db-line);
+  background: var(--flat-surface);
+  padding: 18px 13px;
+  gap: 14px;
+}
+.db-nav { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.db-main { display: flex; flex-direction: column; min-width: 0; }
+.db-top {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 15px 24px;
+  border-bottom: 1px solid var(--db-line);
+  background: var(--flat-surface);
+}
+.db-top h1 { margin: 0; font-size: 19px; font-weight: 660; color: var(--db-text); }
+.db-top .top-sub { font-size: 12px; color: var(--db-text-3); margin-top: 2px; }
+.db-content { flex: 1; overflow-y: auto; padding: 20px 24px 64px; }
+
+/* ---- 品牌 ---- */
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 3px; }
+.brand-logo {
+  width: 34px; height: 34px; flex: none; border-radius: 10px;
+  display: grid; place-items: center;
+  font-size: 16px; font-weight: 700;
+  color: var(--ui-on-accent, #16202A);
+  background: var(--t-accent, #12B96A);
+}
+.brand-name { font-size: 15px; font-weight: 660; color: var(--db-text); }
+.brand-sub { font-size: 11px; color: var(--db-text-3); margin-top: 2px; }
+
+/* ---- 侧栏导航项 ---- */
+.db-nav .nav-i {
+  display: flex; align-items: center; gap: 9px;
+  padding: 9px 12px; border-radius: var(--flat-radius-sm, 9px);
+  border: 1px solid transparent; background: transparent;
+  color: var(--db-text-2); font-size: 13.5px; font-family: inherit;
+  cursor: pointer; text-align: left; width: 100%;
+  transition: background .18s ease, color .18s ease, border-color .18s ease;
+}
+.db-nav .nav-i:hover { background: var(--db-surface-2); color: var(--db-text); }
+.db-nav .nav-i.on {
+  /* ★ 2026-12-02：原来是**半透明**绿底 --db-accent-t + --db-text。
+     暗色主题下合成成「绿底 + 近白字」只有 2.3:1，看不清。
+     → 改成实色品牌底 + 深色前景（--ui-on-accent 令牌会随主题给对前景色）。 */
+  background: var(--t-accent, #12B96A);
+  border-color: var(--t-accent, #12B96A);
+  color: var(--ui-on-accent, #08110F);
+  font-weight: 600;
+}
+.db-nav .ni { width: 18px; text-align: center; opacity: .8; font-size: 12px; }
+
+/* ---- 环境探测盒 ---- */
+.db-env {
+  font-size: 11px; line-height: 1.7; color: var(--db-text-3);
+  background: var(--db-surface-2); border: 1px solid var(--db-line);
+  border-radius: var(--flat-radius-sm, 9px); padding: 9px 11px;
+}
+.db-env b { color: var(--db-text-2); font-weight: 600; }
+.db-env .ok { color: var(--ui-ok-text, #1B7A52); font-weight: 700; }
+.db-env .no { color: var(--ui-err-text, #A8321F); font-weight: 700; }
+
+/* ============================================================
+   通用卡片 / 网格
+   ============================================================ */
+.db-card {
+  background: var(--db-surface);
+  border: 1px solid var(--db-line);
+  border-radius: var(--flat-radius, 14px);
+  padding: 17px 19px;
+  margin-bottom: 14px;
+  box-shadow: var(--flat-shadow-1);
+}
+.db-card > h3 {
+  margin: 0 0 4px; font-size: 14.5px; font-weight: 660; color: var(--db-text);
+}
+.db-card > .db-hint { margin: 0 0 13px; font-size: 12px; color: var(--db-text-3); line-height: 1.7; }
+
+.db-grid { display: grid; gap: 10px; }
+.db-grid.g2 { grid-template-columns: repeat(2, 1fr); }
+.db-grid.g3 { grid-template-columns: repeat(3, 1fr); }
+.db-grid.g4 { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 1080px) {
+  .db-grid.g3, .db-grid.g4 { grid-template-columns: repeat(2, 1fr); }
+  .db-app { grid-template-columns: 190px 1fr; }
+}
+
+/* ============================================================
+   上传区
+   ============================================================ */
+.db-drop {
+  border: 1.5px dashed var(--db-line-2);
+  border-radius: var(--flat-radius, 14px);
+  background: var(--db-surface-2);
+  padding: 38px 24px; text-align: center;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease;
+}
+.db-drop:hover, .db-drop.over {
+  border-color: var(--t-accent, #12B96A);
+  background: var(--accent-soft);
+}
+.db-drop .db-ico { font-size: 36px; line-height: 1; margin-bottom: 11px; }
+.db-drop .db-t { font-size: 15px; color: var(--db-text); font-weight: 560; }
+.db-drop .db-s { font-size: 12px; color: var(--db-text-3); margin-top: 6px; }
+.db-drop input[type=file] { display: none; }
+
+.db-filelist { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.db-filechip {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 11px; border-radius: 999px;
+  background: var(--db-surface-2); border: 1px solid var(--db-line);
+  font-size: 12px; color: var(--db-text-2);
+}
+.db-filechip b { color: var(--db-text); font-weight: 650; }
+.db-filechip .x { cursor: pointer; opacity: .55; }
+.db-filechip .x:hover { opacity: 1; color: var(--ui-err-text, #A8321F); }
+
+/* ============================================================
+   风格卡片
+   ============================================================ */
+.db-styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; }
+@media (max-width: 1080px) { .db-styles { grid-template-columns: repeat(2, 1fr); } }
+
+.db-style {
+  border: 1px solid var(--db-line); border-radius: var(--flat-radius, 14px);
+  background: var(--db-surface); padding: 0; overflow: hidden;
+  cursor: pointer; text-align: left; font-family: inherit; color: inherit;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+.db-style:hover { border-color: var(--db-line-2); box-shadow: var(--flat-shadow-2); }
+.db-style.on {
+  border-color: var(--t-accent, #12B96A);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.db-style .db-sw {
+  height: 68px; display: flex; align-items: stretch; padding: 0;
+  border-bottom: 1px solid var(--db-line);
+}
+.db-style .db-sw i,
+.db-style .db-sw > i {
+  flex: 1 1 0; height: 68px; display: block; min-width: 0;
+  background-image: none !important;
+  border: 0; margin: 0; padding: 0;
+}
+.db-style .db-sinfo { padding: 11px 13px 13px; }
+.db-style .db-sname { font-size: 13.5px; font-weight: 640; color: var(--db-text); }
+.db-style .db-ssum { font-size: 11.5px; color: var(--db-text-3); margin-top: 4px; line-height: 1.6; }
+.db-style .db-stags { margin-top: 8px; display: flex; gap: 5px; flex-wrap: wrap; }
+.db-style .db-stag {
+  font-size: 10px; padding: 2px 7px; border-radius: 999px;
+  background: var(--db-surface-3); color: var(--db-text-3);
+  border: 1px solid var(--db-line);
+}
+
+/* ============================================================
+   汇报对象
+   ============================================================ */
+.db-auds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 11px; }
+@media (max-width: 1080px) { .db-auds { grid-template-columns: 1fr; } }
+
+.db-aud {
+  border: 1px solid var(--db-line); border-radius: var(--flat-radius, 14px);
+  background: var(--db-surface); padding: 14px 15px; cursor: pointer;
+  font-family: inherit; color: inherit; text-align: left;
+  transition: border-color .18s ease, background .18s ease;
+}
+.db-aud:hover { border-color: var(--db-line-2); background: var(--db-surface-2); }
+.db-aud.on { border-color: var(--t-accent, #12B96A); background: var(--accent-soft); }
+.db-aud .db-an { font-size: 14px; font-weight: 660; color: var(--db-text); }
+.db-aud .db-as { font-size: 11.5px; color: var(--db-text-3); margin-top: 6px; line-height: 1.65; }
+.db-aud ol { margin: 10px 0 0; padding-left: 18px; }
+.db-aud ol li { font-size: 11.5px; color: var(--db-text-2); line-height: 1.85; }
+.db-aud .db-badge {
+  display: inline-block; font-size: 10px; padding: 2px 7px;
+  border-radius: 999px; margin-top: 9px;
+  background: var(--db-surface-3); color: var(--db-text-2);
+  border: 1px solid var(--db-line);
+}
+.db-aud.on .db-badge {
+  background: var(--db-surface); color: var(--db-accent-t);
+  border-color: var(--t-accent, #12B96A);
+}
+
+/* ============================================================
+   提纲预览
+   ============================================================ */
+.db-outline { display: flex; flex-direction: column; gap: 6px; }
+.db-ol {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px; border-radius: var(--flat-radius-sm, 9px);
+  background: var(--db-surface-2); border: 1px solid var(--db-line);
+}
+.db-ol .n {
+  width: 22px; height: 22px; flex: none; border-radius: 50%;
+  background: var(--db-surface-3); color: var(--db-text-2);
+  border: 1px solid var(--db-line);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700;
+}
+.db-ol .t { font-size: 13px; color: var(--db-text); font-weight: 560; }
+.db-ol .k {
+  font-size: 10.5px; color: var(--db-text-3); margin-left: auto;
+  padding: 2px 8px; border-radius: 999px;
+  background: var(--db-surface); border: 1px solid var(--db-line);
+  white-space: nowrap;
+}
+
+/* ============================================================
+   按钮 / 表单
+   ============================================================ */
+.db-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 15px; }
+.db-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 9px 18px; border-radius: var(--flat-radius-sm, 9px);
+  border: 1px solid var(--db-line-2); background: var(--db-surface);
+  color: var(--db-text); font-size: 13.5px; font-family: inherit;
+  cursor: pointer; text-decoration: none;
+  transition: background .18s ease, border-color .18s ease;
+}
+.db-btn:hover { background: var(--db-surface-2); border-color: var(--db-line-3); }
+.db-btn:active { transform: scale(.985); }
+.db-btn.primary {
+  background: var(--t-accent, #12B96A);
+  color: var(--ui-on-accent, #16202A);   /* ★ 深墨字，不是 #fff */
+  border-color: var(--t-accent, #12B96A);
+  font-weight: 620;
+  box-shadow: none;                       /* 扁平：不要投影 */
+}
+.db-btn.primary:hover { filter: brightness(.96); }
+.db-btn:disabled { opacity: .42; cursor: not-allowed; }
+
+.db-radio {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--db-text-2); cursor: pointer;
+}
+.db-radio input { accent-color: var(--t-accent, #12B96A); width: 15px; height: 15px; }
+.db-radio:hover { color: var(--db-text); }
+
+/* ---- 分段选择器（篇幅长度 / 配图数量用）---- */
+.db-seg {
+  display: flex; gap: 6px; flex-wrap: wrap;
+  padding: 5px; border-radius: var(--flat-radius-sm, 9px);
+  background: var(--db-surface-2); border: 1px solid var(--db-line);
+}
+.db-seg button {
+  font: inherit; font-size: 12.5px; cursor: pointer;
+  padding: 6px 13px; border-radius: 7px;
+  background: transparent; color: var(--db-text-2);
+  border: 1px solid transparent;
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+}
+.db-seg button:hover { color: var(--db-text); background: var(--db-surface-3); }
+.db-seg button.on {
+  background: var(--db-surface); color: var(--db-accent-t);
+  border-color: var(--t-accent, #12B96A); font-weight: 640;
+}
+
+.db-select {
+  padding: 7px 11px; border-radius: var(--flat-radius-sm, 9px);
+  border: 1px solid var(--db-line-2); background: var(--db-surface-2);
+  color: var(--db-text); font-family: inherit; font-size: 13px; outline: none;
+}
+.db-select:focus {
+  border-color: var(--t-accent, #12B96A);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.db-select option { background: var(--db-surface-solid, #FFF); color: var(--db-text); }
+
+.db-textarea {
+  width: 100%; min-height: 130px; padding: 11px 13px;
+  border-radius: var(--flat-radius-sm, 9px); border: 1px solid var(--db-line-2);
+  background: var(--db-surface-2); color: var(--db-text);
+  font-family: inherit; font-size: 13px; line-height: 1.7; resize: vertical;
+  outline: none;
+}
+.db-textarea:focus {
+  border-color: var(--t-accent, #12B96A);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ============================================================
+   ★ 生成设置项（篇幅长度 / 追加配图）
+   ============================================================ */
+.db-setrow {
+  display: flex; align-items: flex-start; gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--db-line);
+}
+.db-setrow:last-child { border-bottom: 0; padding-bottom: 2px; }
+.db-setrow .db-setlab {
+  flex: none; width: 108px; padding-top: 5px;
+  font-size: 12.5px; font-weight: 620; color: var(--db-text-2);
+}
+.db-setrow .db-setbody { flex: 1; min-width: 0; }
+.db-setrow .db-setnote { font-size: 11px; color: var(--db-text-4); margin-top: 6px; line-height: 1.6; }
+
+/* 开关 */
+.db-switch {
+  position: relative; display: inline-block;
+  width: 40px; height: 23px; flex: none;
+}
+.db-switch input { opacity: 0; width: 0; height: 0; }
+.db-switch .db-sw-track {
+  position: absolute; inset: 0; cursor: pointer;
+  background: var(--db-surface-3);
+  border: 1px solid var(--db-line-2);
+  border-radius: 999px;
+  transition: background .18s ease, border-color .18s ease;
+}
+.db-switch .db-sw-track::after {
+  content: ""; position: absolute;
+  top: 2px; left: 2px; width: 17px; height: 17px;
+  background: #fff; border-radius: 50%;
+  box-shadow: 0 1px 2px rgba(0,0,0,.2);
+  transition: transform .18s ease;
+}
+.db-switch input:checked + .db-sw-track {
+  background: var(--t-accent, #12B96A);
+  border-color: var(--t-accent, #12B96A);
+}
+.db-switch input:checked + .db-sw-track::after { transform: translateX(17px); }
+.db-switch input:focus-visible + .db-sw-track {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* ============================================================
+   ★ 流程示意（上传 → 解析 → 排版 → 出图 → 出稿）
+   ============================================================ */
+.db-flow {
+  display: flex; align-items: stretch; gap: 0;
+  margin-bottom: 16px; padding: 14px 16px;
+  border-radius: var(--flat-radius, 14px);
+  background: var(--db-surface);
+  border: 1px solid var(--db-line);
+  box-shadow: var(--flat-shadow-1);
+  overflow-x: auto;
+}
+.db-flowstep {
+  flex: 1 1 0; min-width: 96px;
+  display: flex; flex-direction: column; align-items: center;
+  gap: 5px; position: relative;
+  padding: 0 4px;
+}
+/* ★ 2026-12-02 流程示意增强：步骤之间一条连线，
+   已完成的段落染成主色，一眼看出「走到哪了」。 */
+.db-flowstep::before {
+  content: "";
+  position: absolute;
+  top: 15px; right: 50%; left: -50%;
+  height: 2px;
+  background: var(--db-line-2);
+  z-index: 0;
+}
+.db-flowstep:first-child::before { display: none; }
+.db-flowstep.done::before,
+.db-flowstep.active::before { background: var(--db-accent); }
+/* 正在跑的那一步：光晕脉冲 */
+.db-flowstep.active .db-ficon {
+  background: var(--db-accent);
+  /* ★ 2026-12-02：白字压绿底 1.92:1 → 用 on-accent 令牌（暗色下是深字） */
+  color: var(--ui-on-accent, #08110F);
+  border-color: var(--db-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--db-accent) 18%, transparent);
+  animation: db-pulse 1.5s ease-in-out infinite;
+}
+@keyframes db-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--db-accent) 16%, transparent); }
+  50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--db-accent) 6%, transparent); }
+}
+/* 已完成：实心勾 */
+.db-flowstep.done .db-ficon {
+  background: var(--db-accent);
+  color: var(--ui-on-accent, #08110F);
+  border-color: var(--db-accent);
+}
+/* 失败 */
+.db-flowstep.failed .db-ficon {
+  background: var(--ui-err-soft, rgba(200,60,50,.12));
+  color: var(--ui-err-text);
+  border-color: var(--ui-err);
+}
+.db-flowstep .db-ficon {
+  width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center;
+  font-size: 14px; font-weight: 700;
+  background: var(--db-surface-3);
+  color: var(--db-text-4);
+  border: 1px solid var(--db-line-2);
+  transition: background .2s ease, color .2s ease, border-color .2s ease;
+  position: relative; z-index: 1;
+}
+.db-flowstep .db-fname {
+  font-size: 12px; font-weight: 620; color: var(--db-text-3);
+  text-align: center; line-height: 1.35;
+}
+.db-flowstep.done .db-fname { color: var(--db-text-2); }
+.db-flowstep.active .db-fname { color: var(--db-accent); font-weight: 700; }
+.db-flowstep .db-fdesc {
+  font-size: 10.5px; color: var(--db-text-4);
+  text-align: center; line-height: 1.4;
+}
+.db-flowstep .db-fstate {
+  font-size: 9.5px; padding: 1px 7px; border-radius: 999px;
+  background: var(--db-surface-3); color: var(--db-text-4);
+  border: 1px solid var(--db-line);
+}
+/* ★ 2026-12-02：这是**第二组**同名规则（定义在前面那组之后 → 覆盖它）。
+   原来的 `color:#fff` 在暗色主题下会失效（--ui-ok 变亮绿，白字压上去 1.92:1）。
+   → 统一用 --ui-on-accent 令牌。 */
+.db-flowstep.done .db-ficon {
+  background: var(--ui-ok, #0B8159);
+  color: var(--ui-on-accent, #08110F);
+  border-color: var(--ui-ok, #0B8159);
+}
+.db-flowstep.done .db-fname { color: var(--db-text); }
+.db-flowstep.done .db-fstate {
+  background: var(--ui-ok-soft, rgba(11,129,89,.12));
+  color: var(--ui-ok-text, #1B7A52);
+  border-color: var(--ui-ok-line, rgba(11,129,89,.3));
+}
+.db-flowstep.active .db-ficon {
+  background: var(--t-accent, #12B96A);
+  color: var(--ui-on-accent, #16202A);
+  border-color: var(--t-accent, #12B96A);
+  animation: db-pulse 1.5s ease-in-out infinite;
+}
+.db-flowstep.active .db-fname { color: var(--db-text); }
+.db-flowstep.active .db-fstate {
+  background: var(--accent-soft);
+  color: var(--db-accent-t);
+  border-color: var(--t-accent, #12B96A);
+}
+.db-flowstep.failed .db-ficon {
+  background: var(--ui-err, #BE3B32);
+  color: var(--ui-on-accent, #08110F);
+  border-color: var(--ui-err, #BE3B32);
+}
+.db-flowstep.failed .db-fstate {
+  background: var(--ui-err-soft, rgba(190,59,50,.12));
+  color: var(--ui-err-text, #A8321F);
+  border-color: var(--ui-err-line, rgba(190,59,50,.3));
+}
+@keyframes db-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--accent-soft); }
+  50%      { box-shadow: 0 0 0 6px transparent; }
+}
+/* 步骤之间的连接线 */
+.db-flowstep:not(:last-child)::after {
+  content: ""; position: absolute;
+  top: 14px; left: calc(50% + 20px); right: calc(-50% + 20px);
+  height: 2px; background: var(--db-line-2);
+}
+.db-flowstep.done:not(:last-child)::after,
+.db-flowstep.active:not(:last-child)::after { background: var(--t-accent, #12B96A); }
+
+@media (max-width: 860px) {
+  .db-flow { flex-direction: column; gap: 10px; }
+  .db-flowstep { flex-direction: row; align-items: center; gap: 10px; }
+  .db-flowstep .db-fdesc { display: none; }
+  .db-flowstep:not(:last-child)::after { display: none; }
+}
+
+/* ---- 进度条 ---- */
+.db-progress {
+  height: 6px; border-radius: 3px; overflow: hidden;
+  background: var(--db-surface-3); margin: 10px 0 6px;
+}
+.db-progress i {
+  display: block; height: 100%; border-radius: 3px;
+  background: var(--t-accent, #12B96A);
+  transition: width .4s ease;
+}
+.db-progress-label {
+  font-size: 11.5px; color: var(--db-text-3);
+  display: flex; justify-content: space-between; gap: 10px;
+}
+
+/* ---- 阶段日志（正在做什么）---- */
+.db-stages { margin-top: 12px; }
+.db-stage {
+  display: flex; align-items: flex-start; gap: 9px;
+  font-size: 12px; color: var(--db-text-3);
+  padding: 5px 0; line-height: 1.6;
+}
+.db-stage .db-smark { flex: none; width: 15px; text-align: center; font-weight: 700; }
+.db-stage.done .db-smark { color: var(--ui-ok-text, #1B7A52); }
+.db-stage.done { color: var(--db-text-2); }
+.db-stage.active .db-smark { color: var(--db-accent-t); }
+.db-stage.active { color: var(--db-text); font-weight: 560; }
+.db-stage .db-smark.db-spin { width: 13px; height: 13px; margin-top: 3px; }
+
+/* ============================================================
+   结果：分页缩略图
+   ============================================================ */
+.db-result { display: grid; grid-template-columns: 1fr 320px; gap: 15px; align-items: start; }
+@media (max-width: 1080px) { .db-result { grid-template-columns: 1fr; } }
+
+.db-pages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; }
+@media (max-width: 1400px) { .db-pages { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 900px)  { .db-pages { grid-template-columns: repeat(2, 1fr); } }
+
+.db-page {
+  border: 1px solid var(--db-line); border-radius: var(--flat-radius-sm, 9px);
+  overflow: hidden; background: var(--db-surface); cursor: pointer;
+  transition: border-color .18s ease;
+}
+.db-page:hover { border-color: var(--t-accent, #12B96A); }
+.db-page .db-pimg {
+  width: 100%; aspect-ratio: 16/9; object-fit: cover;
+  background: var(--db-surface-3); display: block;
+}
+.db-page .db-pmeta {
+  padding: 7px 9px; font-size: 11px; color: var(--db-text-2);
+  display: flex; gap: 6px; align-items: center;
+}
+.db-page .db-pnum {
+  background: var(--db-surface-3); color: var(--db-text-2);
+  border: 1px solid var(--db-line);
+  border-radius: 4px; padding: 1px 5px; font-weight: 700; flex: none;
+}
+.db-page .db-pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 页内容摘要 */
+.db-pcard {
+  border: 1px solid var(--db-line); border-radius: var(--flat-radius-sm, 9px);
+  background: var(--db-surface); padding: 13px 15px; margin-bottom: 10px;
+}
+.db-pcard h4 { margin: 0 0 8px; font-size: 13px; color: var(--db-text); }
+.db-pcard .db-lead { font-size: 12.5px; color: var(--db-text-2); line-height: 1.7; }
+.db-pcard ul { margin: 8px 0 0; padding-left: 17px; }
+.db-pcard ul li { font-size: 12px; color: var(--db-text-2); line-height: 1.8; }
+.db-pcard .db-kpis { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 9px; }
+.db-pcard .db-kpi {
+  background: var(--db-surface-2); border: 1px solid var(--db-line);
+  border-radius: var(--flat-radius-sm, 9px); padding: 7px 11px; flex: 1; min-width: 96px;
+}
+.db-pcard .db-kpi .n { font-size: 10.5px; color: var(--db-text-3); }
+.db-pcard .db-kpi .v {
+  font-size: 19px; font-weight: 700; color: var(--db-accent-t);
+  font-variant-numeric: tabular-nums; line-height: 1.25;
+}
+.db-pcard table { width: 100%; border-collapse: collapse; margin-top: 9px; font-size: 11.5px; }
+.db-pcard th, .db-pcard td {
+  border: 1px solid var(--db-line); padding: 5px 8px; text-align: left;
+  color: var(--db-text-2);
+}
+.db-pcard th { background: var(--db-surface-2); color: var(--db-text); font-weight: 600; }
+
+/* ============================================================
+   AI 检验面板
+   ============================================================ */
+.db-review { border: 1px solid var(--db-line); border-radius: var(--flat-radius, 14px); overflow: hidden; margin-bottom: 14px; }
+.db-rhead {
+  display: flex; align-items: center; gap: 10px;
+  padding: 11px 15px; background: var(--db-surface-2);
+  border-bottom: 1px solid var(--db-line);
+}
+.db-rhead .db-rn { font-size: 12.5px; font-weight: 640; color: var(--db-text); }
+.db-rhead .db-rbadge {
+  font-size: 10.5px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--db-line-2); color: var(--db-text-3);
+}
+.db-rhead .db-rbadge.ok { border-color: var(--ui-ok, #0B8159); color: var(--ui-ok-text, #1B7A52); background: var(--ui-ok-soft, rgba(11,129,89,.12)); }
+.db-rhead .db-rbadge.issues { border-color: var(--ui-warn, #9A5F04); color: var(--ui-warn-text, #8A5E12); background: var(--ui-warn-soft, rgba(154,95,4,.12)); }
+.db-rhead .db-rbadge.failed { border-color: var(--ui-err, #BE3B32); color: var(--ui-err-text, #A8321F); background: var(--ui-err-soft, rgba(190,59,50,.12)); }
+.db-rhead .db-rsum {
+  font-size: 11.5px; color: var(--db-text-3); margin-left: auto;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46%;
+}
+.db-rbody { display: flex; gap: 14px; padding: 14px 15px; align-items: flex-start; }
+.db-rshot {
+  flex: none; width: 320px; border-radius: var(--flat-radius-sm, 9px);
+  border: 1px solid var(--db-line-2); background: var(--db-surface-3);
+  position: relative; overflow: hidden;
+}
+.db-rshot img { width: 100%; display: block; }
+.db-rshot .db-box {
+  position: absolute; border: 2px solid var(--ui-err, #BE3B32);
+  background: rgba(190, 59, 50, .16);
+  border-radius: 3px; pointer-events: none;
+}
+.db-rshot .db-box.med { border-color: var(--ui-warn, #9A5F04); background: rgba(154, 95, 4, .14); }
+.db-rshot .db-box.low { border-color: var(--ui-info, #17629A); background: rgba(23, 98, 154, .12); }
+.db-rissues { flex: 1; min-width: 0; }
+.db-iss {
+  border: 1px solid var(--db-line); border-left: 3px solid var(--ui-err, #BE3B32);
+  border-radius: var(--flat-radius-sm, 9px); padding: 10px 12px; margin-bottom: 8px;
+  background: var(--db-surface);
+}
+.db-iss.med { border-left-color: var(--ui-warn, #9A5F04); }
+.db-iss.low { border-left-color: var(--ui-info, #17629A); }
+.db-iss .db-ip { font-size: 12.5px; color: var(--db-text); line-height: 1.65; }
+.db-iss .db-if {
+  font-size: 11.5px; color: var(--db-text-3); margin-top: 5px;
+  padding-top: 5px; border-top: 1px dashed var(--db-line);
+}
+.db-iss .db-if b { color: var(--db-text-2); font-weight: 600; }
+.db-iss .db-icat {
+  font-size: 10px; padding: 1px 7px; border-radius: 999px;
+  background: var(--db-surface-2); color: var(--db-text-3);
+  border: 1px solid var(--db-line); margin-right: 6px;
+}
+
+/* ============================================================
+   反 AI 味
+   ============================================================ */
+.db-score {
+  display: flex; align-items: center; gap: 16px;
+  padding: 16px 18px; border-radius: var(--flat-radius, 14px);
+  background: var(--db-surface-2); border: 1px solid var(--db-line);
+  margin-bottom: 14px;
+}
+.db-score .db-num {
+  font-size: 44px; font-weight: 750; line-height: 1;
+  font-variant-numeric: tabular-nums; color: var(--db-accent-t);
+}
+.db-score .db-num.mid { color: var(--ui-warn-text, #8A5E12); }
+.db-score .db-num.low { color: var(--ui-err-text, #A8321F); }
+.db-score .db-meta { flex: 1; min-width: 0; }
+.db-score .db-meta .t { font-size: 13px; color: var(--db-text); font-weight: 600; }
+.db-score .db-meta .s { font-size: 11.5px; color: var(--db-text-3); margin-top: 4px; }
+.db-score .db-bar {
+  height: 6px; border-radius: 3px; background: var(--db-surface-3);
+  margin-top: 9px; overflow: hidden;
+}
+.db-score .db-bar i { display: block; height: 100%; background: var(--t-accent, #12B96A); border-radius: 3px; }
+
+.db-hits { display: flex; flex-wrap: wrap; gap: 7px; }
+.db-hit {
+  font-size: 11px; padding: 4px 10px; border-radius: 999px;
+  background: var(--ui-err-soft, rgba(190,59,50,.12)); color: var(--ui-err-text, #A8321F);
+  border: 1px solid var(--ui-err-line, rgba(190,59,50,.3));
+}
+.db-hit .adv { color: var(--db-text-3); margin-left: 5px; }
+
+.db-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 900px) { .db-diff { grid-template-columns: 1fr; } }
+.db-diffbox {
+  border: 1px solid var(--db-line); border-radius: var(--flat-radius-sm, 9px);
+  padding: 12px 14px; font-size: 12.5px; line-height: 1.75;
+  white-space: pre-wrap; word-break: break-word;
+}
+.db-diffbox.before { background: var(--ui-err-soft, rgba(190,59,50,.1)); color: var(--db-text-2); }
+.db-diffbox.after { background: var(--ui-ok-soft, rgba(11,129,89,.1)); color: var(--db-text-2); }
+.db-diffbox .lbl {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--db-text-3); margin-bottom: 7px; font-weight: 700;
+}
+
+/* ============================================================
+   历史
+   ============================================================ */
+.db-hist { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.db-hist th {
+  text-align: left; padding: 9px 11px; font-size: 11px;
+  color: var(--db-text-3); font-weight: 600; border-bottom: 1px solid var(--db-line-2);
+}
+.db-hist td { padding: 10px 11px; border-bottom: 1px solid var(--db-line); color: var(--db-text-2); }
+.db-hist tr:hover td { background: var(--db-surface-2); }
+.db-hist .db-title { color: var(--db-text); font-weight: 560; }
+.db-hist .db-st {
+  font-size: 10.5px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--db-line-2); color: var(--db-text-3);
+}
+.db-hist .db-st.done { border-color: var(--ui-ok, #0B8159); color: var(--ui-ok-text, #1B7A52); }
+.db-hist .db-st.failed { border-color: var(--ui-err, #BE3B32); color: var(--ui-err-text, #A8321F); }
+.db-hist .db-st.running { border-color: var(--ui-warn, #9A5F04); color: var(--ui-warn-text, #8A5E12); }
+
+/* ============================================================
+   杂项
+   ============================================================ */
+.db-note {
+  font-size: 12px; color: var(--db-text-2); line-height: 1.75;
+  background: var(--db-surface-2); border: 1px solid var(--db-line);
+  border-left: 3px solid var(--t-accent, #12B96A);
+  border-radius: var(--flat-radius-sm, 9px); padding: 11px 14px; margin-bottom: 14px;
+}
+.db-note.warn { border-left-color: var(--ui-warn, #9A5F04); }
+.db-note.err { border-left-color: var(--ui-err, #BE3B32); }
+.db-empty { text-align: center; padding: 54px 20px; color: var(--db-text-3); font-size: 13px; }
+.db-empty .ico { font-size: 34px; opacity: .55; margin-bottom: 10px; }
+
+.db-toast {
+  position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%);
+  background: var(--db-surface-solid, #FFF); color: var(--db-text);
+  border: 1px solid var(--db-line-2); border-radius: var(--flat-radius-sm, 9px);
+  padding: 11px 20px; font-size: 13px; z-index: 999;
+  box-shadow: var(--flat-shadow-4);
+  animation: db-toast-in .26s cubic-bezier(.32,.72,0,1) both;
+}
+@keyframes db-toast-in {
+  from { opacity: 0; transform: translate(-50%, 12px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.db-spin {
+  width: 15px; height: 15px; border-radius: 50%;
+  border: 2px solid var(--db-line-2); border-top-color: var(--t-accent, #12B96A);
+  animation: db-spin .8s linear infinite; display: inline-block;
+}
+@keyframes db-spin { to { transform: rotate(360deg); } }
+
+.db-prev {
+  width: 100%; border: 1px solid var(--db-line-2); border-radius: var(--flat-radius-sm, 9px);
+  background: var(--db-surface-3);
+}
+
+/* ============================================================
+   三步向导
+   ============================================================ */
+.db-step { position: relative; }
+.db-stepno {
+  position: absolute; top: 16px; right: 18px;
+  width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center;
+  font-size: 13px; font-weight: 750;
+  color: var(--db-text-2);
+  background: var(--db-surface-3);
+  border: 1px solid var(--db-line-2);
+}
+.db-outline-head {
+  font-size: 12.5px; font-weight: 650; color: var(--db-text-2);
+  margin: 18px 0 9px; padding-top: 14px;
+  border-top: 1px solid var(--db-line);
+}
+
+/* ---- 弹层 ---- */
+.modal { position: fixed; inset: 0; z-index: 900; display: none; }
+.modal.on { display: block; }
+.modal-bg { position: absolute; inset: 0; background: var(--ui-overlay, rgba(24,34,42,.34)); }
+.modal-box {
+  position: relative; margin: 6vh auto; max-width: 760px;
+  background: var(--db-surface-solid, #FFF);
+  border: 1px solid var(--db-line-2);
+  border-radius: var(--flat-radius-lg, 20px);
+  box-shadow: var(--flat-shadow-4);
+  overflow: hidden;
+}
+.modal-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 13px 16px; border-bottom: 1px solid var(--db-line);
+}
+.modal-title { font-size: 14px; font-weight: 640; color: var(--db-text); }
+.modal-body { padding: 16px; max-height: 66vh; overflow-y: auto; font-size: 13px; color: var(--db-text-2); }
+.modal-foot { padding: 12px 16px; border-top: 1px solid var(--db-line); display: flex; gap: 9px; justify-content: flex-end; }
+.icon-btn {
+  border: 0; background: transparent; cursor: pointer;
+  font-size: 14px; color: var(--db-text-3); padding: 2px 6px; border-radius: 6px;
+}
+.icon-btn:hover { background: var(--db-surface-2); color: var(--db-text); }
+
+/* ---- v5 主题按钮在亮色下的底 ---- */
+.v5-theme-btn {
+  border: 1px solid var(--db-line-2) !important;
+  background: var(--db-surface) !important;
+  color: var(--db-text-2) !important;
+  box-shadow: none !important;
+}

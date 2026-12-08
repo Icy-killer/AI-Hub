@@ -1,0 +1,67 @@
+{
+  "date": "2026-12-06",
+  "method": "Chrome headless CDP → zrender display list → 文字包围盒两两求交（>1px 计重叠）；bar layout y 用 ECharts getItemLayout 实测",
+  "root_cause": "旧版 series data value=[start,dur]（二维）在 y=category + x=value 下，ECharts 5.5.1 把第二维当 y 维度值 → 所有 bar 落到同一行（layout.y 全等），条内标题互相堆叠",
+  "bar_layout_y_proof": {
+    "old_value_start_dur": [
+      193.5,
+      193.5,
+      193.5,
+      193.5,
+      193.5
+    ],
+    "new_encode_x01_y2": [
+      53.5,
+      123.5,
+      193.5,
+      263.5,
+      333.5
+    ]
+  },
+  "text_overlap_before_after": {
+    "rows": 11,
+    "width_700": {
+      "before": 110,
+      "after": 0
+    },
+    "width_380": {
+      "before": 110,
+      "after": 0
+    }
+  },
+  "fixes": [
+    "encode:{x:[0,1],y:2} + value=[start,end,rowIdx]（堆叠根因）",
+    "容器高度随行数增长 max(260, 64+34×行数)（旧版固定 320px，11 行只剩 ~25px/行）",
+    "y 轴标签精简为「日期+起点时间」，interval:0 每行都显示",
+    "条内标题按条时长截断（6/9/14 字）+ labelLayout.hideOverlap",
+    "天分隔 markLine 标签 position:start（insideEndTop 会压下一行标题，实测 11px 重叠）"
+  ],
+  "screenshots": [
+    "gantt-before-700.png",
+    "gantt-after-700.png",
+    "gantt-before-380.png",
+    "gantt-after-380.png"
+  ],
+  "corrected_2026-12-07": {
+    "issue": "★ 原文件里 width_380 那组证据**无效**：★ gantt-before-380.png 与 gantt-before-700.png 的 md5 完全相同（fc658976034b），★ 尺寸都是 1440x2313 —— ★ --window-size=380 在 headless Chrome 下根本没生效，★ 截的还是 1440px。",
+    "fix": "★ 改用 CDP Emulation.setDeviceMetricsOverride（★ 真设设备视口）+ Page.reload，★ 截图用 Page.captureScreenshot(captureBeyondViewport=false)。",
+    "real_narrow_result": {
+      "viewport": "380x900（★ 实测 innerWidth=380 · documentElement.clientWidth=370）",
+      "gantt_container": "312x320",
+      "overlapCount": 0,
+      "textCount": 40,
+      "rows": 11,
+      "containerH": 438,
+      "note": "★ 窄屏下甘特图同样零重叠，★ 结论不变但证据现在是真的"
+    },
+    "screenshots": [
+      "gantt-after-380-real.png（★ 真 380px）",
+      "gantt-after-380.png（★ 旧的，★ 实为 1440px）"
+    ],
+    "also_fixed": [
+      "★ validate_report 返回缺 ok 字段（★ 前端永远读 undefined → 问题被静默吞掉）★ 已补 \"ok\": not issues",
+      "★ 地点库同城两名：「佛山市」298 条 → 归一化成「佛山」（★ 270 条）",
+      "★ 地点库重复：按 city+name+source 三键去重 28 组（★ 只按 city+name 会误删同名不同来源的合法条目）★ 667 条 / 26 城市"
+    ]
+  }
+}

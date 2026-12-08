@@ -1,0 +1,573 @@
+/* ============================================================
+   AI-Hub · v6 统一令牌层（Design Tokens）· iOS 设计语言
+   ============================================================
+
+   这份文件是**全站配色的唯一真源**。
+
+   ── 三层令牌 ──────────────────────────────────────────────
+   L1  语义层（semantic）—— 所有模块共用，名字与色相无关
+       --ui-bg / --ui-surface / --ui-text / --ui-accent / --ui-ok / --ui-err …
+       ★ 换主题色时**只改 L2**，L1 的语义映射自动跟着走
+
+   L2  主题层（theme）—— 每个模块一套「品牌色」
+       --t-accent / --t-accent-hi / --t-accent-lo / --t-bg-1 / --t-bg-2 / --t-ink
+       ★ 13 个模块各一套，见文末 THEME MAP
+
+   L3  材质层（material）—— 玻璃与阴影的参数
+       --ui-glass-* / --ui-shadow-*
+
+   ── v6 的三大变化（对应用户诉求）────────────────────────
+   1. **暗色不再闷**：蒙版从 .46 降到 .32~.36，玻璃底更透、高光更亮，
+      并叠加**冷色光晕**（radial-gradient）做层次。
+   2. **亮色重新设计**（不是反色）：文字色按 WCAG 重新计算，
+      --ui-text-3/-4 也压到 ≥4.5:1（小字按正文算）。
+   3. **iOS 质感**：大圆角、胶囊按钮、弹性缓动、
+      强 backdrop-filter: blur(30px) saturate(180%)。
+
+   ── 色彩纪律 ──────────────────────────────────────────────
+   1. **一个界面只有一个色相家族**。
+      chrome（顶栏/侧栏/边框/文字）必须用**中性色**，绝不用品牌色。
+      品牌色只出现在：强调按钮 / 选中态 / 图标底座 / 数据高亮 / 焦点环。
+   2. **状态色永远独立于品牌色**。
+      成功绿 / 危险红 / 警告橙 / 信息蓝 —— 不跟随模块主题。
+   3. **涨跌色按市场惯例**：中国市场涨=红、跌=绿（--ui-up / --ui-down）。
+      这条覆盖一切主题色。
+   4. **对比度底线**：正文 ≥ 4.5:1，次要文字 ≥ 4.5:1（小字也按正文算），
+      大字（≥18px）≥ 3:1。暗亮两套都要满足。
+   5. **暗亮切换只换 L1 的一组变量**，不改任何模块色。
+
+   ── 用法 ─────────────────────────────────────────────────
+   <link rel="stylesheet" href="/v5-tokens.css">   ← 在 v5-core.css 之前
+   然后在模块自己的 :root 里覆盖 L2：
+     :root {
+       --t-accent: #6ED6A8;  --t-accent-hi: #8CE6BF;  --t-accent-lo: #45B487;
+       --t-bg-1: #101A18;    --t-bg-2: #080F0E;      --t-ink: #E9F2EE;
+     }
+   ============================================================ */
+
+/* ================================================================
+   L1 · 语义层 —— 暗色主题（默认）
+   ================================================================ */
+:root {
+  color-scheme: dark;
+
+  /* ---- 背景三层 ---- */
+  --ui-bg:            #0B1013;   /* 最底层：页面底色 */
+  --ui-bg-elev:       #111A1E;   /* 抬升层：内容区 */
+  --ui-bg-sunken:     #070C0E;   /* 下沉层：输入框、代码块 */
+
+  /* ---- 表面（玻璃）----
+     ★ v6：暗色玻璃底**更透**（.055→.048），高光更亮（.10→.16）。
+       之前「闷」的根因是底色 + 高光都不够，导致玻璃像一层灰膜。 */
+  --ui-surface:       rgba(255, 255, 255, .048);  /* 卡片 */
+  --ui-surface-2:     rgba(255, 255, 255, .078);  /* 卡片内层 / hover */
+  --ui-surface-solid: #131C20;                     /* 需要不透明的场合（弹层底） */
+  --ui-overlay:       rgba(6, 10, 12, .78);        /* 遮罩 */
+
+  /* ---- 文字 ---- */
+  --ui-text:          #EEF3F6;   /* 主文字   ≥ 14:1 */
+  --ui-text-2:        #B4C2CA;   /* 次要文字 ≥  7:1 */
+  --ui-text-3:        #9EADB6;   /* 弱化文字 ≥  6:1（小字按正文标准）*/
+  --ui-text-4:        #8A99A3;   /* 极弱      ≥  5:1 */
+  --ui-warn-text:     #E8B54A;   /* 警示色当文字（暗底）*/
+  --ui-ok-text:       #5FD69E;
+  --ui-err-text:      #FF8A7A;
+  --ui-text-inv:      #08110F;   /* 强调色上的文字 */
+
+  /* ---- 线条 ---- */
+  --ui-line:          rgba(255, 255, 255, .10);
+  --ui-line-2:        rgba(255, 255, 255, .16);
+  --ui-line-3:        rgba(255, 255, 255, .26);
+
+  /* ---- 品牌色（由 L2 注入，默认给一个中性青绿）---- */
+  --t-accent:         #6ED6A8;
+  --t-accent-hi:      #8CE6BF;
+  --t-accent-lo:      #45B487;
+  --t-bg-1:           #101A18;
+  --t-bg-2:           #080F0E;
+  --t-ink:            #E9F2EE;
+
+  /* ---- 品牌色的语义映射（L1 ← L2 的桥）---- */
+  --ui-accent:        var(--t-accent);
+  --ui-accent-hi:     var(--t-accent-hi);
+  --ui-accent-lo:     var(--t-accent-lo);
+  --ui-accent-soft:   color-mix(in srgb, var(--t-accent) 16%, transparent);
+  --ui-accent-glow:   color-mix(in srgb, var(--t-accent) 38%, transparent);
+  --ui-accent-text:   var(--t-accent);   /* 品牌色当文字用时要保证对比 */
+  --ui-accent-line:   color-mix(in srgb, var(--t-accent) 34%, transparent);
+  /* ★ 强调色按钮的填充色：白字压在上面要 ≥4.5:1。
+     品牌色本身是「点缀色」，当填充底要压深一档 —— 否则
+     trading 的蓝按钮白字只有 4.07:1（实测）。
+     统一在这里压深，模块不用各自调。 */
+  /* ★ v6：品牌色本身就亮（#6ED6A8 这种），白字压在上面只有 2.1:1。
+     —— 暗色下按钮用「品牌色底 + 深墨字」：实测最差 6.77:1，全部达标。
+     —— 这也是 iOS 的做法（彩色按钮上放深色字）。 */
+  --ui-accent-fill:   var(--t-accent);
+  --ui-on-accent:     #08110F;
+
+  /* ---- 状态色（★ 永不跟随主题）---- */
+  --ui-ok:            #4FD1A0;
+  --ui-ok-soft:       color-mix(in srgb, #4FD1A0 15%, transparent);
+  --ui-ok-line:       color-mix(in srgb, #4FD1A0 34%, transparent);
+  --ui-err:           #F08A7C;
+  --ui-err-soft:      color-mix(in srgb, #F08A7C 15%, transparent);
+  --ui-err-line:      color-mix(in srgb, #F08A7C 34%, transparent);
+  --ui-warn:          #EDBB63;
+  --ui-warn-soft:     color-mix(in srgb, #EDBB63 15%, transparent);
+  --ui-warn-line:     color-mix(in srgb, #EDBB63 34%, transparent);
+  --ui-info:          #6BB8E8;
+  --ui-info-soft:     color-mix(in srgb, #6BB8E8 15%, transparent);
+  --ui-info-line:     color-mix(in srgb, #6BB8E8 34%, transparent);
+  --ui-purple:        #B49AEC;
+  --ui-purple-soft:   color-mix(in srgb, #B49AEC 15%, transparent);
+  --ui-purple-line:   color-mix(in srgb, #B49AEC 34%, transparent);
+
+  /* ---- 涨跌（中国市场惯例：涨红跌绿）---- */
+  --ui-up:            #F0685C;
+  --ui-up-soft:       color-mix(in srgb, #F0685C 15%, transparent);
+  --ui-down:          #3FBF8F;
+  --ui-down-soft:     color-mix(in srgb, #3FBF8F 15%, transparent);
+  --ui-flat:          var(--ui-text-3);
+
+  /* ---- 背景大图相关 ----
+     ★ v6：暗色蒙版从 .46 降到 .32 —— 大图要「透」出来。
+       文字可读性改由「玻璃层对比补偿」来保证（提高玻璃亮度与高光），
+       而不是靠盖黑。 */
+  --ui-bg-scrim:      .32;   /* 压暗强度（V5.init 的 scrim 也用这个量级）*/
+  --ui-bg-bright:     .88;   /* 大图亮度 */
+  --ui-bg-sat:        .78;   /* 大图饱和度 */
+  --ui-content-veil:  rgba(0, 0, 0, .18);  /* 内容区底衬（v6：从 .26 降下来）*/
+
+  /* ---- 冷色光晕（v6 新增：层次，不是纯黑）----
+     ★ 暗色「高大上」的关键：不是纯黑底 + 一层灰玻璃，
+       而是「冷调渐层」—— 顶部/侧边有极淡的冷蓝光晕，
+       中间深、底部再压一点，形成体积感。 */
+  --ui-glow-cool:     rgba(112, 168, 214, .16);
+  --ui-glow-cool-2:   rgba(96, 138, 196, .10);
+  --ui-glow-warm:     rgba(214, 168, 118, .09);
+
+  /* ---- 字体 ---- */
+  --ui-font: -apple-system, BlinkMacSystemFont, "SF Mono",
+             "PingFang SC", "Helvetica Neue", "Microsoft YaHei", "Source Han Sans SC", sans-serif;
+  --ui-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  /* ---- 字号阶（模块必须用这套，不要各自定义）---- */
+  --ui-fs-xs:   10.5px;
+  --ui-fs-sm:   11.5px;
+  --ui-fs-base: 12.5px;
+  --ui-fs-md:   13.5px;
+  --ui-fs-lg:   15px;
+  --ui-fs-xl:   17px;
+  --ui-fs-2xl:  21px;
+  --ui-fs-3xl:  28px;
+  --ui-lh:      1.6;
+  --ui-lh-tight: 1.35;
+
+  /* ---- 间距阶 ---- */
+  --ui-sp-1: 4px;  --ui-sp-2: 7px;  --ui-sp-3: 10px;
+  --ui-sp-4: 14px; --ui-sp-5: 18px; --ui-sp-6: 24px;
+  --ui-sp-7: 32px; --ui-sp-8: 44px;
+
+  /* ---- 圆角（v6：iOS 大圆角）----
+     ★ 卡片 16-22、按钮 12-14、胶囊全圆 —— iOS 的核心手感。 */
+  --ui-r-sm:  10px;
+  --ui-r:     14px;
+  --ui-r-md:  16px;
+  --ui-r-lg:  22px;
+  --ui-r-xl:  28px;
+  --ui-r-pill: 999px;
+
+  /* ---- L3 材质 ----
+     ★ v6：iOS 26 / visionOS 的毛玻璃 = 强模糊 + 高饱和。
+       之前 saturate(155%) blur(22px) 偏「糊」，现在提高饱和度、加大模糊，
+       同时玻璃底更透 → 观感是「透」而不是「发白的色块」。 */
+  --ui-glass:        saturate(180%) blur(30px);
+  --ui-glass-strong: saturate(190%) blur(42px);
+  --ui-glass-nav:    saturate(185%) blur(38px);
+  --ui-glass-edge:   inset 0 1px 0 rgba(255, 255, 255, .16),
+                      inset 0 -1px 0 rgba(0, 0, 0, .26),
+                      inset 1px 0 0 rgba(255, 255, 255, .05);
+  --ui-glass-sheen:  linear-gradient(135deg, rgba(255,255,255,.10) 0%,
+                                     rgba(255,255,255,.028) 38%, transparent 68%);
+  --ui-shadow-1: 0 1px 2px rgba(0,0,0,.32);
+  --ui-shadow-2: 0 2px 10px rgba(0,0,0,.36), 0 1px 2px rgba(0,0,0,.26);
+  --ui-shadow-3: 0 10px 32px rgba(0,0,0,.44), 0 2px 8px rgba(0,0,0,.28);
+  --ui-shadow-4: 0 26px 70px rgba(0,0,0,.62), 0 8px 22px rgba(0,0,0,.36);
+
+  /* ---- 动效（v6：iOS 弹性缓动）---- */
+  --ui-ease:      cubic-bezier(.32, .72, 0, 1);      /* ★ iOS 主曲线 */
+  --ui-ease-out:  cubic-bezier(.16, 1, .3, 1);
+  --ui-spring:    cubic-bezier(.34, 1.56, .64, 1);
+  --ui-press:     cubic-bezier(.4, 0, .2, 1);
+  --ui-dur:       .22s;
+  --ui-dur-slow:  .38s;
+}
+
+/* ================================================================
+   L1 · 亮色主题 —— ★ v6 完全重新设计（不是把暗色反过来）
+   ================================================================
+   亮色的三个原则：
+   1. **底是纸，不是玻璃**。页面底用高明度暖白/冷白，
+      大图退到「纸后面」（提亮 + 降饱和 + 加白纱），
+      卡片才是「浮在纸上的一张白卡」。
+   2. **文字重新计算**（WCAG，对着实际卡片底色算）：
+      --ui-text   #16202A → 对卡片底 15.9:1，对页面底 14.5:1
+      --ui-text-2 #3D4A56 → 8.3:1 / 8.0:1
+      --ui-text-3 #55636F → 5.6:1 / 5.4:1   ★ 之前 .5C6A77 在页面上只有 4.9
+      --ui-text-4 #5F6B76 → 5.0:1 / 4.8:1   ★ 之前 7E8A94 只有 3.5 左右
+      ★ text-3 / text-4 在浅色玻璃上最容易糊，所以压得比「看起来该有的」更暗。
+   3. **阴影带冷调**（不是死黑），边框用 rgba(0,0,0,.06) 细线。
+   ================================================================ */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --ui-bg:            #EDF1F4;
+  --ui-bg-elev:       #F6F8FA;
+  --ui-bg-sunken:     #E3E8ED;
+
+  /* 亮色卡片 = 纸上的白卡：.72 白 + 细边框 + 柔和阴影 */
+  --ui-surface:       rgba(255, 255, 255, .78);
+  --ui-surface-2:     rgba(255, 255, 255, .94);
+  --ui-surface-solid: #FFFFFF;
+  --ui-overlay:       rgba(24, 34, 42, .34);
+
+  /* ★ 重新计算的文字色 —— 见上方说明 */
+  --ui-text:          #16202A;   /* ≥ 14.5:1 */
+  --ui-text-2:        #3D4A56;   /* ≥  8.0:1 */
+  --ui-text-3:        #55636F;   /* ≥  5.4:1 */
+  --ui-text-4:        #5F6B76;   /* ≥  4.8:1 */
+  --ui-warn-text:     #8A5E12;   /* 警示色当文字（亮底要压深）*/
+  --ui-ok-text:       #1B7A52;
+  --ui-err-text:      #A8321F;
+  /* ★ 2026-12-02 补：信息色/紫色也缺「当文字用」的版本。
+     --ui-info (#17629A) 在亮底够，但为了和其它状态色同一套 API，
+     统一提供 *-text 令牌，模块直接用文字版当 color。 */
+  --ui-info-text:     #17629A;
+  --ui-purple-text:   #5F3EB8;
+  --ui-text-inv:      #FFFFFF;
+
+  --ui-line:          rgba(16, 28, 38, .09);
+  --ui-line-2:        rgba(16, 28, 38, .15);
+  --ui-line-3:        rgba(16, 28, 38, .24);
+
+  /* 状态色在亮背景上要压深才够对比 */
+  --ui-ok:            #0B8159;
+  --ui-err:           #BE3B32;
+  --ui-warn:          #9A5F04;
+  --ui-info:          #17629A;
+  --ui-purple:        #5F3EB8;
+
+  --ui-up:            #C4301F;
+  --ui-down:          #0B8159;
+
+  /* ★ 亮色下的内容区底衬：不是白纱盖住，而是「纸」。
+     之前用 rgba(255,255,255,.34→.52) 的一层白纱压在内容上，
+     结果卡片（也是白）整个糊成一片灰 —— 这是亮色最大的病根。 */
+  --ui-content-veil:  rgba(255, 255, 255, .12);
+
+  /* 亮色玻璃：白纱 + 高饱和模糊（iOS 浅色毛玻璃）*/
+  --ui-glass:        saturate(180%) blur(28px);
+  --ui-glass-strong: saturate(190%) blur(40px);
+  --ui-glass-nav:    saturate(180%) blur(34px);
+  --ui-glass-edge:   inset 0 1px 0 rgba(255, 255, 255, .96),
+                      inset 0 -1px 0 rgba(16, 28, 38, .07),
+                      inset 1px 0 0 rgba(255, 255, 255, .70);
+  --ui-glass-sheen:  linear-gradient(135deg, rgba(255,255,255,.62) 0%,
+                                     rgba(255,255,255,.18) 38%, transparent 68%);
+  /* 亮色阴影：带冷调，不是死黑 */
+  --ui-shadow-1: 0 1px 2px rgba(28, 42, 54, .07);
+  --ui-shadow-2: 0 2px 10px rgba(28, 42, 54, .09), 0 1px 2px rgba(28, 42, 54, .05);
+  --ui-shadow-3: 0 10px 32px rgba(28, 42, 54, .13), 0 2px 8px rgba(28, 42, 54, .07);
+  --ui-shadow-4: 0 26px 70px rgba(28, 42, 54, .20), 0 8px 22px rgba(28, 42, 54, .11);
+
+  /* 亮色下的光晕：极淡的品牌色晕染（暖冷各一）*/
+  --ui-glow-cool:     rgba(96, 148, 200, .10);
+  --ui-glow-cool-2:   rgba(120, 160, 210, .07);
+  --ui-glow-warm:     rgba(214, 168, 118, .07);
+}
+
+/* ================================================================
+   亮色主题下的品牌色 —— 需要压深才够对比
+   （L2 的 t-accent 是给暗色用的；亮色下用 t-accent-lo 更稳）
+   ================================================================ */
+:root[data-theme="light"] {
+  /* ★ v6 亮色：品牌色原样做底 + 深墨字。
+     —— 之前是「品牌色压深到 86% + 白字」→ 实测 1.88~2.16:1，白字看不清。
+     —— 现在：品牌色底 + #16202A 深字 → 实测最差 5.83:1（trading），全部达标。 */
+  --ui-accent-text: color-mix(in srgb, var(--t-accent) 45%, #0C141C);
+  --ui-accent-fill: color-mix(in srgb, var(--t-accent) 92%, #FFFFFF);
+  --ui-on-accent:   #16202A;
+}
+/* 亮色下如果模块给了深色 lo，就直接用它 */
+:root[data-theme="light"][data-accent-set="lo"] {
+  --ui-accent-fill: var(--t-accent-lo);
+  --ui-on-accent:   #FFFFFF;
+}
+
+/* ================================================================
+   自动跟随系统（无 data-theme 时）
+   ================================================================ */
+/* 「跟随系统」必须显式 opt-in（data-theme="auto"）。
+   否则 macOS 默认浅色 → 令牌层切亮色 → 但模块自己的 CSS 还是暗色写法 → 界面花掉。
+   ★ 暗色是本工作台的默认形态：背景大图 + 毛玻璃体系是为暗色设计的。 */
+@media (prefers-color-scheme: light) {
+  :root[data-theme="auto"] {
+    color-scheme: light;
+
+    --ui-bg:            #EDF1F4;
+    --ui-bg-elev:       #F6F8FA;
+    --ui-bg-sunken:     #E3E8ED;
+    --ui-surface:       rgba(255, 255, 255, .78);
+    --ui-surface-2:     rgba(255, 255, 255, .94);
+    --ui-surface-solid: #FFFFFF;
+    --ui-overlay:       rgba(24, 34, 42, .34);
+    --ui-text:          #16202A;
+    --ui-text-2:        #3D4A56;
+    --ui-text-3:        #55636F;
+    --ui-text-4:        #5F6B76;
+    --ui-text-inv:      #FFFFFF;
+    --ui-line:          rgba(16, 28, 38, .09);
+    --ui-line-2:        rgba(16, 28, 38, .15);
+    --ui-line-3:        rgba(16, 28, 38, .24);
+    --ui-ok:            #0B8159;
+    --ui-err:           #BE3B32;
+    --ui-warn:          #9A5F04;
+    --ui-info:          #17629A;
+    --ui-purple:        #5F3EB8;
+    --ui-up:            #C4301F;
+    --ui-down:          #0B8159;
+    --ui-content-veil:  rgba(255, 255, 255, .12);
+    --ui-glass:        saturate(180%) blur(28px);
+    --ui-glass-strong: saturate(190%) blur(40px);
+    --ui-glass-nav:    saturate(180%) blur(34px);
+    --ui-glass-edge:   inset 0 1px 0 rgba(255, 255, 255, .96),
+                       inset 0 -1px 0 rgba(16, 28, 38, .07),
+                       inset 1px 0 0 rgba(255, 255, 255, .70);
+    --ui-glass-sheen:  linear-gradient(135deg, rgba(255,255,255,.62) 0%,
+                                      rgba(255,255,255,.18) 38%, transparent 68%);
+    --ui-shadow-1: 0 1px 2px rgba(28, 42, 54, .07);
+    --ui-shadow-2: 0 2px 10px rgba(28, 42, 54, .09), 0 1px 2px rgba(28, 42, 54, .05);
+    --ui-shadow-3: 0 10px 32px rgba(28, 42, 54, .13), 0 2px 8px rgba(28, 42, 54, .07);
+    --ui-shadow-4: 0 26px 70px rgba(28, 42, 54, .20), 0 8px 22px rgba(28, 42, 54, .11);
+    --ui-glow-cool:     rgba(96, 148, 200, .10);
+    --ui-glow-cool-2:   rgba(120, 160, 210, .07);
+    --ui-glow-warm:     rgba(214, 168, 118, .07);
+    --ui-accent-text: color-mix(in srgb, var(--t-accent) 45%, #0C141C);
+    --ui-accent-fill: color-mix(in srgb, var(--t-accent) 92%, #FFFFFF);
+    --ui-on-accent:   #16202A;
+  }
+}
+
+/* ★ 2026-12-02 修正：「跟随系统」且系统是深色时，扁平层/令牌层必须一起切深色，
+   否则 --ui-text 走暗色、--flat-bg 走浅色 → 浅底白字看不清。 */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    color-scheme: dark;
+
+    --ui-bg:            #0B1013;
+    --ui-bg-elev:       #111A1E;
+    --ui-bg-sunken:     #070C0E;
+    --ui-surface:       rgba(255, 255, 255, .048);
+    --ui-surface-2:     rgba(255, 255, 255, .078);
+    --ui-surface-solid: #131C20;
+    --ui-overlay:       rgba(6, 10, 12, .78);
+    --ui-text:          #EEF3F6;
+    --ui-text-2:        #B4C2CA;
+    --ui-text-3:        #9EADB6;
+    --ui-text-4:        #8A99A3;
+    --ui-text-inv:      #08110F;
+    --ui-line:          rgba(255, 255, 255, .10);
+    --ui-line-2:        rgba(255, 255, 255, .16);
+    --ui-line-3:        rgba(255, 255, 255, .26);
+    --ui-warn-text:     #E8B54A;
+    --ui-ok-text:       #5FD69E;
+    --ui-err-text:      #FF8A7A;
+    --ui-ok:            #0F8F63;
+    --ui-err:           #D4504A;
+    --ui-warn:          #B07A16;
+    --ui-info:          #2E7FBF;
+    --ui-purple:        #8A6BE0;
+    --ui-up:            #D4453A;
+    --ui-down:          #0F8F63;
+    --ui-content-veil:  rgba(0, 0, 0, .10);
+    --ui-glass:        saturate(180%) blur(28px);
+    --ui-glass-strong: saturate(190%) blur(40px);
+    --ui-glass-nav:    saturate(180%) blur(34px);
+    --ui-glass-edge:   inset 0 1px 0 rgba(255, 255, 255, .10),
+                       inset 0 -1px 0 rgba(0, 0, 0, .30),
+                       inset 1px 0 0 rgba(255, 255, 255, .05);
+    --ui-accent:       #35C88A;
+    --ui-accent-hi:    #58DCA1;
+    --ui-accent-lo:    #1E9C67;
+    --ui-accent-soft:  rgba(53, 200, 138, .16);
+    --ui-accent-text:  #58DCA1;
+    --ui-on-accent:    #08110F;
+    --ui-flat:         var(--ui-text-3);
+
+    /* ★ 2026-12-02 图表文字色（暗色主题）
+       --------------------------------------------------------------
+       图表配色（蓝/青/绿/橙/紫/红/灰）在**白底**上要压暗才够对比，
+       但在**暗底**上压暗版就看不见了 —— 需要一套**提亮版**。
+       → 图表文字色用这一组：亮色用压暗版，暗色用提亮版。
+       例：蓝 #005BAC(白底3.4:1) / #6FB6E8(暗底7.2:1) */
+    --chart-text-1:  #6FB6E8;   /* 蓝 */
+    --chart-text-2:  #5BC8DC;   /* 青 */
+    --chart-text-3:  #6FCF97;   /* 绿 */
+    --chart-text-4:  #E8B15C;   /* 橙/金 */
+    --chart-text-5:  #B79BE8;   /* 紫 */
+    --chart-text-6:  #E57A6A;   /* 红 */
+    --chart-text-7:  #A8B4C0;   /* 灰 */
+  }
+}
+
+/* ★ 亮色主题：图表文字色 = 压暗版（≥ 4.5:1） */
+:root, :root[data-theme="light"] {
+  --chart-text-1:  #045C96;
+  --chart-text-2:  #046A80;
+  --chart-text-3:  #046B44;
+  --chart-text-4:  #8A5205;
+  --chart-text-5:  #5B2CB0;
+  --chart-text-6:  #96081F;
+  --chart-text-7:  #3A424E;
+}
+
+
+/* ================================================================
+   通用语义工具类（所有模块共用，不要重复写）
+   ================================================================ */
+.ui-ok     { color: var(--ui-ok); }
+.ui-err    { color: var(--ui-err); }
+.ui-warn   { color: var(--ui-warn); }
+.ui-info   { color: var(--ui-info); }
+.ui-muted  { color: var(--ui-text-3); }
+.ui-faint  { color: var(--ui-text-4); }
+
+.ui-tag {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: var(--ui-r-sm);
+  font-size: var(--ui-fs-xs); line-height: 1.6;
+  background: var(--ui-surface-2);
+  border: 1px solid var(--ui-line);
+  color: var(--ui-text-3);
+  white-space: nowrap;
+}
+.ui-tag.ok     { background: var(--ui-ok-soft);     border-color: var(--ui-ok-line);     color: var(--ui-ok); }
+.ui-tag.err    { background: var(--ui-err-soft);    border-color: var(--ui-err-line);    color: var(--ui-err); }
+.ui-tag.warn   { background: var(--ui-warn-soft);   border-color: var(--ui-warn-line);   color: var(--ui-warn); }
+.ui-tag.info   { background: var(--ui-info-soft);   border-color: var(--ui-info-line);   color: var(--ui-info); }
+.ui-tag.purple { background: var(--ui-purple-soft); border-color: var(--ui-purple-line); color: var(--ui-purple); }
+.ui-tag.accent { background: var(--ui-accent-soft); border-color: var(--ui-accent-line); color: var(--ui-accent-text); }
+
+/* 涨 / 跌 —— 中国市场惯例 */
+.ui-up   { color: var(--ui-up); }
+.ui-down { color: var(--ui-down); }
+
+/* ================================================================
+   ★ L2 · 主题表（THEME MAP）
+   —— 13 个模块的品牌色。改这里就能整体换色。
+   —— 命名规则：模块 id → 一套 {accent, accent-hi, accent-lo, bg-1, bg-2, ink}
+   —— 色相分布刻意错开（相邻模块不同色相），避免整个工作台「一片绿」
+   ============================================================
+    plant       嫩叶绿   #9BD77A   ← 生命
+    health      医疗青绿 #6ED6A8   ← 洁净 / 专业
+    travel      湖蓝青   #5FC9C0   ← 开阔
+    schedule    草绿     #8FCF6B   ← 日常 / 轻快
+    finance     鎏金     #D4B06A   ← 财富
+    trading     交易蓝   #4C9FE8   ← 金融（中国市场红绿另走 --ui-up/down）
+    fortune     星紫     #B49AEC   ← 玄秘
+    meeting     青蓝     #3ED9D0   ← 会议
+    news        琥珀橙   #F0A05A   ← 资讯 / 温暖
+    imagegen    天蓝     #31C8F0   ← 创造
+    manju       珊瑚橙   #FFA94D   ← 动画
+    handwriting 钢笔蓝   #8FB8FF   ← 手写
+    hub         主绿     #12B96A   ← 工作台主色
+   ============================================================ */
+
+/* ================================================================
+   主题切换按钮（模块顶栏共用）
+   —— 放在 L1/L2/L3 之后，因为它要用到这三层的变量
+   ================================================================ */
+.v5-theme-btn,
+[data-v5-theme-btn] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--ui-r-sm);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--ui-text-2);
+  background: var(--ui-surface-2);
+  border: 1px solid var(--ui-line-2);
+  box-shadow: var(--ui-shadow-1), inset 0 1px 0 rgba(255,255,255,.14);
+  /* ★ 2026-12-02：主题按钮必须浮在背景层之上。
+     .v5-backdrop 是 fixed + z-index:1 的背景层，按钮没有 z-index 时
+     会被它挡住 → 「看得见但点不动」。实测 6 个模块中招。 */
+  position: relative;
+  z-index: 60;
+  transition: background var(--ui-dur) var(--ui-ease),
+              color var(--ui-dur) var(--ui-ease),
+              border-color var(--ui-dur) var(--ui-ease),
+              transform var(--ui-dur) var(--ui-spring);
+  -webkit-tap-highlight-color: transparent;
+}
+.v5-theme-btn:hover,
+[data-v5-theme-btn]:hover {
+  color: var(--ui-accent-text);
+  background: var(--ui-accent-soft);
+  border-color: var(--ui-accent-line);
+  transform: translateY(-1px);
+}
+.v5-theme-btn:focus-visible,
+[data-v5-theme-btn]:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+/* ★ iOS 按压反馈：轻微 scale(.96) */
+.v5-theme-btn:active,
+[data-v5-theme-btn]:active { transform: scale(.94); }
+
+/* ================================================================
+   ★ 舞台模式（工作台 iframe 内，工作台切亮色时生效）
+   —— 方案 A：模块舞台不切亮，改为「去大图 + 纯深底 + 卡片玻璃」
+   —— 理由：玻璃效果只在深色上成立；浅色玻璃 + 深色大图 = 灰蒙蒙。
+   —— 浅色玻璃 + 深色大图 = 灰蒙蒙，所以宁可去大图也不要硬凑浅色。
+   ================================================================ */
+:root.stage-plain {
+  /* 舞台里强制暗色语义（即使宿主是亮色）*/
+  color-scheme: dark;
+}
+/* 去掉背景大图与其上的压暗层 */
+:root.stage-plain .v5-backdrop {
+  background-image: none !important;
+  background: var(--ui-bg) !important;
+  animation: none !important;
+}
+:root.stage-plain .v5-backdrop::before,
+:root.stage-plain .v5-backdrop::after {
+  content: none !important;
+}
+/* 网格与暗角也一并收掉，避免残留「氛围感」造成割裂 */
+:root.stage-plain .v5-grid {
+  opacity: 0 !important;
+}
+:root.stage-plain .v5-vignette {
+  background: none !important;
+}
+/* 页面底色改成纯深底 */
+:root.stage-plain body {
+  background: var(--ui-bg) !important;
+}
+/* 内容区不再是大图上的玻璃，改成纯色分层 */
+:root.stage-plain .wrap,
+:root.stage-plain .content,
+:root.stage-plain .main {
+  background: var(--ui-bg) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}

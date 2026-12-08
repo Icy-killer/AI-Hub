@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="schedule" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>个人行程</title>
+<!-- ★ v5 统一令牌（配色唯一真源）-->
+<link rel="stylesheet" href="/v5-tokens.css?v=8">
+<link rel="stylesheet" href="/v5-themes.css?v=8">
+<link rel="stylesheet" href="/v5-core.css?v=8">
+<link rel="stylesheet" href="/v5-chart.css?v=8">
+<!-- ★ v5 统一流式 AI 组件 -->
+<link rel="stylesheet" href="/v5-ai.css?v=8">
+<link rel="stylesheet" href="/style.css?v=7">
+<link rel="icon" href="/favicon.png">
+</head>
+<body data-module="schedule" data-theme="dark">
+<!-- ★ v5 主题切换（暗/亮）-->
+<button class="v5-theme-btn" data-v5-theme-btn title="切换明暗" aria-label="切换明暗">🌗</button>
+
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <div class="brand-logo">历</div>
+      <div>
+        <div class="brand-name">个人行程</div>
+        <div class="brand-sub">日程 · 待办 · 关联</div>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="nav-i on" data-view="today"><span class="ni">◈</span>今天聚焦</button>
+      <button class="nav-i" data-view="calendar"><span class="ni">▤</span>日历视图</button>
+      <button class="nav-i" data-view="todo"><span class="ni">✓</span>待办清单</button>
+      <button class="nav-i" data-view="prep"><span class="ni">◐</span>会前准备</button>
+      <button class="nav-i" data-view="remind"><span class="ni">◔</span>智能提醒</button>
+      <button class="nav-i" data-view="contact"><span class="ni">☺</span>联系人 / 亲戚</button>
+      <button class="nav-i" data-view="advisor"><span class="ni">历</span>AI 行程管家</button>
+      <button class="nav-i" data-view="source"><span class="ni">⛁</span>数据来源</button>
+    </nav>
+    <div class="side-foot">
+      <button class="btn block" id="btnInbox">⤓ 收件箱</button>
+      <button class="btn block" id="btnSync">↻ 同步</button>
+      <div class="side-note" id="sideNote">本地日历 · 会议纪要 · AI</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <div class="top-l">
+        <h1 id="topTitle">今天</h1>
+        <div class="top-sub" id="topSub"></div>
+      </div>
+      <div class="top-r">
+        <div class="v5-search" style="width:min(320px,34vw)">
+          <span class="vs-icon">⌕</span>
+          <input id="searchInput" placeholder="搜日程 / 待办 / 会议纪要…" autocomplete="off">
+          <button class="vs-clear" id="searchClear" hidden title="清空">✕</button>
+        </div>
+        <button class="btn" id="btnSearch">搜索</button>
+        <input class="input" id="askInput" placeholder="跟我说说你的日程…">
+        <button class="btn" id="btnAsk">问 AI</button>
+      </div>
+    </header>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-bg" data-close="1"></div>
+  <div class="modal-box">
+    <div class="modal-head">
+      <div class="modal-title" id="modalTitle">标题</div>
+      <button class="icon-btn" id="modalClose">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="/vendor/echarts.min.js"></script>
+<script src="/v5-chart.js"></script>
+<script src="/v5-ai.js"></script>
+<script src="/v5-calendar.js"></script>
+<script src="/v5-runtime.js?v=7"></script>
+<script src="/app.js?v=7"></script>
+<script src="/v5-theme.js?v=7"></script>
+</body>
+</html>

@@ -1,0 +1,859 @@
+/* ============================================================
+   文档美化 · 前端
+   ============================================================ */
+'use strict';
+
+const S = {
+  view: 'upload',
+  meta: null,
+  taskId: 0,
+  files: [],          // 待上传的文件
+  uploaded: null,     // 上传后的解析结果
+  styleKey: 'business',
+  audience: 'leader',
+  outFormat: 'pptx',
+  antiAi: true,
+  result: null,       // 生成结果
+  reviews: null,      // AI 检验结果
+  busy: false,
+};
+
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = (s) => String(s == null ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+const VIEWS = {
+  upload:    { title: '上传材料', sub: 'PPT / Word / Excel / 文字 → 更美观的成品' },
+  style:     { title: '选择风格', sub: '6 种预设，配色 / 字体 / 版式都不一样' },
+  audience:  { title: '汇报对象', sub: '对象决定内容逻辑，三套提纲完全不同' },
+  result:    { title: '生成结果', sub: '分页预览 · 下载' },
+  inspect:   { title: 'AI 检验', sub: '逐页截图 → 多模态模型找排版问题' },
+  anti:      { title: '反 AI 痕迹', sub: '黑名单清洗 · 改写 · 打分' },
+  history:   { title: '历史', sub: '所有生成记录' },
+};
+
+// ================================================================
+// 工具
+// ================================================================
+function toast(msg, kind) {
+  const el = document.createElement('div');
+  el.className = 'db-toast';
+  if (kind === 'err') el.style.borderColor = 'var(--ui-err)';
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; }, 3200);
+  setTimeout(() => el.remove(), 3600);
+}
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const ct = r.headers.get('content-type') || '';
+  if (!ct.includes('json')) {
+    const t = await r.text();
+    throw new Error(t.slice(0, 300) || ('HTTP ' + r.status));
+  }
+  const j = await r.json();
+  if (!r.ok) throw new Error((j.detail || j.error || ('HTTP ' + r.status)));
+  return j;
+}
+
+function bytes(n) {
+  if (!n) return '0 B';
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1048576).toFixed(1) + ' MB';
+}
+
+// ================================================================
+// 初始化
+// ================================================================
+async function init() {
+  try {
+    S.meta = await api('/api/meta');
+  } catch (e) {
+    $('#content').innerHTML = '<div class="db-note err">读不到服务元信息：' + esc(e.message) + '</div>';
+    return;
+  }
+  renderEnv();
+  bindNav();
+  render();
+}
+
+// ---- 环境探测显示 ----
+function renderEnv() {
+  const env = (S.meta && S.meta.env) || {};
+  const ok = (b) => b ? '<span class="ok">✓</span>' : '<span class="no">✕</span>';
+  const rows = [
+    ['渲染器', env.renderer + (env.renderer === 'none' ? '' : '')],
+    ['soffice', ok(env.soffice)],
+    ['qlmanage', ok(env.qlmanage)],
+    ['playwright', ok(env.playwright)],
+  ];
+  $('#envBox').innerHTML =
+    '<b>环境</b><br>' +
+    rows.map(r => `${r[0]} ${r[1]}`).join('<br>') +
+    (env.note ? '<br><span style="opacity:.8">' + esc(env.note) + '</span>' : '');
+}
+
+// ---- 导航 ----
+function bindNav() {
+  $$('.db-nav .nav-i').forEach(b => {
+    b.addEventListener('click', () => {
+      $$('.db-nav .nav-i').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      S.view = b.dataset.view;
+      render();
+    });
+  });
+}
+
+function go(view) {
+  const b = $$('.db-nav .nav-i').find(x => x.dataset.view === view);
+  if (b) b.click();
+}
+
+// ================================================================
+// 渲染主区
+// ================================================================
+function render() {
+  const v = VIEWS[S.view] || VIEWS.upload;
+  $('#topTitle').textContent = v.title;
+  $('#topSub').textContent = v.sub;
+  const c = $('#content');
+  const fn = {
+    upload: viewUpload, style: viewStyle, audience: viewAudience,
+    result: viewResult, inspect: viewInspect, anti: viewAnti,
+    history: viewHistory,
+  }[S.view];
+  c.innerHTML = fn ? fn() : '';
+  bindView();
+}
+
+// ================================================================
+// 视图 1：上传
+// ================================================================
+/* ★ v14（2026-12-02）三步向导：把「上传 + 风格 + 汇报对象」并成一页。
+   用户原来要在三个标签间来回跳，还不知道要按什么顺序。
+   现在一页里从上到下：① 上传 → ② 风格 → ③ 汇报对象 → 出稿。 */
+function viewUpload() {
+  const inp = S.meta.inputs || [];
+  const _auds = (S.meta && S.meta.audiences) || [];
+  const curAud = _auds.find(a => a.key === S.audience) || {};
+  return `
+  <div class="db-card">
+    <h3>上传原始材料</h3>
+    <p class="db-hint">支持 ${inp.join(' / ')}，最大 ${S.meta.max_upload_mb}MB。
+       上传后会解析出标题层级、段落、表格和图表数据，保留原语义结构。</p>
+    <div class="db-drop" id="drop">
+      <div class="db-ico">⬆</div>
+      <div class="db-t">把文件拖到这里，或点击选择</div>
+      <div class="db-s">${inp.join(' · ')}</div>
+      <input type="file" id="fileInput" multiple accept="${inp.join(',')}">
+    </div>
+    <div class="db-filelist" id="fileList"></div>
+    <div class="db-actions">
+      <button class="db-btn primary" id="btnUpload" ${S.files.length ? '' : 'disabled'}>
+        解析并上传
+      </button>
+      <span style="font-size:12px;color:var(--ink-3)" id="upHint"></span>
+    </div>
+  </div>
+
+  ${S.uploaded ? uploadResultCard() : ''}
+
+  <div class="db-card">
+    <h3>输出格式</h3>
+    <p class="db-hint">可以选与输入相同的格式，也可以交叉输出。</p>
+    <div class="db-grid g4" id="fmtGrid">
+      ${(S.meta.out_formats || []).map(f => `
+        <label class="db-radio" style="padding:9px 12px;border:1px solid var(--line-1);
+               border-radius:var(--radius-sm);background:var(--ui-surface-2)">
+          <input type="radio" name="ofmt" value="${f.key}" ${f.key === S.outFormat ? 'checked' : ''}>
+          <span>${esc(f.name)}</span>
+          <span style="margin-left:auto;font-size:10.5px;color:var(--ink-4)">.${f.key}</span>
+        </label>`).join('')}
+    </div>
+  </div>
+
+  <div class="db-card">
+    <h3>反 AI 痕迹</h3>
+    <p class="db-hint">开启后会真的改写文字（AI 改写 + 规则二次清洗），
+       并给出 0-100 的「AI 味」评分。</p>
+    <label class="db-radio">
+      <input type="checkbox" id="chkAnti" ${S.antiAi ? 'checked' : ''}>
+      <span>执行反 AI 痕迹改写与检测</span>
+    </label>
+    <div style="margin-top:10px;font-size:11.5px;color:var(--ink-3);line-height:1.8">
+      黑名单 ${S.meta.anti_ai.jargon_count} 个企业黑话 ·
+      ${S.meta.anti_ai.empty_adj_count} 个空洞形容词 ·
+      ${S.meta.anti_ai.pattern_count} 条模板句式 ·
+      单句上限 ${S.meta.anti_ai.max_sentence_chars} 字
+    </div>
+  </div>
+
+  <!-- ★ v14：三步向导的第 ② 步：风格（并进本页） -->
+  ${S.uploaded ? `
+  <div class="db-card db-step">
+    <div class="db-stepno">②</div>
+    <h3>选视觉风格</h3>
+    <p class="db-hint">每种风格的配色、字体、版式参数、图表样式都不同 —— 不是换个主色。</p>
+    <div class="db-styles">
+      ${((S.meta && S.meta.styles) || []).map(st => `
+        <button class="db-style ${st.key === S.styleKey ? 'on' : ''}" data-style="${st.key}">
+          <div class="db-sw">
+            ${(st.swatches || []).map(c => `<i style="background:${c}"></i>`).join('')}
+          </div>
+          <div class="db-sinfo">
+            <div class="db-sname">${esc(st.name)}</div>
+            <div class="db-ssum">${esc(st.summary)}</div>
+            <div class="db-stags">
+              <span class="db-stag">${esc(st.ratio)}</span>
+              <span class="db-stag">${esc(st.font_title)}</span>
+              <span class="db-stag">${st.audience_hint === 'leader' ? '偏对领导' :
+                   st.audience_hint === 'peer' ? '偏对平级' : '偏对下级'}</span>
+            </div>
+          </div>
+        </button>`).join('')}
+    </div>
+  </div>
+
+  <!-- ★ v14：三步向导的第 ③ 步：汇报对象 + 出稿 -->
+  <div class="db-card db-step">
+    <div class="db-stepno">③</div>
+    <h3>讲给谁听？</h3>
+    <p class="db-hint">★ 对象决定内容逻辑 —— 三套提纲结构完全不同，
+       生成时严格按这个顺序，不会增减。</p>
+    <div class="db-auds">
+      ${((S.meta && S.meta.audiences) || []).map(a => `
+        <button class="db-aud ${a.key === S.audience ? 'on' : ''}" data-aud="${a.key}">
+          <div class="db-an">${esc(a.name)}</div>
+          <div class="db-as">${esc(a.summary)}</div>
+          <ol>${(a.sections || []).map(x => `<li>${esc(x.title)}</li>`).join('')}</ol>
+          <div class="db-badge">
+            ${a.has_gantt ? '含甘特图 · ' : ''}${a.chart_count} 个图表页
+          </div>
+        </button>`).join('')}
+    </div>
+
+    <div class="db-outline-head">${esc(curAud.name || '')} 的提纲</div>
+    <div class="db-outline">
+      ${(curAud.sections || []).map((x, i) => `
+        <div class="db-ol">
+          <span class="n">${i + 1}</span>
+          <span class="t">${esc(x.title)}</span>
+          <span class="k">${esc(x.need)}</span>
+        </div>`).join('')}
+    </div>
+
+    <div class="db-actions">
+      <button class="db-btn primary" id="btnGenerate" ${S.busy ? 'disabled' : ''}>
+        ${S.busy ? '生成中…' : '✨ 生成美化成品'}
+      </button>
+      <span style="font-size:12px;color:var(--ink-3)">
+        生成后会逐页截图，再让 AI 检验排版有没有挤、有没有重叠
+      </span>
+    </div>
+  </div>` : ''}`;
+}
+
+function uploadResultCard() {
+  const u = S.uploaded;
+  const st = u.stats || {};
+  const statRows = Object.entries(st)
+    .filter(([, v]) => typeof v === 'number')
+    .map(([k, v]) => `<span class="db-filechip">${esc(k)} <b>${v}</b></span>`).join('');
+  return `
+  <div class="db-card">
+    <h3>${esc(u.title || u.name)}</h3>
+    <p class="db-hint">解析完成，下一步选风格和汇报对象。</p>
+    <div class="db-filelist">${statRows}
+      <span class="db-filechip">${esc(u.name)} · ${bytes(u.size)}</span>
+    </div>
+    <details style="margin-top:12px">
+      <summary style="cursor:pointer;font-size:12.5px;color:var(--ink-2)">
+        看解析出的结构（标题树 / 正文摘要）
+      </summary>
+      <div style="margin-top:10px;font-size:12px;color:var(--ink-2);line-height:1.75;
+                  white-space:pre-wrap;max-height:320px;overflow:auto;
+                  background:var(--ui-surface-2);border:1px solid var(--line-1);
+                  border-radius:var(--radius-sm);padding:12px">
+${esc((u.preview || '').slice(0, 4000))}
+      </div>
+    </details>
+    <div class="db-actions">
+      <span style="font-size:12.5px;color:var(--ui-ok)">✓ 解析完成，继续往下选风格 ↓</span>
+    </div>
+  </div>`;
+}
+
+// ================================================================
+// 视图 2：风格
+// ================================================================
+function viewStyle() {
+  const styles = (S.meta && S.meta.styles) || [];
+  return `
+  <div class="db-card">
+    <h3>选择视觉风格</h3>
+    <p class="db-hint">每种风格的配色、字体、版式参数、图表样式都不同 —— 不是换个主色。</p>
+    <div class="db-styles">
+      ${styles.map(s => `
+        <button class="db-style ${s.key === S.styleKey ? 'on' : ''}" data-style="${s.key}">
+          <div class="db-sw">
+            ${(s.swatches || []).map(c => `<i style="background:${c}"></i>`).join('')}
+          </div>
+          <div class="db-sinfo">
+            <div class="db-sname">${esc(s.name)}</div>
+            <div class="db-ssum">${esc(s.summary)}</div>
+            <div class="db-stags">
+              <span class="db-stag">${esc(s.ratio)}</span>
+              <span class="db-stag">${esc(s.font_title)}</span>
+              <span class="db-stag">${s.audience_hint === 'leader' ? '偏对领导' :
+                   s.audience_hint === 'peer' ? '偏对平级' : '偏对下级'}</span>
+            </div>
+          </div>
+        </button>`).join('')}
+    </div>
+    <div class="db-actions">
+      <button class="db-btn primary" id="btnNextAud">下一步：选汇报对象 →</button>
+      ${S.uploaded ? '' : '<span style="font-size:12px;color:var(--ink-3)">先上传文件才能生成</span>'}
+    </div>
+  </div>`;
+}
+
+// ================================================================
+// 视图 3：汇报对象
+// ================================================================
+function viewAudience() {
+  const auds = (S.meta && S.meta.audiences) || [];
+  return `
+  <div class="db-card">
+    <h3>这份材料讲给谁听？</h3>
+    <p class="db-hint">★ 对象决定内容逻辑 —— 三套提纲结构完全不同，下面是各自的页面序列，
+       生成时严格按这个顺序，不会增减。</p>
+    <div class="db-auds">
+      ${auds.map(a => `
+        <button class="db-aud ${a.key === S.audience ? 'on' : ''}" data-aud="${a.key}">
+          <div class="db-an">${esc(a.name)}</div>
+          <div class="db-as">${esc(a.summary)}</div>
+          <ol>${(a.sections || []).map(s => `<li>${esc(s.title)}</li>`).join('')}</ol>
+          <div class="db-badge">
+            ${a.has_gantt ? '含甘特图 · ' : ''}${a.chart_count} 个图表页
+          </div>
+        </button>`).join('')}
+    </div>
+  </div>
+
+  <div class="db-card">
+    <h3>${esc((auds.find(a => a.key === S.audience) || {}).name || '')} 的提纲</h3>
+    <p class="db-hint">每一页要回答的问题（AI 会照着这个从原文里找答案，
+       找不到就写「原文未提及」，不会编）。</p>
+    <div class="db-outline">
+      ${(((auds.find(a => a.key === S.audience) || {}).sections) || []).map((s, i) => `
+        <div class="db-ol">
+          <span class="n">${i + 1}</span>
+          <span class="t">${esc(s.title)}</span>
+          <span class="k">${esc(s.need)}</span>
+        </div>`).join('')}
+    </div>
+    <div class="db-actions">
+      <button class="db-btn primary" id="btnGenerate">${S.busy ? '生成中…' : '生成美化成品'}</button>
+      <button class="db-btn" id="btnBackStyle">← 回风格</button>
+    </div>
+  </div>`;
+}
+
+// ================================================================
+// 视图 4：结果
+// ================================================================
+function viewResult() {
+  if (!S.result) {
+    return `<div class="db-empty"><div class="ico">▤</div>
+      还没有生成结果。<br>先上传材料、选风格和汇报对象。</div>`;
+  }
+  const r = S.result;
+  const aa = r.anti_ai || {};
+  return `
+  <div class="db-card">
+    <h3>${esc(r.out_name || '成品')}</h3>
+    <p class="db-hint">
+      ${esc((S.meta.styles.find(s => s.key === r.style) || {}).name || '')} ·
+      ${esc((S.meta.audiences.find(a => a.key === r.audience) || {}).name || '')} ·
+      ${r.page_count} 页 · ${bytes(r.out_size)} · ${r.duration_ms} ms
+      ${r.ai_used ? ' · <span style="color:var(--ui-ok)">AI 重排</span>'
+                 : ' · <span style="color:var(--ui-warn)">规则兜底（AI 不可用）</span>'}
+    </p>
+    ${r.fallback_reason ? `<div class="db-note warn">AI 重排失败，已用规则兜底：${esc(r.fallback_reason)}</div>` : ''}
+    <div class="db-actions">
+      <a class="db-btn primary" href="${r.download_url}" download>下载 ${esc(r.out_format.toUpperCase())}</a>
+      ${r.out_format === 'html' ? `<a class="db-btn" href="/api/preview?task_id=${r.task_id}" target="_blank">在线预览</a>` : ''}
+      <button class="db-btn" id="btnToInspect">让 AI 检验 →</button>
+      <button class="db-btn" id="btnRegen">重新生成</button>
+    </div>
+  </div>
+
+  ${aa.enabled ? `
+  <div class="db-card">
+    <h3>反 AI 痕迹</h3>
+    <div class="db-score">
+      <div class="db-num ${aa.score >= 85 ? '' : aa.score >= 70 ? 'mid' : 'low'}">${aa.score}</div>
+      <div class="db-meta">
+        <div class="t">AI 味评分（0-100，越高越像人写的）</div>
+        <div class="s">已改写 ${aa.rewrite_count} 处${(aa.hits || []).length ? '，命中 ' + aa.hits.length + ' 类问题' : '，未命中黑名单'}</div>
+        <div class="db-bar"><i style="width:${aa.score}%"></i></div>
+      </div>
+    </div>
+    ${(aa.hits || []).length ? `<div class="db-hits">
+      ${aa.hits.slice(0, 24).map(h => `<span class="db-hit">${esc(h.word || h.find || '')}
+        ${h.advice ? `<span class="adv">${esc(h.advice)}</span>` : ''}</span>`).join('')}
+    </div>` : ''}
+    ${(aa.rewrites || []).length ? `
+      <div style="margin-top:14px">
+        <div style="font-size:12.5px;color:var(--ink-2);margin-bottom:9px">改写前后对比</div>
+        ${aa.rewrites.slice(0, 4).map(w => `
+          <div class="db-diff" style="margin-bottom:10px">
+            <div class="db-diffbox before"><div class="lbl">改写前</div>${esc(w.before)}</div>
+            <div class="db-diffbox after"><div class="lbl">改写后</div>${esc(w.after)}</div>
+          </div>`).join('')}
+      </div>` : ''}
+  </div>` : ''}
+
+  <div class="db-card">
+    <h3>页面预览</h3>
+    <p class="db-hint">按对象重组后的 ${r.page_count} 页内容。点右侧看逐页细节。</p>
+    <div class="db-result">
+      <div class="db-pages">
+        ${(r.pages || []).map((p, i) => `
+          <div class="db-page" data-page="${i}">
+            <div class="db-pmeta">
+              <span class="db-pnum">${i + 1}</span>
+              <span class="db-pname">${esc(p.title || '')}</span>
+            </div>
+            <div style="padding:8px 9px;font-size:10.5px;color:var(--ink-4)">
+              ${esc((p.kind || ''))}
+            </div>
+          </div>`).join('')}
+      </div>
+      <div id="pageDetail"></div>
+    </div>
+  </div>`;
+}
+
+// ================================================================
+// 视图 5：AI 检验
+// ================================================================
+function viewInspect() {
+  const rv = S.reviews;
+  if (!rv) {
+    return `
+    <div class="db-card">
+      <h3>AI 追加检验</h3>
+      <p class="db-hint">流程：渲染成逐页图片 → 多模态模型逐张看 → 列出排版问题 + 建议修法。</p>
+      <div class="db-note">
+        检验的是**真实渲染结果**（macOS qlmanage 逐页渲染 PPTX），
+        所以「文字相互挤占」这类问题只有真图才看得出来。
+      </div>
+      <div class="db-actions">
+        <button class="db-btn primary" id="btnInspect">开始检验</button>
+        <button class="db-btn" id="btnInspectNoAI">只渲染截图，不调 AI</button>
+      </div>
+    </div>`;
+  }
+  const total = rv.total_issues || 0;
+  return `
+  <div class="db-card">
+    <h3>检验结果</h3>
+    <p class="db-hint">
+      渲染器 ${esc(rv.renderer || '-')} ·
+      ${(rv.results || []).length} 页 ·
+      共 ${total} 个问题 ·
+      ${rv.duration_ms || 0} ms
+    </p>
+    ${rv.degraded ? `<div class="db-note warn">${esc(rv.note)}</div>` : ''}
+    ${rv.note && !rv.degraded ? `<div class="db-note">${esc(rv.note)}</div>` : ''}
+    <div class="db-actions">
+      <button class="db-btn" id="btnInspect">重新检验</button>
+    </div>
+  </div>
+
+  ${(rv.results || []).map(pg => `
+    <div class="db-review">
+      <div class="db-rhead">
+        <span class="db-rn">第 ${pg.page_index} 页 · ${esc(pg.page_title || '')}</span>
+        <span class="db-rbadge ${esc(pg.status)}">${esc(pg.status)}</span>
+        ${pg.ai_used ? '<span class="db-rbadge ok">AI 看过了</span>' : ''}
+        <span class="db-rsum">${esc(pg.verdict || '')}</span>
+      </div>
+      <div class="db-rbody">
+        ${pg.thumb_path || pg.shot_path ? `
+          <div class="db-rshot">
+            <img src="${esc(pg.shot_path || pg.thumb_path)}" alt="第 ${pg.page_index} 页">
+            ${(pg.issues || []).map(it => {
+              const b = it.box || {};
+              if (!b.w || !b.h) return '';
+              const cls = it.severity === 'high' ? '' : it.severity === 'medium' ? 'med' : 'low';
+              return `<div class="db-box ${cls}" style="left:${b.x * 100}%;top:${b.y * 100}%;
+                      width:${b.w * 100}%;height:${b.h * 100}%"></div>`;
+            }).join('')}
+          </div>` : '<div class="db-rshot" style="padding:24px;text-align:center;color:var(--ink-4);font-size:12px">无截图</div>'}
+        <div class="db-rissues">
+          ${(pg.issues || []).length ? (pg.issues || []).map(it => `
+            <div class="db-iss ${esc(it.severity || '')}">
+              <div class="db-ip">
+                <span class="db-icat">${esc(it.category || '')}</span>
+                <span style="opacity:.7;font-size:10.5px">${esc(it.severity || '')}</span>
+                ${esc(it.problem || '')}
+              </div>
+              ${it.fix ? `<div class="db-if"><b>建议改法：</b>${esc(it.fix)}</div>` : ''}
+            </div>`).join('') :
+            '<div style="font-size:12.5px;color:var(--ink-3)">这页没发现排版问题。</div>'}
+          ${pg.error ? `<div class="db-iss"><div class="db-ip">${esc(pg.error)}</div></div>` : ''}
+        </div>
+      </div>
+    </div>`).join('')}`;
+}
+
+// ================================================================
+// 视图 6：反 AI 味（单独试）
+// ================================================================
+function viewAnti() {
+  const a = (S.meta && S.meta.anti_ai) || {};
+  return `
+  <div class="db-card">
+    <h3>反 AI 痕迹 · 试一试</h3>
+    <p class="db-hint">贴一段 AI 写的文字，看检测报告和改写效果。</p>
+    <textarea class="db-textarea" id="antiText" placeholder="例如：我们希望通过赋能团队，打通闭环，进一步聚焦发力，实现业务的全方位多维度提升。"></textarea>
+    <div class="db-actions">
+      <button class="db-btn primary" id="btnAntiCheck">检测并改写</button>
+      <button class="db-btn" id="btnAntiSample">用示例</button>
+    </div>
+  </div>
+
+  <div class="db-card">
+    <h3>规则清单</h3>
+    <p class="db-hint">改写是真的在做，不只是标出来。</p>
+    <div style="font-size:12.5px;color:var(--ink-2);line-height:1.9">
+      <div style="margin-bottom:10px">
+        <b>禁用词（${a.jargon_count}）</b>：
+        ${(a.sample_jargon || []).map(x => `<span class="db-filechip">${esc(x[0])} → ${esc(x[1])}</span>`).join(' ')}
+      </div>
+      <div style="margin-bottom:10px">
+        <b>空洞形容词（${a.empty_adj_count}）</b>：显著、全面、深刻、极大、充分、大力、卓有成效、成效显著、效果明显…
+      </div>
+      <div style="margin-bottom:10px">
+        <b>模板句式（${a.pattern_count}）</b>：不仅…而且… / 通过…从而… / 具有…性 / 进一步+动词 /
+        对…进行… / 值得注意的… / 首先·其次·最后 / 一是·二是·三是
+      </div>
+      <div>
+        <b>长度约束</b>：单句 ≤ ${a.max_sentence_chars} 字，单段 ≤ ${a.max_para_chars} 字，
+        超了自动断句／拆段。
+      </div>
+    </div>
+  </div>
+
+  <div id="antiResult"></div>`;
+}
+
+// ================================================================
+// 视图 7：历史
+// ================================================================
+function viewHistory() {
+  return `
+  <div class="db-card">
+    <h3>历史记录</h3>
+    <p class="db-hint" id="histHint">加载中…</p>
+    <table class="db-hist" id="histTable"></table>
+  </div>`;
+}
+
+// ================================================================
+// 事件绑定
+// ================================================================
+function bindView() {
+  // ---- 上传 ----
+  const drop = $('#drop');
+  if (drop) {
+    const input = $('#fileInput');
+    drop.addEventListener('click', () => input.click());
+    input.addEventListener('change', () => { addFiles(Array.from(input.files)); input.value = ''; });
+    ['dragenter', 'dragover'].forEach(ev =>
+      drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev =>
+      drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => {
+      addFiles(Array.from((e.dataTransfer || {}).files || []));
+    });
+  }
+  const bu = $('#btnUpload');
+  if (bu) bu.addEventListener('click', doUpload);
+  const bn = $('#btnNextStyle');
+  if (bn) bn.addEventListener('click', () => go('style'));
+
+  // ---- 输出格式 ----
+  $$('input[name=ofmt]').forEach(r => r.addEventListener('change', () => {
+    S.outFormat = r.value;
+  }));
+  const ca = $('#chkAnti');
+  if (ca) ca.addEventListener('change', () => { S.antiAi = ca.checked; });
+
+  // ---- 风格 ----
+  $$('[data-style]').forEach(b => b.addEventListener('click', () => {
+    S.styleKey = b.dataset.style;
+    render();
+  }));
+  const bns = $('#btnNextAud');
+  if (bns) bns.addEventListener('click', () => go('audience'));
+
+  // ---- 对象 ----
+  $$('[data-aud]').forEach(b => b.addEventListener('click', () => {
+    S.audience = b.dataset.aud;
+    render();
+  }));
+  const bbs = $('#btnBackStyle');
+  if (bbs) bbs.addEventListener('click', () => go('style'));
+  const bg = $('#btnGenerate');
+  if (bg) bg.addEventListener('click', doGenerate);
+
+  // ---- 结果 ----
+  const bt = $('#btnToInspect');
+  if (bt) bt.addEventListener('click', () => go('inspect'));
+  const br = $('#btnRegen');
+  if (br) br.addEventListener('click', doGenerate);
+  $$('[data-page]').forEach(d => d.addEventListener('click', () => {
+    const p = (S.result.pages || [])[Number(d.dataset.page)];
+    $('#pageDetail').innerHTML = pageDetail(p);
+  }));
+
+  // ---- 检验 ----
+  const bi = $('#btnInspect');
+  if (bi) bi.addEventListener('click', () => doInspect(true));
+  const bin = $('#btnInspectNoAI');
+  if (bin) bin.addEventListener('click', () => doInspect(false));
+
+  // ---- 反 AI ----
+  const bac = $('#btnAntiCheck');
+  if (bac) bac.addEventListener('click', doAntiCheck);
+  const bas = $('#btnAntiSample');
+  if (bas) bas.addEventListener('click', () => {
+    $('#antiText').value = '我们希望通过赋能团队，打通闭环，进一步聚焦发力，实现业务的全方位多维度提升。' +
+      '首先，我们要认识到当前形式严峻。其次，必须通过抓手落实责任。最后，全面提升响应速度。';
+  });
+
+  // ---- 历史 ----
+  if ($('#histTable')) loadHistory();
+}
+
+function pageDetail(p) {
+  if (!p) return '';
+  let html = `<div class="db-pcard"><h4>${esc(p.title || '')}</h4>`;
+  if (p.lead) html += `<div class="db-lead">${esc(p.lead)}</div>`;
+  if ((p.kpis || []).length) {
+    html += '<div class="db-kpis">' + p.kpis.map(k =>
+      `<div class="db-kpi"><div class="n">${esc(k.name || '')}</div>
+       <div class="v">${esc(k.value || '')}</div></div>`).join('') + '</div>';
+  }
+  if ((p.bullets || []).length) {
+    html += '<ul>' + p.bullets.map(b =>
+      `<li><b>${esc(b.head || '')}</b> ${esc(b.text || '')}</li>`).join('') + '</ul>';
+  }
+  if (p.table) {
+    html += '<table><thead><tr>' + p.table.header.map(h => `<th>${esc(h)}</th>`).join('') +
+      '</tr></thead><tbody>' + p.table.rows.map(r =>
+        '<tr>' + p.table.header.map((_, i) => `<td>${esc(r[i] || '')}</td>`).join('') + '</tr>'
+      ).join('') + '</tbody></table>';
+  }
+  if ((p.gantt || []).length) {
+    html += '<ul>' + p.gantt.map(g =>
+      `<li>${esc(g.task || '')} — ${esc(g.owner || '')}（T${g.start}-T${g.end}）</li>`).join('') + '</ul>';
+  }
+  if ((p.steps || []).length) {
+    html += '<ul>' + p.steps.map(s =>
+      `<li>${s.no}. ${esc(s.text || '')} <span style="opacity:.7">→ ${esc(s.output || '')}</span></li>`
+    ).join('') + '</ul>';
+  }
+  if (p.rules) {
+    html += '<ul>' + (p.rules.allow || []).map(x => `<li>✓ ${esc(x)}</li>`).join('') +
+      (p.rules.forbid || []).map(x => `<li>✕ ${esc(x)}</li>`).join('') + '</ul>';
+  }
+  if (p.example) {
+    html += `<div style="margin-top:8px;font-size:11.5px;color:var(--ink-4)">原文：${esc(p.example.before || '')}</div>
+             <div style="font-size:11.5px;color:var(--ink-2)">建议：${esc(p.example.after || '')}</div>`;
+  }
+  return html + '</div>';
+}
+
+// ================================================================
+// 动作
+// ================================================================
+function addFiles(fs) {
+  fs.forEach(f => {
+    if (!S.files.find(x => x.name === f.name && x.size === f.size)) S.files.push(f);
+  });
+  renderFileList();
+  const bu = $('#btnUpload');
+  if (bu) bu.disabled = !S.files.length;
+}
+
+function renderFileList() {
+  const el = $('#fileList');
+  if (!el) return;
+  el.innerHTML = S.files.map((f, i) =>
+    `<span class="db-filechip">📄 ${esc(f.name)} · ${bytes(f.size)}
+      <span class="x" data-fx="${i}">✕</span></span>`).join('');
+  $$('[data-fx]').forEach(x => x.addEventListener('click', () => {
+    S.files.splice(Number(x.dataset.fx), 1);
+    renderFileList();
+    const bu = $('#btnUpload');
+    if (bu) bu.disabled = !S.files.length;
+  }));
+}
+
+async function doUpload() {
+  if (!S.files.length) return;
+  const btn = $('#btnUpload');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="db-spin"></span> 解析中…';
+  try {
+    const fd = new FormData();
+    fd.append('file', S.files[0]);
+    fd.append('audience', S.audience);
+    fd.append('style_key', S.styleKey);
+    fd.append('out_format', S.outFormat);
+    const j = await api('/api/upload', { method: 'POST', body: fd });
+    S.taskId = j.task_id;
+    S.uploaded = j.source;
+    if (j.out_format) S.outFormat = j.out_format;
+    toast('解析完成：' + (j.source.title || j.source.name));
+    render();
+  } catch (e) {
+    toast('上传失败：' + e.message, 'err');
+    btn.disabled = false;
+    btn.textContent = '解析并上传';
+  }
+}
+
+async function doGenerate() {
+  if (!S.taskId) { toast('先上传文件', 'err'); go('upload'); return; }
+  const btn = $('#btnGenerate');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="db-spin"></span> 生成中…'; }
+  S.busy = true;
+  try {
+    const j = await api('/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        task_id: S.taskId, style_key: S.styleKey, audience: S.audience,
+        out_format: S.outFormat, anti_ai: S.antiAi,
+      }),
+    });
+    S.result = j;
+    toast('生成完成：' + j.page_count + ' 页');
+    go('result');
+  } catch (e) {
+    toast('生成失败：' + e.message, 'err');
+    if (btn) { btn.disabled = false; btn.textContent = '生成美化成品'; }
+  }
+  S.busy = false;
+}
+
+async function doInspect(useAi) {
+  if (!S.taskId) { toast('先上传并生成', 'err'); return; }
+  const btn = $('#btnInspect');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="db-spin"></span> 检验中…'; }
+  try {
+    const j = await api('/api/inspect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ task_id: S.taskId, use_ai: useAi }),
+    });
+    S.reviews = j;
+    if (j.degraded) toast('已降级为结构校验（见说明）', 'err');
+    else toast('检验完成：' + j.total_issues + ' 个问题');
+    render();
+  } catch (e) {
+    toast('检验失败：' + e.message, 'err');
+    if (btn) { btn.disabled = false; btn.textContent = '开始检验'; }
+  }
+}
+
+async function doAntiCheck() {
+  const text = ($('#antiText') || {}).value || '';
+  if (!text.trim()) { toast('先贴一段文字', 'err'); return; }
+  const btn = $('#btnAntiCheck');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="db-spin"></span> 处理中…';
+  try {
+    const j = await api('/api/anti-ai/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, audience: S.audience, rewrite: true }),
+    });
+    const cls = j.score >= 85 ? '' : j.score >= 70 ? 'mid' : 'low';
+    let html = `
+      <div class="db-card">
+        <h3>检测报告</h3>
+        <div class="db-score">
+          <div class="db-num ${cls}">${j.score}</div>
+          <div class="db-meta">
+            <div class="t">AI 味评分（改写前）</div>
+            <div class="s">${j.ai_used ? 'AI 改写 + 规则二次清洗' : '规则清洗（AI 不可用）'}</div>
+            <div class="db-bar"><i style="width:${j.score}%"></i></div>
+          </div>
+          ${j.score_after != null ? `
+          <div style="text-align:right">
+            <div style="font-size:10.5px;color:var(--ink-3)">改写后</div>
+            <div class="db-num ${j.score_after >= 85 ? '' : j.score_after >= 70 ? 'mid' : 'low'}"
+                 style="font-size:30px">${j.score_after}</div>
+          </div>` : ''}
+        </div>
+        ${(j.hits || []).length ? `<div class="db-hits">${j.hits.map(h =>
+          `<span class="db-hit">${esc(h.word || '')}${h.advice ?
+            `<span class="adv">${esc(h.advice)}</span>` : ''}</span>`).join('')}</div>` : ''}
+      </div>`;
+    if (j.after != null) {
+      html += `<div class="db-card">
+        <h3>改写前后</h3>
+        <div class="db-diff">
+          <div class="db-diffbox before"><div class="lbl">改写前</div>${esc(j.before)}</div>
+          <div class="db-diffbox after"><div class="lbl">改写后</div>${esc(j.after)}</div>
+        </div>
+      </div>`;
+    }
+    $('#antiResult').innerHTML = html;
+  } catch (e) {
+    toast('检测失败：' + e.message, 'err');
+  }
+  btn.disabled = false;
+  btn.textContent = '检测并改写';
+}
+
+async function loadHistory() {
+  const t = $('#histTable');
+  try {
+    const j = await api('/api/tasks?limit=60');
+    const items = j.items || [];
+    $('#histHint').textContent = `共 ${items.length} 条记录`;
+    if (!items.length) {
+      t.innerHTML = '<tr><td style="text-align:center;padding:26px;color:var(--ink-4)">还没有记录</td></tr>';
+      return;
+    }
+    t.innerHTML = '<thead><tr><th>标题</th><th>格式</th><th>风格</th><th>对象</th>' +
+      '<th>状态</th><th>大小</th><th>时间</th><th></th></tr></thead><tbody>' +
+      items.map(it => `<tr>
+        <td class="db-title">${esc(it.title || it.source_name || '-')}</td>
+        <td>${esc(it.out_format || '-')}</td>
+        <td>${esc((S.meta.styles.find(s => s.key === it.style_key) || {}).name || it.style_key)}</td>
+        <td>${esc((S.meta.audiences.find(a => a.key === it.audience) || {}).name || it.audience)}</td>
+        <td><span class="db-st ${esc(it.status)}">${esc(it.status)}</span></td>
+        <td>${bytes(it.out_size)}</td>
+        <td>${esc((it.created_at || '').slice(5, 16))}</td>
+        <td><a href="/api/download?task_id=${it.id}" class="db-btn" style="padding:4px 10px;font-size:11.5px">下载</a></td>
+      </tr>`).join('') + '</tbody>';
+  } catch (e) {
+    t.innerHTML = `<tr><td colspan="8" style="color:var(--ui-err)">${esc(e.message)}</td></tr>`;
+  }
+}
+
+// ================================================================
+document.addEventListener('DOMContentLoaded', init);

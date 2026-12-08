@@ -1,0 +1,16 @@
+# AI 漫剧本地流水线 · DSH 插件入口
+#
+# 1) 插入本插件自身（注册 manju_* 工具 + 客户端结果卡片）
+# 2) 复用 DSH 自带的 skill-filesystem 提供方，把本包内的 skills/ 目录当作
+#    skill 根目录，从而发现 skills/<角色名>/SKILL.md。
+#    includeDefaultRoots 关闭后，本提供方只暴露本包自带的 7 个角色技能，
+#    不重复发现应用内置技能与用户级技能。
+- insert:
+    - id: ai-comic-drama
+      name: '@local/ai-comic-drama'
+    - id: ai-comic-drama-skill
+      name: '@deepseek-ai/dsh-skill-filesystem'
+      config:
+        providerName: ai-comic-drama
+        includeDefaultRoots: false
+        bundledSkillDir: !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@local/ai-comic-drama/package.json')), 'skills')

@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# 贾虎 AI 工作台 · 启动器
+#
+#   ./bin/hub              启动工作台（前台）
+#   ./bin/hub --bg         后台启动
+#   ./bin/hub --stop       停止
+#   ./bin/hub --port 8900  指定端口
+#   ./bin/hub --status     看状态
+
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PY="$ROOT/.venv/bin/python"
+PORT="${AIHUB_PORT:-8900}"
+HOST="${AIHUB_HOST:-127.0.0.1}"
+PIDFILE="$ROOT/logs/hub.pid"
+LOGFILE="$ROOT/logs/hub.log"
+
+if [ ! -x "$PY" ]; then
+  echo "❌ 找不到虚拟环境：$PY"
+  echo "   创建：cd \"$ROOT\" && uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python fastapi 'uvicorn[standard]' pyyaml httpx"
+  exit 1
+fi
+
+BG=0
+ACTION="run"
+for arg in "$@"; do
+  case "$arg" in
+    --bg) BG=1 ;;
+    --stop) ACTION="stop" ;;
+    --status) ACTION="status" ;;
+    --port) shift; PORT="$1" ;;
+    --host) shift; HOST="$1" ;;
+  esac
+done
+
+is_running() {
+  [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null
+}
+
+case "$ACTION" in
+  stop)
+    if is_running; then
+      PID="$(cat "$PIDFILE")"
+      kill "$PID" 2>/dev/null || true
+      sleep 1
+      kill -9 "$PID" 2>/dev/null || true
+      rm -f "$PIDFILE"
+      echo "✅ 工作台已停止"
+    else
+      echo "ℹ️  工作台没在跑"
+    fi
+    ;;
+  status)
+    if is_running; then
+      echo "✅ 运行中 (pid=$(cat "$PIDFILE"))  → http://$HOST:$PORT"
+    else
+      echo "ℹ️  未运行"
+    fi
+    ;;
+  run)
+    if is_running; then
+      echo "✅ 已经在跑了 → http://$HOST:$PORT"
+      exit 0
+    fi
+    mkdir -p "$ROOT/logs"
+    cd "$ROOT"
+    if [ "$BG" = "1" ]; then
+      nohup "$PY" -m uvicorn hub.server:app --host "$HOST" --port "$PORT" \
+        > "$LOGFILE" 2>&1 &
+      echo $! > "$PIDFILE"
+      sleep 2
+      if is_running; then
+        echo "✅ 工作台已启动 (pid=$(cat "$PIDFILE"))  → http://$HOST:$PORT"
+      else
+        echo "❌ 启动失败，看日志：$LOGFILE"
+        tail -20 "$LOGFILE"
+        exit 1
+      fi
+    else
+      echo "▶ 工作台启动中 → http://$HOST:$PORT"
+      exec "$PY" -m uvicorn hub.server:app --host "$HOST" --port "$PORT"
+    fi
+    ;;
+esac

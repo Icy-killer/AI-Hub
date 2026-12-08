@@ -1,0 +1,5 @@
+# 玄学命理模块依赖
+# 装到工作台自己的 venv：uv pip install --python ~/AI-Hub/.venv/bin/python -r requirements.txt
+
+lunar_python==1.4.9    # 农历 / 干支 / 节气 / 万年历
+kinliuren==0.1.2.9     # 大六壬起课（四课三传 / 天地盘）

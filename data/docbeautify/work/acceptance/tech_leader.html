@@ -1,0 +1,105 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>2026 年 Q3 平台改版工作汇报</title><style>
+:root {
+  --c-primary: #111827;
+  --c-secondary: #374151;
+  --c-accent: #0EA5E9;
+  --c-bg: #FFFFFF;
+  --c-bg-alt: #F8FAFC;
+  --c-text: #0B1220;
+  --c-text2: #64748B;
+  --c-line: #E2E8F0;
+  --f-title: "Helvetica Neue", "PingFang SC", sans-serif;
+  --f-body: "Helvetica Neue", "PingFang SC", sans-serif;
+  --radius: 6px;
+  --margin: 6%;
+  --title-size: 26px;
+  --body-size: 13.0px;
+  --kpi-size: 36px;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--c-bg); color: var(--c-text);
+  font-family: var(--f-body); font-size: var(--body-size); line-height: 1.6;
+}
+.page {
+  max-width: 1080px; margin: 0 auto; padding: var(--margin);
+  border-bottom: 1px solid var(--c-line); position: relative;
+}
+.page::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+  background: var(--c-accent);
+}
+.page.cover::before { display: none; }
+h1.page-title {
+  font-family: var(--f-title); font-size: var(--title-size); color: var(--c-primary);
+  margin: 0 0 6px; line-height: 1.25;
+}
+.rule { height: 3px; width: 90px; background: var(--c-accent); margin: 10px 0 18px; }
+.lead { color: var(--c-text2); font-size: calc(var(--body-size) + 1px); margin: 0 0 20px; }
+.cover { background: linear-gradient(120deg, var(--c-primary), var(--c-secondary)); }
+.cover .inner { color: #fff; padding: 90px 0 60px; }
+.cover h1.page-title { color: #fff; font-size: calc(var(--title-size) * 1.8); }
+.cover .meta { margin-top: 30px; opacity: .85; }
+.cover .meta div { margin: 4px 0; }
+.kpis { display: flex; gap: 16px; flex-wrap: wrap; margin: 20px 0; }
+.kpi { flex: 1 1 180px; background: var(--c-bg-alt); border-top: 3px solid var(--c-accent);
+        padding: 16px 18px; border-radius: var(--radius); }
+.kpi .name { color: var(--c-text2); font-size: calc(var(--body-size) - 1px); }
+.kpi .value { font-family: var(--f-title); font-size: var(--kpi-size); font-weight: 700;
+               color: var(--c-primary); line-height: 1.1; }
+.kpi .note { color: var(--c-text2); font-size: calc(var(--body-size) - 2px); }
+.conclusion { background: var(--c-bg-alt); border-left: 4px solid var(--c-accent);
+               padding: 26px 30px; border-radius: var(--radius); }
+.conclusion .big { font-family: var(--f-title); font-size: calc(var(--kpi-size) * .62);
+                    font-weight: 700; color: var(--c-primary); line-height: 1.35; }
+ul.bullets { list-style: none; padding: 0; margin: 0; }
+ul.bullets li { padding: 10px 0 10px 18px; border-left: 3px solid var(--c-accent);
+                  margin-bottom: 10px; background: var(--c-bg-alt); border-radius: var(--radius); }
+ul.bullets li .head { font-weight: 700; color: var(--c-primary); }
+ul.bullets li .text { color: var(--c-text2); }
+ul.check li { border-left-color: var(--c-accent); }
+ul.check li::before { content: '☐ '; color: var(--c-accent); }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: calc(var(--body-size) - 1px); }
+th { background: var(--c-primary); color: #fff; padding: 10px 12px; text-align: left; }
+td { padding: 8px 12px; border: 1px solid var(--c-line); }
+tr:nth-child(even) td { background: var(--c-bg-alt); }
+.chart { background: var(--c-bg-alt); border-radius: var(--radius); padding: 18px; margin: 16px 0; }
+.chart .ct { font-weight: 700; color: var(--c-primary); margin-bottom: 12px; }
+.bars { display: flex; align-items: flex-end; gap: 10px; height: 190px; }
+.bars .bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
+              align-items: center; height: 100%; }
+.bars .bar .v { width: 100%; background: var(--c-primary); border-radius: 3px 3px 0 0; }
+.bars .bar .k { font-size: calc(var(--body-size) - 3px); color: var(--c-text2);
+                 margin-top: 6px; text-align: center; word-break: break-all; }
+.gantt { margin: 16px 0; }
+.gantt .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.gantt .task { width: 210px; font-size: calc(var(--body-size) - 1px); }
+.gantt .owner { width: 80px; font-size: calc(var(--body-size) - 2px); color: var(--c-text2); }
+.gantt .track { flex: 1; background: var(--c-bg-alt); height: 22px; border-radius: 11px;
+                position: relative; }
+.gantt .span { position: absolute; top: 0; bottom: 0; background: var(--c-accent);
+                border-radius: 11px; }
+.rules { display: flex; gap: 18px; margin: 16px 0; }
+.rules .col { flex: 1; background: var(--c-bg-alt); border-radius: var(--radius);
+               overflow: hidden; border-top: 4px solid var(--c-primary); }
+.rules .col.bad { border-top-color: #A23B3B; }
+.rules .col h3 { margin: 0; padding: 10px 16px; color: #fff; background: var(--c-primary);
+                  font-size: var(--body-size); }
+.rules .col.bad h3 { background: #A23B3B; }
+.rules .col ul { list-style: none; margin: 0; padding: 12px 16px; }
+.rules .col.bad li { color: #8A3A3A; }
+ol.steps { padding-left: 0; list-style: none; counter-reset: s; }
+ol.steps li { counter-increment: s; margin-bottom: 12px; padding-left: 46px; position: relative; }
+ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 0;
+  width: 32px; height: 32px; border-radius: 50%; background: var(--c-accent); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; }
+ol.steps li .out { color: var(--c-text2); font-size: calc(var(--body-size) - 1px); }
+.example { display: flex; gap: 18px; }
+.example .box { flex: 1; background: var(--c-bg-alt); border-radius: var(--radius);
+                 padding: 16px 18px; }
+.example .box h3 { margin: 0 0 10px; color: var(--c-primary); font-size: var(--body-size); }
+.example pre { white-space: pre-wrap; margin: 0; font-family: var(--f-body); }
+.pagenum { text-align: right; color: var(--c-text2); font-size: calc(var(--body-size) - 3px);
+            margin-top: 18px; }
+@media print { .page { page-break-after: always; border: none; } }
+</style></head><body><section class="page cover"><div class="inner"><h1 class="page-title">2026 年 Q3 平台改版工作汇报</h1><div class="meta"><div>来源　2026 年 Q3 平台改版工作汇报</div></div></div></section><section class="page "><h1 class="page-title">一句话结论</h1><p class="lead">本次改版的目标是把用户从打开页面到完成核心操作的时间压到 2 分钟以内，同时把移动端崩溃率降到 0.5% 以下。</p><div class="conclusion"><div class="big">本次改版的目标是把用户从打开页面到完成核心操作的时间压到 2 分钟以内，同时把移动端崩溃率降到 0.5% 以下。</div></div><div class="kpis"><div class="kpi"><div class="name">页面加载提升</div><div class="value">68.4%</div><div class="note">改版后首屏加载从 3.8 秒降到 1.2 秒，页面加载提升 68.4%。注册转化率 3.1%，比改版前提升 12.3%。</div></div><div class="kpi"><div class="name">注册转化率</div><div class="value">3.1%</div><div class="note">改版后首屏加载从 3.8 秒降到 1.2 秒，页面加载提升 68.4%。注册转化率 3.1%，比改版前提升 12.3%。</div></div><div class="kpi"><div class="name">比改版前提升</div><div class="value">12.3%</div><div class="note">改版后首屏加载从 3.8 秒降到 1.2 秒，页面加载提升 68.4%。注册转化率 3.1%，比改版前提升 12.3%。</div></div></div><div class="pagenum">2 / 8</div></section><section class="page "><h1 class="page-title">关键成果</h1><div class="kpis"><div class="kpi"><div class="name">页面加载提升</div><div class="value">68.4%</div><div class="note">改版后首屏加载从 3.8 秒降到 1.2 秒，页面加载提升 68.4%。注册转化率 3.1%，比改版前提升 12.3%。</div></div><div class="kpi"><div class="name">注册转化率</div><div class="value">3.1%</div><div class="note">改版后首屏加载从 3.8 秒降到 1.2 秒，页面加载提升 68.4%。注册转化率 3.1%，比改版前提升 12.3%。</div></div><div class="kpi"><div class="name">比改版前提升</div><div class="value">12.3%</div><div class="note">改版后首屏加载从 3.8 秒降到 1.2 秒，页面加载提升 68.4%。注册转化率 3.1%，比改版前提升 12.3%。</div></div><div class="kpi"><div class="name">月15日 灰度发布</div><div class="value">20%</div><div class="note">8月15日 灰度发布 20% 流量</div></div></div><div class="pagenum">3 / 8</div></section><section class="page "><h1 class="page-title">趋势对比</h1><p class="lead">本次改版投入 14 人天前端、6 人天设计、5 人天测试，总计 25 人天。改版后单用户跳出率下降 9.7%，按当前日活估算，每月节省服务器成本 4.2 万元。</p><div class="pagenum">4 / 8</div></section><section class="page "><h1 class="page-title">投入产出</h1><p class="lead">本次改版投入 14 人天前端、6 人天设计、5 人天测试，总计 25 人天。改版后单用户跳出率下降 9.7%，按当前日活估算，每月节省服务器成本 4.2 万元。</p><div class="pagenum">5 / 8</div></section><section class="page "><h1 class="page-title">里程碑</h1><table><thead><tr><th>项目</th><th>内容</th></tr></thead><tbody></tbody></table><ul class="bullets"><li><div class='head'>6月10日 完成视觉稿评审</div><div class='text'>设计侧交付</div></li><li><div class='head'>7月1日</div><div class='text'>移动端基础框架切换完成</div></li><li><div class='head'>9月5日</div><div class='text'>全量发布</div></li></ul><div class="pagenum">6 / 8</div></section><section class="page "><h1 class="page-title">风险</h1><div class="pagenum">7 / 8</div></section><section class="page "><h1 class="page-title">需要决策的事项</h1><div class="kpis"><div class="kpi"><div class="name">页面加载提升</div><div class="value">68.4%</div><div class="note">改版后首屏加载从 3.8 秒降到 1.2 秒，页面加载提升 68.4%。注册转化率 3.1%，比改版前提升 12.3%。</div></div><div class="kpi"><div class="name">注册转化率</div><div class="value">3.1%</div><div class="note">改版后首屏加载从 3.8 秒降到 1.2 秒，页面加载提升 68.4%。注册转化率 3.1%，比改版前提升 12.3%。</div></div></div><ul class="bullets"><li><div class='head'>需要确认是否把 Web 端也纳入本次改版范围</div><div class='text'>预计额外 8 人天。这一项需要在 6月5日 前定下来，否则会错过 7月1日的窗口。</div></li></ul><div class="pagenum">8 / 8</div></section></body></html>

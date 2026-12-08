@@ -1,0 +1,274 @@
+/* ============================================================
+   AI-Hub · v5 主题切换器（模块共用）
+   —— 所有模块页顶栏挂一个小按钮即可获得暗/亮双主题。
+   —— 用法：
+       <script src="/v5-theme.js"></script>
+       <button class="v5-theme-btn" id="v5ThemeBtn"></button>
+     或让脚本自己插按钮：
+       V5Theme.mount('#topbarRight')   ← 插到某个容器里
+   ============================================================ */
+(function (global) {
+  'use strict';
+
+  const KEY = 'aihub-theme';
+  const MODES = ['auto', 'dark', 'light'];
+  const LABEL = { auto: '跟随系统', dark: '深色', light: '浅色' };
+  const ICON = { auto: '🌗', dark: '🌙', light: '☀️' };
+
+  function current() {
+    try {
+      const t = localStorage.getItem(KEY);
+      if (MODES.indexOf(t) >= 0) return t;
+    } catch (e) { /* 无痕 */ }
+    // ★ HTML 上已经写死 data-theme="dark" 的（模块页 / 工作台），
+    //   尊重它，不要用 'auto' 覆盖 ——
+    //   否则 macOS 浅色偏好会把暗色界面翻成浅色。
+    const attr = document.documentElement.getAttribute('data-theme');
+    return MODES.indexOf(attr) >= 0 ? attr : 'auto';
+  }
+
+  /* ============================================================
+     ★ 锁定判断
+     —— 模块页把 data-theme="dark" 写死在 HTML 上（独立访问时不跟系统跑）。
+     —— 工作台的 data-theme 由 app.js 管（可切暗/亮/跟随系统）。
+     —— 锁定时：主题按钮不出现，但氛围按钮仍然可用（氛围只动 L2）。
+     ============================================================ */
+  function isLocked() {
+    return document.documentElement.getAttribute('data-locked-theme') === '1';
+  }
+
+  function apply(mode, silent) {
+    const html = document.documentElement;
+    if (isLocked()) {
+      // 锁定的主题不动，只同步按钮状态
+      syncButtons(html.getAttribute('data-theme') || 'dark');
+      return;
+    }
+    if (mode === 'auto') {
+      html.removeAttribute('data-theme');
+    } else {
+      html.setAttribute('data-theme', mode);
+    }
+    try { localStorage.setItem(KEY, mode); } catch (e) { /* 无痕模式 */ }
+    document.dispatchEvent(new CustomEvent('themechange', { detail: { mode } }));
+    syncButtons(mode);
+    // ★ 工作台有自己的主题系统（app.js 的 setTheme）：
+    //   它还要做「背景大图压暗策略」和「向 iframe 广播舞台模式」。
+    //   如果这里绕开它，背景图不会跟着主题变、iframe 也不会收到 stage-plain。
+    //   → 检测到宿主提供了 setTheme 就交给它处理。
+    if (typeof window.setTheme === 'function' && window.setTheme !== apply.__hostSetTheme) {
+      try { window.setTheme(mode, true); } catch (e) { /* 兜底：已自行设置 */ }
+    }
+    if (!silent) {
+      // 轻微提示，避免打扰
+      const tip = document.createElement('div');
+      tip.textContent = '外观：' + LABEL[mode];
+      tip.setAttribute('data-v5-theme-tip', '');
+      Object.assign(tip.style, {
+        position: 'fixed', right: '18px', bottom: '18px', zIndex: 9999,
+        padding: '8px 14px', borderRadius: '10px', fontSize: '12.5px',
+        background: 'var(--ui-surface-solid, #222)',
+        color: 'var(--ui-text, #fff)',
+        border: '1px solid var(--ui-line-2, rgba(255,255,255,.15))',
+        boxShadow: 'var(--ui-shadow-3, 0 10px 32px rgba(0,0,0,.4))',
+        pointerEvents: 'none', opacity: '0',
+        transition: 'opacity .22s ease',
+      });
+      document.body.appendChild(tip);
+      requestAnimationFrame(() => { tip.style.opacity = '1'; });
+      setTimeout(() => {
+        tip.style.opacity = '0';
+        setTimeout(() => tip.remove(), 260);
+      }, 1100);
+    }
+  }
+
+  function syncButtons(mode) {
+    document.querySelectorAll('[data-v5-theme-btn]').forEach(function (b) {
+      b.textContent = ICON[mode] || ICON.auto;
+      b.setAttribute('title', '外观：' + LABEL[mode] + '（点击切换）');
+      b.setAttribute('aria-label', '切换外观主题');
+    });
+  }
+
+  function cycle() {
+    const cur = current();
+    const next = MODES[(MODES.indexOf(cur) + 1) % MODES.length];
+    apply(next);
+  }
+
+  /* ============================================================
+     ★ 舞台模式（工作台 iframe 内）
+     —— 工作台切到「亮色」时，模块舞台不再切亮，
+        而是去掉背景大图、改用纯深底 + 卡片玻璃（方案 A）。
+     —— 原因：玻璃效果只在深色上成立，浅色玻璃 + 深色大图 = 灰。
+     —— 宿主用 postMessage 广播：{ type: 'aihub:stage', plain: true|false }
+     ============================================================ */
+  function setStagePlain(on) {
+    const html = document.documentElement;
+    if (on) html.classList.add('stage-plain');
+    else html.classList.remove('stage-plain');
+    document.dispatchEvent(new CustomEvent('stagechange', { detail: { plain: !!on } }));
+  }
+
+  function isStagePlain() {
+    return document.documentElement.classList.contains('stage-plain');
+  }
+
+  /* ============================================================
+     ★ 氛围三档（只动 L2，L1 语义层自动跟随）
+     —— 标准 / 暖调 / 冷调 / 霓虹
+     —— 三档都保持暗色底：玻璃只在深色上成立，
+        浅色玻璃 + 深色大图 = 灰蒙蒙，所以不硬凑浅色。
+     ============================================================ */
+  const AKEY = 'aihub-atmos';
+  const ATMOS = ['std', 'warm', 'cool', 'neon'];
+  const ALABEL = { std: '标准', warm: '暖调', cool: '冷调', neon: '霓虹' };
+  const AICON = { std: '🎨', warm: '🔥', cool: '❄️', neon: '💜' };
+
+  function currentAtmos() {
+    try {
+      const a = localStorage.getItem(AKEY);
+      return ATMOS.indexOf(a) >= 0 ? a : 'std';
+    } catch (e) { return 'std'; }
+  }
+
+  function applyAtmos(mode, silent) {
+    if (ATMOS.indexOf(mode) < 0) mode = 'std';
+    const html = document.documentElement;
+    if (mode === 'std') html.removeAttribute('data-atmos');
+    else html.setAttribute('data-atmos', mode);
+    try { localStorage.setItem(AKEY, mode); } catch (e) { /* 无痕 */ }
+    document.dispatchEvent(new CustomEvent('atmoschange', { detail: { mode } }));
+    syncAtmosButtons(mode);
+    if (!silent) {
+      const tip = document.createElement('div');
+      tip.textContent = '氛围：' + ALABEL[mode];
+      tip.setAttribute('data-v5-atmos-tip', '');
+      Object.assign(tip.style, {
+        position: 'fixed', right: '18px', bottom: '18px', zIndex: 9999,
+        padding: '8px 14px', borderRadius: '10px', fontSize: '12.5px',
+        background: 'var(--ui-surface-solid, #222)',
+        color: 'var(--ui-text, #fff)',
+        border: '1px solid var(--ui-line-2, rgba(255,255,255,.15))',
+        boxShadow: 'var(--ui-shadow-3, 0 10px 32px rgba(0,0,0,.4))',
+        pointerEvents: 'none', opacity: '0',
+        transition: 'opacity .22s ease',
+      });
+      document.body.appendChild(tip);
+      requestAnimationFrame(() => { tip.style.opacity = '1'; });
+      setTimeout(() => {
+        tip.style.opacity = '0';
+        setTimeout(() => tip.remove(), 260);
+      }, 1100);
+    }
+  }
+
+  function syncAtmosButtons(mode) {
+    document.querySelectorAll('[data-v5-atmos-btn]').forEach(function (b) {
+      b.textContent = AICON[mode] || AICON.std;
+      b.setAttribute('title', '氛围：' + ALABEL[mode] + '（点击切换）');
+      b.setAttribute('aria-label', '切换氛围');
+    });
+  }
+
+  function cycleAtmos() {
+    const cur = currentAtmos();
+    applyAtmos(ATMOS[(ATMOS.indexOf(cur) + 1) % ATMOS.length]);
+  }
+
+  window.addEventListener('message', function (e) {
+    let msg = e.data;
+    if (typeof msg === 'string') {
+      try { msg = JSON.parse(msg); } catch (err) { return; }
+    }
+    if (!msg || msg.type !== 'aihub:stage') return;
+    setStagePlain(!!msg.plain);
+  });
+
+  const V5Theme = {
+    KEY: KEY,
+    MODES: MODES,
+    ATMOS: ATMOS,
+    get mode() { return current(); },
+    set: apply,
+    cycle: cycle,
+    /* ---- 氛围 ---- */
+    get atmos() { return currentAtmos(); },
+    setAtmos: applyAtmos,
+    cycleAtmos: cycleAtmos,
+    /** 挂一个氛围按钮 */
+    mountAtmos: function (target) {
+      let host = null;
+      if (target) {
+        host = (typeof target === 'string') ? document.querySelector(target) : target;
+      }
+      if (!host) host = document.querySelector('.top, header, .topbar, #topbar, .top-r');
+      if (!host) return null;
+      const btn = document.createElement('button');
+      btn.className = 'v5-theme-btn';
+      btn.setAttribute('data-v5-atmos-btn', '');
+      btn.setAttribute('type', 'button');
+      btn.addEventListener('click', cycleAtmos);
+      host.appendChild(btn);
+      syncAtmosButtons(currentAtmos());
+      return btn;
+    },
+    /** 进入「舞台模式」（iframe 内被工作台托管时） */
+    setStagePlain: setStagePlain,
+    isStagePlain: isStagePlain,
+    /**
+     * 挂一个主题按钮
+     * @param {string|Element} target 容器选择器或元素；省略则挂到 .top / header 末尾
+     * @param {string} label 自定义文案（可选）
+     */
+    mount(target, label) {
+      let host = null;
+      if (target) {
+        host = (typeof target === 'string')
+          ? document.querySelector(target)
+          : target;
+      }
+      if (!host) {
+        host = document.querySelector('.top, header, .topbar, #topbar');
+      }
+      if (!host) return null;
+
+      const btn = document.createElement('button');
+      btn.className = 'icon-btn v5-theme-btn';
+      btn.setAttribute('data-v5-theme-btn', '');
+      btn.setAttribute('type', 'button');
+      btn.title = '外观：' + LABEL[current()];
+      btn.addEventListener('click', cycle);
+      host.appendChild(btn);
+      syncButtons(current());
+      return btn;
+    },
+    /** 只同步已有按钮的图标状态 */
+    sync: function () { syncButtons(current()); },
+  };
+
+  // 自动挂载：任何带 data-v5-theme-btn / data-v5-atmos-btn 的元素都会被接管
+  document.addEventListener('DOMContentLoaded', function () {
+    const mode = current();
+    apply(mode, true);
+    const amode = currentAtmos();
+    applyAtmos(amode, true);
+    document.querySelectorAll('[data-v5-theme-btn]').forEach(function (b) {
+      if (!b.__v5Bound) {
+        b.__v5Bound = true;
+        b.addEventListener('click', cycle);
+      }
+    });
+    document.querySelectorAll('[data-v5-atmos-btn]').forEach(function (b) {
+      if (!b.__v5aBound) {
+        b.__v5aBound = true;
+        b.addEventListener('click', cycleAtmos);
+      }
+    });
+    syncButtons(mode);
+    syncAtmosButtons(amode);
+  });
+
+  global.V5Theme = V5Theme;
+})(window);

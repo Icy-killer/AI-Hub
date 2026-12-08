@@ -1,0 +1,1840 @@
+"""文档美化 · 生成引擎。
+
+**职责**
+------
+把「结构化原文 + 对象提纲 + 风格预设」变成真正能打开的
+PPT / Word / Excel / HTML。
+
+**四条硬约束**
+--------------
+1. **文字不许溢出** —— 所有文本框都按字号估算行数，超了就自动缩字号或截断。
+   这是用户明确要求的检验点，所以在生成阶段就要防住。
+2. **风格是真实视觉差异** —— 配色 / 字体 / 版式 / 图表样式全部来自
+   ``knowledge.STYLES``，六种风格渲染出来长得完全不一样。
+3. **对象逻辑严格执行** —— 页面序列由 ``knowledge.get_outline(audience)`` 定死。
+4. **不编造内容** —— 数字、人名只能来自原文。
+
+**各输出格式的实现**
+--------------------
+- pptx → ``python-pptx``
+- docx → ``python-docx``
+- xlsx → ``openpyxl``
+- html → 自写 HTML/CSS（用同一套风格变量）
+"""
+from __future__ import annotations
+
+import html
+import io
+import json
+import math
+import os
+import re
+import time
+from typing import Any
+
+from . import knowledge as K
+from . import parser as P
+from . import paths as db_paths
+
+# ★ python-pptx 的枚举要在模块级导入 —— 下面的页面渲染函数
+#   （_pptx_checklist / _pptx_steps …）不在 _write_pptx 的作用域里，
+#   只在函数内 import 会 NameError。
+try:
+    from pptx.enum.shapes import MSO_SHAPE
+except Exception:       # noqa: BLE001 —— 没装 python-pptx 时不影响其它格式
+    MSO_SHAPE = None
+
+
+# ================================================================
+# 通用：文本量测与自适应
+# ================================================================
+# 中文字符按 1 个字宽，ASCII 按 0.55 个字宽
+def text_width(s: str) -> float:
+    w = 0.0
+    for ch in str(s):
+        w += 1.0 if ord(ch) > 0x2E80 else 0.55
+    return w
+
+
+def fit_size(text: str, box_w_emu: int, box_h_emu: int, start_pt: float,
+             min_pt: float = 8.0, line_ratio: float = 1.32,
+             pad_ratio: float = 0.9) -> float:
+    """在给定文本框里自适应字号：返回不溢出的最大字号。
+
+    估算逻辑：每行能放多少「字宽」→ 能排几行 → 每行多高 → 总高是否超框。
+    """
+    if not text:
+        return start_pt
+    # 1pt ≈ 12700 EMU；1 个中文字宽 ≈ 字号(pt)
+    box_w_pt = (box_w_emu / 12700.0) * pad_ratio
+    box_h_pt = (box_h_emu / 12700.0) * pad_ratio
+    if box_w_pt <= 4 or box_h_pt <= 4:
+        return min_pt
+
+    size = start_pt
+    while size > min_pt:
+        per_line = max(1.0, box_w_pt / size)          # 每行能放多少字宽
+        lines_needed = 0
+        for para in str(text).split("\n"):
+            if not para:
+                lines_needed += 1
+                continue
+            lines_needed += max(1, math.ceil(text_width(para) / per_line))
+        total_h = lines_needed * size * line_ratio
+        if total_h <= box_h_pt:
+            return size
+        size -= 0.5
+    return min_pt
+
+
+def truncate_to_fit(text: str, box_w_emu: int, box_h_emu: int,
+                    size_pt: float, max_lines: int | None = None) -> str:
+    """在固定字号下截断文本到能放下的长度（末尾加省略号）。"""
+    box_w_pt = (box_w_emu / 12700.0) * 0.9
+    box_h_pt = (box_h_emu / 12700.0) * 0.9
+    per_line = max(1.0, box_w_pt / size_pt)
+    capacity = max(1, int(box_h_pt / (size_pt * 1.32)))
+    if max_lines:
+        capacity = min(capacity, max_lines)
+
+    out_lines: list[str] = []
+    used = 0
+    for para in str(text).split("\n"):
+        if used >= capacity:
+            break
+        if text_width(para) <= per_line:
+            out_lines.append(para)
+            used += 1
+            continue
+        # 段内截
+        room = capacity - used
+        chars = int(room * per_line)
+        out_lines.append(str(para)[:max(1, chars - 1)] + "…")
+        used += capacity
+        break
+    return "\n".join(out_lines)
+
+
+def _hex_to_rgb(h: str) -> tuple[int, int, int]:
+    h = str(h or "000000").lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    try:
+        return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    except (ValueError, IndexError):
+        return 0, 0, 0
+
+
+def mix(c1: str, c2: str, t: float) -> str:
+    """两色按比例混合（t=0 取 c1，t=1 取 c2）。"""
+    r1, g1, b1 = _hex_to_rgb(c1)
+    r2, g2, b2 = _hex_to_rgb(c2)
+    return "%02X%02X%02X" % (
+        int(r1 + (r2 - r1) * t),
+        int(g1 + (g2 - g1) * t),
+        int(b1 + (b2 - b1) * t),
+    )
+
+
+# ================================================================
+# 生成入口
+# ================================================================
+def generate(out_format: str, style_key: str, audience: str,
+             pages: list[dict[str, Any]], parsed: dict[str, Any],
+             out_path: str) -> dict[str, Any]:
+    """按格式生成成品。返回 ``{"ok":bool, "path":..., "bytes":n, "note":...}``。"""
+    fmt = (out_format or "pptx").lower()
+    style = K.get_style(style_key)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    if fmt == "pptx":
+        _write_pptx(pages, style, audience, out_path)
+    elif fmt == "docx":
+        _write_docx(pages, style, audience, out_path)
+    elif fmt == "xlsx":
+        _write_xlsx(pages, style, audience, parsed, out_path)
+    elif fmt == "html":
+        _write_html(pages, style, audience, out_path)
+    else:
+        raise ValueError(f"不支持的输出格式 {fmt}")
+    return {"ok": True, "path": out_path,
+            "bytes": os.path.getsize(out_path) if os.path.exists(out_path) else 0}
+
+
+# ================================================================
+# PPTX
+# ================================================================
+def _write_pptx(pages: list[dict[str, Any]], style: dict[str, Any],
+                audience: str, out_path: str) -> None:
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.dml.color import RGBColor
+    from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+    from pptx.util import Emu, Pt
+
+    pal = style["palette"]
+    lay = style["layout"]
+    fnt = style["font"]
+
+    prs = Presentation()
+    # 画布
+    ratio = str(lay.get("ratio", "16:9"))
+    if ratio == "4:3":
+        W, H = 9144000, 6858000
+    elif ratio == "16:10":
+        W, H = 12192000, 7620000
+    else:
+        W, H = 12192000, 6858000
+    prs.slide_width = Emu(W)
+    prs.slide_height = Emu(H)
+
+    M = int(W * float(lay.get("margin", 0.06)))
+    CONTENT_W = W - 2 * M
+    body_pt = float(lay.get("body_size", 14))
+    title_pt = float(lay.get("title_size", 30))
+    kpi_pt = float(lay.get("kpi_size", 40))
+    radius = int(float(lay.get("radius", 0)) / 100 * 914400)   # 圆角 EMU
+
+    def C(hexv: str) -> RGBColor:
+        r, g, b = _hex_to_rgb(hexv)
+        return RGBColor(r, g, b)
+
+    def add_box(slide, x, y, w, h, fill=None, line=None, shape=MSO_SHAPE.RECTANGLE):
+        sp = slide.shapes.add_shape(shape, Emu(int(x)), Emu(int(y)),
+                                    Emu(int(w)), Emu(int(h)))
+        if fill:
+            sp.fill.solid()
+            sp.fill.fore_color.rgb = C(fill)
+        else:
+            sp.fill.background()
+        if line:
+            sp.line.color.rgb = C(line)
+            sp.line.width = Pt(0.75)
+        else:
+            sp.line.fill.background()
+        sp.shadow.inherit = False
+        if radius > 0 and shape == MSO_SHAPE.ROUNDED_RECTANGLE:
+            try:
+                sp.adjustments[0] = min(0.5, float(lay.get("radius", 16)) / 100)
+            except (IndexError, ValueError):
+                pass
+        return sp
+
+    def add_text(slide, x, y, w, h, text, size, color, *, bold=False,
+                 font=None, align="left", anchor="top", spacing=1.25,
+                 max_lines=None, wrap=True):
+        tb = slide.shapes.add_textbox(Emu(int(x)), Emu(int(y)),
+                                      Emu(int(w)), Emu(int(h)))
+        tf = tb.text_frame
+        tf.word_wrap = wrap
+        try:
+            tf.margin_left = tf.margin_right = 0
+            tf.margin_top = tf.margin_bottom = 0
+        except (AttributeError, ValueError):
+            pass
+        tf.vertical_anchor = {"top": MSO_ANCHOR.TOP,
+                              "middle": MSO_ANCHOR.MIDDLE,
+                              "bottom": MSO_ANCHOR.BOTTOM}.get(anchor, MSO_ANCHOR.TOP)
+        lines = str(text).split("\n")
+        for i, ln in enumerate(lines):
+            p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+            p.alignment = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER,
+                           "right": PP_ALIGN.RIGHT}.get(align, PP_ALIGN.LEFT)
+            try:
+                p.line_spacing = spacing
+            except (AttributeError, ValueError):
+                pass
+            r = p.add_run()
+            r.text = ln
+            r.font.size = Pt(size)
+            r.font.bold = bold
+            r.font.color.rgb = C(color)
+            fname = font or fnt["body"]
+            r.font.name = fname
+            # 中文字体（东亚）单独设
+            try:
+                rpr = r._r.get_or_add_rPr()
+                from pptx.oxml.ns import qn
+                ea = rpr.find(qn("a:ea"))
+                if ea is None:
+                    from lxml import etree
+                    ea = etree.SubElement(rpr, qn("a:ea"))
+                ea.set("typeface", fnt.get("body_cn", "PingFang SC"))
+            except Exception:       # noqa: BLE001
+                pass
+        return tb
+
+    def style_chart(chart, series_colors: list[str]) -> None:
+        """给图表套上风格的配色与无衬线字体。"""
+        try:
+            for i, ser in enumerate(chart.series):
+                col = series_colors[i % len(series_colors)]
+                if chart.chart_type in (XL_CHART_TYPE.PIE, XL_CHART_TYPE.DOUGHNUT):
+                    pts = ser.points
+                    for j, pt in enumerate(pts):
+                        pt.format.fill.solid()
+                        pt.format.fill.fore_color.rgb = C(
+                            series_colors[j % len(series_colors)])
+                else:
+                    ser.format.fill.solid()
+                    ser.format.fill.fore_color.rgb = C(col)
+                    ser.format.line.fill.background()
+        except Exception:           # noqa: BLE001
+            pass
+        try:
+            chart.font.size = Pt(max(8, body_pt - 3))
+            chart.font.name = fnt["body"]
+            chart.font.color.rgb = C(pal["text2"])
+        except Exception:           # noqa: BLE001
+            pass
+
+    blank = prs.slide_layouts[6]
+
+    for pi, page in enumerate(pages):
+        kind = page.get("kind", "list")
+        slide = prs.slides.add_slide(blank)
+        # 背景
+        bg = slide.background
+        bg.fill.solid()
+        bg.fill.fore_color.rgb = C(pal["bg"])
+        if kind != "cover":
+            # 顶部细条（风格的签名元素）
+            add_box(slide, 0, 0, W, int(H * 0.006), fill=pal["accent"])
+
+        title = str(page.get("title") or "")
+
+        # ---------------------------------------------------------
+        if kind == "cover":
+            add_box(slide, 0, 0, int(W * 0.42), H, fill=pal["primary"])
+            add_box(slide, int(W * 0.42), 0, int(W * 0.006), H, fill=pal["accent"])
+            tx = int(W * 0.47)
+            tw = W - tx - M
+            tsize = fit_size(title, tw, int(H * 0.34), min(title_pt + 16, 54),
+                             min_pt=20)
+            add_text(slide, tx, int(H * 0.30), tw, int(H * 0.36), title,
+                     tsize, pal["text"], bold=True, font=fnt["title"],
+                     spacing=1.18)
+            lead = str(page.get("lead") or "")
+            if lead:
+                add_text(slide, tx, int(H * 0.30) + int(H * 0.38), tw,
+                         int(H * 0.16), lead, body_pt, pal["text2"])
+            meta = page.get("meta") or {}
+            if meta:
+                yy = int(H * 0.76)
+                for k, v in list(meta.items())[:4]:
+                    add_text(slide, tx, yy, tw, int(H * 0.05),
+                             f"{k}  {v}", body_pt - 1, pal["text2"])
+                    yy += int(H * 0.055)
+            continue
+
+        # ---------------------------------------------------------
+        # 页眉（标题）
+        head_h = int(H * 0.115)
+        if lay.get("title_pos") == "center":
+            add_text(slide, M, int(H * 0.045), CONTENT_W, head_h, title,
+                     fit_size(title, CONTENT_W, head_h, title_pt, min_pt=14),
+                     pal["primary"], bold=True, font=fnt["title"], align="center")
+        else:
+            add_text(slide, M, int(H * 0.042), CONTENT_W, head_h, title,
+                     fit_size(title, CONTENT_W, head_h, title_pt, min_pt=14),
+                     pal["primary"], bold=True, font=fnt["title"])
+        if lay.get("rule_line"):
+            add_box(slide, M, int(H * 0.042) + head_h, int(CONTENT_W * 0.08),
+                    int(H * 0.004), fill=pal["accent"])
+
+        body_top = int(H * 0.042) + head_h + int(H * 0.03)
+        body_h = H - body_top - M
+
+        lead = str(page.get("lead") or "").strip()
+        if lead and kind in ("conclusion", "chart", "table", "gantt"):
+            add_text(slide, M, body_top, CONTENT_W, int(H * 0.055), lead,
+                     body_pt, pal["text2"])
+            body_top += int(H * 0.065)
+
+        # ---------------------------------------------------------
+        if kind == "conclusion":
+            box_h = int(body_h * 0.62)
+            add_box(slide, M, body_top, CONTENT_W, box_h,
+                    fill=pal.get("bg_alt", pal["bg"]))
+            add_box(slide, M, body_top, int(W * 0.005), box_h, fill=pal["accent"])
+            txt = lead or "原文未提及"
+            tsize = fit_size(txt, CONTENT_W - int(W * 0.05), box_h - int(H * 0.04),
+                             int(kpi_pt * 0.62), min_pt=16)
+            add_text(slide, M + int(W * 0.025), body_top + int(H * 0.02),
+                     CONTENT_W - int(W * 0.05), box_h - int(H * 0.04), txt,
+                     tsize, pal["primary"], bold=True, spacing=1.3)
+            kpis = page.get("kpis") or []
+            if kpis:
+                kk_top = body_top + box_h + int(H * 0.04)
+                kh = H - kk_top - M
+                if kh > int(H * 0.08):
+                    _pptx_kpi_row(slide, kpis, M, kk_top, CONTENT_W, kh,
+                                  style, add_box, add_text, kpi_pt)
+
+        elif kind == "kpi":
+            kpis = page.get("kpis") or []
+            ch = page.get("chart")
+            if kpis and ch:
+                kh = int(body_h * 0.36)
+                _pptx_kpi_row(slide, kpis, M, body_top, CONTENT_W, kh,
+                              style, add_box, add_text, kpi_pt)
+                _pptx_chart(slide, ch, M, body_top + kh + int(H * 0.03),
+                            CONTENT_W, body_h - kh - int(H * 0.03), style,
+                            CategoryChartData, XL_CHART_TYPE, XL_LEGEND_POSITION,
+                            add_box, add_text, fit_size)
+            elif kpis:
+                n = len(kpis)
+                rows = 2 if n > 3 else 1
+                cols = math.ceil(n / rows)
+                kh = (body_h - int(H * 0.03) * (rows - 1)) / rows
+                for i, k in enumerate(kpis):
+                    r, c = divmod(i, cols)
+                    cw = (CONTENT_W - int(W * 0.02) * (cols - 1)) / cols
+                    cx = M + c * (cw + int(W * 0.02))
+                    cy = body_top + r * (kh + int(H * 0.03))
+                    _pptx_kpi_card(slide, k, cx, cy, cw, kh, style,
+                                   add_box, add_text, kpi_pt)
+            elif ch:
+                _pptx_chart(slide, ch, M, body_top, CONTENT_W, body_h, style,
+                            CategoryChartData, XL_CHART_TYPE, XL_LEGEND_POSITION,
+                            add_box, add_text, fit_size)
+
+        elif kind == "chart":
+            ch = page.get("chart")
+            if ch:
+                _pptx_chart(slide, ch, M, body_top, CONTENT_W, body_h, style,
+                            CategoryChartData, XL_CHART_TYPE, XL_LEGEND_POSITION,
+                            add_box, add_text, fit_size)
+            else:
+                tb = page.get("table")
+                if tb:
+                    _pptx_table(slide, tb, M, body_top, CONTENT_W, body_h,
+                                style, add_box, add_text, body_pt)
+                else:
+                    _pptx_bullets(slide, page.get("bullets") or [], M, body_top,
+                                  CONTENT_W, body_h, style, add_box, add_text,
+                                  body_pt)
+
+        elif kind == "table":
+            tb = page.get("table")
+            if tb and tb.get("rows"):
+                _pptx_table(slide, tb, M, body_top, CONTENT_W, body_h,
+                            style, add_box, add_text, body_pt)
+            else:
+                # 原文没表格 → 用里程碑/目标条目撑起这一页，不要留空页
+                src = (page.get("bullets") or [])
+                if src:
+                    _pptx_bullets(slide, src, M, body_top,
+                                  CONTENT_W, body_h, style, add_box, add_text,
+                                  body_pt)
+                else:
+                    add_text(slide, M, body_top, CONTENT_W, body_h,
+                             "原文未提供可列成表格的数据", body_pt,
+                             pal["text2"], align="center", anchor="middle")
+
+        elif kind == "gantt":
+            g = page.get("gantt") or []
+            if g:
+                _pptx_gantt(slide, g, M, body_top, CONTENT_W, body_h, style,
+                            add_box, add_text, body_pt)
+            else:
+                tb = page.get("table")
+                if tb:
+                    _pptx_table(slide, tb, M, body_top, CONTENT_W, body_h,
+                                style, add_box, add_text, body_pt)
+                else:
+                    add_text(slide, M, body_top, CONTENT_W, int(H * 0.08),
+                             "原文未提供时间节点，无法生成甘特图", body_pt,
+                             pal["text2"])
+
+        elif kind == "list":
+            _pptx_bullets(slide, page.get("bullets") or [], M, body_top,
+                          CONTENT_W, body_h, style, add_box, add_text, body_pt)
+
+        elif kind == "checklist":
+            _pptx_checklist(slide, page.get("bullets") or [], M, body_top,
+                            CONTENT_W, body_h, style, add_box, add_text, body_pt)
+
+        elif kind == "rules":
+            r = page.get("rules") or {}
+            _pptx_rules(slide, r.get("allow") or [], r.get("forbid") or [],
+                        M, body_top, CONTENT_W, body_h, style,
+                        add_box, add_text, body_pt)
+
+        elif kind == "steps":
+            st = page.get("steps") or []
+            if st:
+                _pptx_steps(slide, st, M, body_top, CONTENT_W, body_h, style,
+                            add_box, add_text, body_pt)
+            else:
+                _pptx_bullets(slide, page.get("bullets") or [], M, body_top,
+                              CONTENT_W, body_h, style, add_box, add_text, body_pt)
+
+        elif kind == "decision":
+            bl = page.get("bullets") or []
+            _pptx_bullets(slide, bl, M, body_top, CONTENT_W, body_h, style,
+                          add_box, add_text, body_pt)
+            kpis = page.get("kpis") or []
+            if kpis and body_h > int(H * 0.3):
+                kh = int(body_h * 0.26)
+                _pptx_kpi_row(slide, kpis, M, H - M - kh, CONTENT_W, kh,
+                              style, add_box, add_text, kpi_pt)
+
+        elif kind == "example":
+            ex = page.get("example") or {}
+            _pptx_example(slide, ex.get("before", ""), ex.get("after", ""),
+                          M, body_top, CONTENT_W, body_h, style,
+                          add_box, add_text, body_pt)
+
+        # 页脚
+        if kind != "cover":
+            add_text(slide, M, H - int(H * 0.045), CONTENT_W, int(H * 0.03),
+                     f"{pi + 1} / {len(pages)}", body_pt - 3, pal["text2"],
+                     align="right")
+
+    prs.save(out_path)
+
+
+def _pptx_kpi_row(slide, kpis, x, y, w, h, style, add_box, add_text, kpi_pt):
+    pal = style["palette"]
+    n = max(1, len(kpis))
+    gap = int(w * 0.012)
+    cw = (w - gap * (n - 1)) / n
+    for i, k in enumerate(kpis):
+        cx = x + i * (cw + gap)
+        add_box(slide, cx, y, cw, h, fill=pal.get("bg_alt", pal["bg"]))
+        add_box(slide, cx, y, cw, int(h * 0.045), fill=pal["accent"])
+        name = str(k.get("name") or "")
+        val = str(k.get("value") or "")
+        note = str(k.get("note") or "")
+        pad = int(cw * 0.08)
+        add_text(slide, cx + pad, y + int(h * 0.14), cw - 2 * pad,
+                 int(h * 0.24), name,
+                 fit_size(name, cw - 2 * pad, int(h * 0.24), 14, min_pt=9),
+                 pal["text2"])
+        vs = fit_size(val, cw - 2 * pad, int(h * 0.42), kpi_pt, min_pt=14)
+        add_text(slide, cx + pad, y + int(h * 0.36), cw - 2 * pad,
+                 int(h * 0.42), val, vs, pal["primary"], bold=True,
+                 font=style["font"]["number"])
+        if note:
+            add_text(slide, cx + pad, y + int(h * 0.79), cw - 2 * pad,
+                     int(h * 0.18), note,
+                     fit_size(note, cw - 2 * pad, int(h * 0.18), 11, min_pt=8),
+                     pal["text2"])
+
+
+def _pptx_kpi_card(slide, k, x, y, w, h, style, add_box, add_text, kpi_pt):
+    pal = style["palette"]
+    add_box(slide, x, y, w, h, fill=pal.get("bg_alt", pal["bg"]))
+    add_box(slide, x, y, int(w * 0.006), h, fill=pal["accent"])
+    name = str(k.get("name") or "")
+    val = str(k.get("value") or "")
+    note = str(k.get("note") or "")
+    pad = int(w * 0.07)
+    add_text(slide, x + pad, y + int(h * 0.10), w - 2 * pad, int(h * 0.20),
+             name, fit_size(name, w - 2 * pad, int(h * 0.20), 15, min_pt=10),
+             pal["text2"])
+    vs = fit_size(val, w - 2 * pad, int(h * 0.40), kpi_pt, min_pt=18)
+    add_text(slide, x + pad, y + int(h * 0.30), w - 2 * pad, int(h * 0.42),
+             val, vs, pal["primary"], bold=True, font=style["font"]["number"])
+    if note:
+        add_text(slide, x + pad, y + int(h * 0.74), w - 2 * pad, int(h * 0.22),
+                 note,
+                 fit_size(note, w - 2 * pad, int(h * 0.22), 12, min_pt=9),
+                 pal["text2"])
+
+
+def _pptx_chart(slide, ch, x, y, w, h, style, CategoryChartData, XL_CHART_TYPE,
+                XL_LEGEND_POSITION, add_box, add_text, fit_size):
+    pal = style["palette"]
+    cats = [str(c) for c in (ch.get("categories") or [])][:10]
+    series = ch.get("series") or []
+    series = [s for s in series if s.get("values")][:5]
+    if not cats or not series:
+        add_text(slide, x, y, w, h, "原文未提供可绘制的图表数据", 14,
+                 pal["text2"], align="center", anchor="middle")
+        return
+    # 图表标题
+    ct = str(ch.get("title") or "")
+    if ct:
+        add_text(slide, x, y, w, int(h * 0.09), ct, 15, pal["text"], bold=True)
+        y += int(h * 0.10)
+        h -= int(h * 0.10)
+    try:
+        cd = CategoryChartData()
+        cd.categories = cats
+        for s in series:
+            cd.add_series(str(s.get("name") or "系列"),
+                          [float(v) for v in (s.get("values") or [])][:len(cats)])
+        # 风格决定图表类型
+        single = len(series) == 1
+        if style["key"] == "business":
+            ctype = XL_CHART_TYPE.COLUMN_CLUSTERED
+        elif style["key"] == "tech":
+            ctype = XL_CHART_TYPE.LINE_MARKERS if single else XL_CHART_TYPE.BAR_CLUSTERED
+        elif style["key"] == "human":
+            ctype = XL_CHART_TYPE.DOUGHNUT if single else XL_CHART_TYPE.BAR_CLUSTERED
+        elif style["key"] == "academic":
+            ctype = XL_CHART_TYPE.LINE if single else XL_CHART_TYPE.COLUMN_CLUSTERED
+        elif style["key"] == "dense":
+            ctype = XL_CHART_TYPE.COLUMN_STACKED if len(series) > 1 else XL_CHART_TYPE.COLUMN_CLUSTERED
+        else:
+            ctype = XL_CHART_TYPE.COLUMN_CLUSTERED
+        gf = slide.shapes.add_chart(ctype, x, y, w, h, cd)
+        chart = gf.chart
+        try:
+            chart.has_legend = len(series) > 1 or ctype == XL_CHART_TYPE.DOUGHNUT
+            if chart.has_legend:
+                chart.legend.position = XL_LEGEND_POSITION.BOTTOM
+                chart.legend.include_in_layout = False
+        except Exception:       # noqa: BLE001
+            pass
+        # 配色
+        cols = pal.get("series", [])
+        for i, ser in enumerate(chart.series):
+            try:
+                if ctype == XL_CHART_TYPE.DOUGHNUT:
+                    for j, pt in enumerate(ser.points):
+                        pt.format.fill.solid()
+                        pt.format.fill.fore_color.rgb = _rgb(
+                            cols[j % len(cols)] if cols else pal["accent"])
+                else:
+                    ser.format.fill.solid()
+                    ser.format.fill.fore_color.rgb = _rgb(
+                        cols[i % len(cols)] if cols else pal["primary"])
+                    ser.format.line.fill.background()
+            except Exception:   # noqa: BLE001
+                pass
+        try:
+            chart.font.size = Pt(10)
+            chart.font.name = style["font"]["body"]
+            chart.font.color.rgb = _rgb(pal["text2"])
+        except Exception:       # noqa: BLE001
+            pass
+
+        # ★ 数据标签 —— AI 检验会专门挑「柱顶没有数值」这个问题。
+        #   单系列时打开；多系列太挤就不开。
+        if ctype != XL_CHART_TYPE.DOUGHNUT and len(cats) <= 8:
+            try:
+                plot = chart.plots[0]
+                plot.has_data_labels = True
+                dl = plot.data_labels
+                dl.font.size = Pt(9)
+                dl.font.bold = True
+                dl.font.color.rgb = _rgb(pal["text"])
+                dl.number_format = "0.##"
+                dl.number_format_is_linked = False
+            except Exception:   # noqa: BLE001
+                pass
+
+        # ★ 坐标轴标题 —— 解决「纵轴只有刻度没有单位」
+        try:
+            from pptx.enum.chart import XL_AXIS
+            cat_ax = chart.category_axis
+            val_ax = chart.value_axis
+            val_ax.has_title = True
+            val_ax.axis_title.text_frame.text = str(ch.get("y_title") or "")
+            val_ax.axis_title.text_frame.paragraphs[0].runs[0].font.size = Pt(9)
+            val_ax.axis_title.text_frame.paragraphs[0].runs[0].font.color.rgb = \
+                _rgb(pal["text2"])
+            val_ax.has_major_gridlines = True
+            cat_ax.has_major_gridlines = False
+        except Exception:       # noqa: BLE001
+            pass
+
+        # 学术风格：加图题
+        if style["layout"].get("figure_caption"):
+            add_text(slide, x, y + h - int(h * 0.055), w, int(h * 0.055),
+                     f"　{ct}", 10, pal["text2"], align="center")
+    except Exception as e:      # noqa: BLE001
+        add_text(slide, x, y, w, h, f"图表生成失败：{e}", 12, pal["text2"],
+                 align="center", anchor="middle")
+
+
+def _rgb(h: str):
+    from pptx.dml.color import RGBColor
+    r, g, b = _hex_to_rgb(h)
+    return RGBColor(r, g, b)
+
+
+def _pptx_table(slide, tb, x, y, w, h, style, add_box, add_text, body_pt):
+    pal = style["palette"]
+    header = [str(c) for c in (tb.get("header") or [])][:8]
+    rows = [[str(c) for c in r] for r in (tb.get("rows") or [])][:14]
+    if not header:
+        add_text(slide, x, y, w, h, "原文未提供表格", 14, pal["text2"],
+                 align="center", anchor="middle")
+        return
+    ncol = len(header)
+    cw = w / ncol
+    # 行高自适应
+    hh = min(int(h * 0.11), int(body_pt * 12700 * 2.6))
+    rh = max(int(hh * 0.8), int((h - hh) / max(1, len(rows))))
+    # 表头
+    for ci, cname in enumerate(header):
+        cx = x + ci * cw
+        add_box(slide, cx, y, cw, hh, fill=pal["primary"])
+        add_text(slide, cx + int(cw * 0.05), y + int(hh * 0.18),
+                 cw - int(cw * 0.1), int(hh * 0.66), cname,
+                 fit_size(cname, cw - int(cw * 0.1), int(hh * 0.66),
+                          body_pt, min_pt=9),
+                 pal["bg"], bold=True)
+    # 数据行
+    for ri, r in enumerate(rows[:12]):
+        ry = y + hh + ri * rh
+        if ry + rh > y + h:
+            break
+        if ri % 2 == 1:
+            add_box(slide, x, ry, w, rh, fill=pal.get("bg_alt", pal["bg"]))
+        for ci in range(ncol):
+            if ci >= len(r):
+                continue
+            cx = x + ci * cw
+            val = r[ci]
+            add_text(slide, cx + int(cw * 0.05), ry + int(rh * 0.16),
+                     cw - int(cw * 0.1), int(rh * 0.68), val,
+                     fit_size(val, cw - int(cw * 0.1), int(rh * 0.68),
+                              body_pt, min_pt=8),
+                     pal["text"])
+        # 底线
+        add_box(slide, x, ry + rh, w, int(h * 0.0018), fill=pal["line"])
+    add_box(slide, x, y + hh, w, int(h * 0.003), fill=pal["accent"])
+
+
+def _pptx_bullets(slide, bullets, x, y, w, h, style, add_box, add_text, body_pt):
+    pal = style["palette"]
+    # ★ 过滤掉「原文未提及」这类占位 —— 宁可这一页空着，
+    #   也不要在一页上摆 3 个「原文未提及」，那是噪音。
+    bullets = [b for b in (bullets or [])
+               if not _is_placeholder(str(b.get("text") or ""))]
+    if not bullets:
+        add_text(slide, x, y, w, h, "原文未提供这部分内容", 14, pal["text2"],
+                 align="center", anchor="middle")
+        return
+    n = len(bullets)
+    gap = int(h * 0.02)
+    bh = (h - gap * (n - 1)) / n
+    for i, b in enumerate(bullets):
+        by = y + i * (bh + gap)
+        head = str(b.get("head") or "")
+        text = str(b.get("text") or "")
+        # ★ 内容条只占左半边会让右侧大片空白 —— 条形占满宽度，
+        #   文字块也用整宽（标题行 + 说明行）。
+        add_box(slide, x, by + int(bh * 0.12), int(w * 0.004),
+                int(bh * 0.76), fill=pal["accent"])
+        tx = x + int(w * 0.022)
+        tw = w - int(w * 0.03)
+        if head and text and head != text:
+            hs = fit_size(head, tw, int(bh * 0.34), body_pt + 2, min_pt=10)
+            add_text(slide, tx, by, tw, int(bh * 0.34), head, hs,
+                     pal["primary"], bold=True)
+            ts = fit_size(text, tw, int(bh * 0.58), body_pt, min_pt=9)
+            add_text(slide, tx, by + int(bh * 0.36), tw, int(bh * 0.58), text,
+                     ts, pal["text2"])
+        else:
+            body = head or text
+            ts = fit_size(body, tw, bh - int(bh * 0.1), body_pt + 1, min_pt=9)
+            add_text(slide, tx, by, tw, bh - int(bh * 0.1), body, ts,
+                     pal["text"], anchor="middle")
+
+
+# 「原文未提及」「未提及」这类占位语
+_PLACEHOLDERS = ("原文未提及", "原文未提供", "未提及", "原文未说明", "无",
+                 "暂无", "不适用")
+
+
+def _is_placeholder(text: str) -> bool:
+    t = str(text or "").strip()
+    if not t:
+        return True
+    for p in _PLACEHOLDERS:
+        if t == p or t.startswith(p):
+            return True
+    return False
+
+
+def _pptx_checklist(slide, bullets, x, y, w, h, style, add_box, add_text, body_pt):
+    pal = style["palette"]
+    bullets = [b for b in (bullets or [])
+               if not _is_placeholder(str(b.get("text") or ""))]
+    if not bullets:
+        add_text(slide, x, y, w, h, "原文未提供注意事项", 14, pal["text2"],
+                 align="center", anchor="middle")
+        return
+    n = len(bullets)
+    gap = int(h * 0.018)
+    bh = (h - gap * (n - 1)) / n
+    box = int(min(bh * 0.42, body_pt * 12700 * 1.35))
+    for i, b in enumerate(bullets):
+        by = y + i * (bh + gap)
+        head = str(b.get("head") or "")
+        text = str(b.get("text") or "")
+        # ★ 勾选框和第一行文字**顶部对齐**，不是居中 ——
+        #   否则短标题（只有一行）会飘到中间，和下面的说明脱节。
+        add_box(slide, x, by + int(body_pt * 12700 * 0.18), box, box, fill=None,
+                line=pal["accent"], shape=MSO_SHAPE.ROUNDED_RECTANGLE
+                if style["layout"].get("radius") else MSO_SHAPE.RECTANGLE)
+        tx = x + box + int(w * 0.014)
+        tw = w - (box + int(w * 0.014))
+        if head and text and head != text:
+            add_text(slide, tx, by, tw, int(bh * 0.38), head,
+                     fit_size(head, tw, int(bh * 0.38), body_pt + 1, min_pt=10),
+                     pal["primary"], bold=True)
+            add_text(slide, tx, by + int(bh * 0.40), tw, int(bh * 0.56), text,
+                     fit_size(text, tw, int(bh * 0.56), body_pt - 1, min_pt=9),
+                     pal["text2"])
+        else:
+            body = head or text
+            add_text(slide, tx, by, tw, bh, body,
+                     fit_size(body, tw, bh, body_pt, min_pt=9), pal["text"])
+
+
+def _pptx_gantt(slide, tasks, x, y, w, h, style, add_box, add_text, body_pt):
+    """甘特图 —— 用矩形条画时间轴（不依赖图表对象，任何 Office 都能开）。"""
+    pal = style["palette"]
+    tasks = [t for t in (tasks or [])
+             if str(t.get("task") or "").strip()]
+    if not tasks:
+        add_text(slide, x, y, w, h, "原文未提供时间节点，无法生成甘特图", 14,
+                 pal["text2"], align="center", anchor="middle")
+        return
+
+    mx = max([int(t.get("end", 1)) for t in tasks] + [1]) or 1
+    mn = min([int(t.get("start", 1)) for t in tasks] + [1]) or 1
+    span = max(1, mx - mn + 1)
+
+    # ---- 时间轴刻度（顶部）----
+    axis_h = int(h * 0.075)
+    add_text(slide, x, y, int(w * 0.30), axis_h, "时间轴", body_pt - 1,
+             pal["text2"])
+    track_x = x + int(w * 0.30)
+    track_w = w - int(w * 0.30)
+    cell = track_w / span
+    for i in range(span):
+        label = f"T{int(mn) + i}"
+        cx = track_x + i * cell
+        add_text(slide, cx, y, cell, axis_h, label,
+                 max(7, body_pt - 4), pal["text2"], align="center")
+        if i:
+            add_box(slide, cx, y + axis_h, int(w * 0.0012),
+                    h - axis_h, fill=pal["line"])
+    add_box(slide, track_x, y + axis_h, track_w, int(h * 0.0018),
+            fill=pal["line"])
+
+    # ---- 任务条 ----
+    top = y + axis_h + int(h * 0.015)
+    body_h = h - axis_h - int(h * 0.015)
+    gap = int(body_h * 0.03)
+    rh = max(int(body_pt * 12700 * 1.5), (body_h - gap * (len(tasks) - 1))
+             / max(1, len(tasks)))
+    label_w = int(w * 0.26)
+    owner_w = int(w * 0.075)
+    bar_x = x + label_w + owner_w
+    bar_w = w - label_w - owner_w
+
+    for i, t in enumerate(tasks):
+        ry = top + i * (rh + gap)
+        if ry + rh > y + h:
+            break
+        name = str(t.get("task") or "")[:26]
+        owner = str(t.get("owner") or "")[:8]
+        # 「原文未提及」当责任人是噪音 —— 留空比留占位好
+        if _is_placeholder(owner):
+            owner = ""
+        add_text(slide, x, ry, label_w - int(w * 0.012), rh, name,
+                 fit_size(name, label_w - int(w * 0.012), rh, body_pt - 1,
+                          min_pt=8), pal["text"], anchor="middle")
+        if owner_w > int(w * 0.03):
+            add_text(slide, x + label_w, ry, owner_w - int(w * 0.008), rh,
+                     owner,
+                     fit_size(owner, owner_w - int(w * 0.008), rh, body_pt - 2,
+                              min_pt=7), pal["text2"], anchor="middle")
+        # 条
+        s = max(mn, int(t.get("start", 1)))
+        e = max(s, int(t.get("end", s)))
+        left = bar_x + (s - mn) * cell
+        bw = max(int(cell * 0.7), (e - s + 1) * cell * 0.86)
+        bh = int(rh * 0.52)
+        add_box(slide, left, ry + int((rh - bh) / 2), bw, bh, fill=pal["accent"])
+        # 悬浮提示文字（条太窄就放条右侧）
+        note = str(t.get("note") or "")
+        if note:
+            nw = int(w * 0.16)
+            if left + bw + nw < x + w:
+                add_text(slide, left + bw + int(w * 0.006), ry, nw, rh, note,
+                         max(7, body_pt - 3), pal["text2"], anchor="middle")
+
+
+def _pptx_rules(slide, allow, forbid, x, y, w, h, style, add_box, add_text,
+                body_pt):
+    pal = style["palette"]
+    allow = [a for a in (allow or []) if not _is_placeholder(str(a))]
+    forbid = [f for f in (forbid or []) if not _is_placeholder(str(f))]
+    if not allow and not forbid:
+        add_text(slide, x, y, w, h, "原文未提供规则与红线", 14, pal["text2"],
+                 align="center", anchor="middle")
+        return
+    gap = int(w * 0.03)
+    cw = (w - gap) / 2
+    ch = h
+    for ci, (title, items, col) in enumerate([
+            ("可以做", allow, pal["primary"]),
+            ("不可以做", forbid, "A23B3B")]):
+        cx = x + ci * (cw + gap)
+        add_box(slide, cx, y, cw, ch, fill=pal.get("bg_alt", pal["bg"]))
+        add_box(slide, cx, y, cw, int(ch * 0.075), fill=col)
+        add_text(slide, cx + int(cw * 0.05), y + int(ch * 0.02),
+                 cw - int(cw * 0.1), int(ch * 0.05), title,
+                 body_pt + 1, pal["bg"], bold=True)
+        iy = y + int(ch * 0.11)
+        ih = ch - int(ch * 0.13)
+        n = max(1, len(items))
+        ih_each = ih / n
+        for it in items:
+            mark = "✓  " if ci == 0 else "✕  "
+            body = f"{mark}{it}"
+            ts = fit_size(body, cw - int(cw * 0.1), ih_each - 2, body_pt - 1,
+                          min_pt=9)
+            add_text(slide, cx + int(cw * 0.05), iy, cw - int(cw * 0.1),
+                     int(ih_each), body, ts,
+                     pal["text"] if ci == 0 else "8A3A3A")
+            iy += ih_each
+
+
+def _pptx_steps(slide, steps, x, y, w, h, style, add_box, add_text, body_pt):
+    pal = style["palette"]
+    # ★ 过滤占位步骤（「原文未提及」当步骤标题没意义）
+    steps = [s for s in (steps or [])
+             if not _is_placeholder(str(s.get("text") or ""))
+             and not _is_placeholder(str(s.get("output") or ""))]
+    n = len(steps)
+    if not n:
+        add_text(slide, x, y, w, h, "原文未提供操作步骤", 14, pal["text2"],
+                 align="center", anchor="middle")
+        return
+    gap = int(h * 0.018)
+    bh = (h - gap * (n - 1)) / n
+    for i, s in enumerate(steps):
+        by = y + i * (bh + gap)
+        num = str(s.get("no") or i + 1)
+        text = str(s.get("text") or "")
+        output = str(s.get("output") or "")
+        # 编号圆 —— 与整块文字**垂直居中对齐**
+        d = int(min(bh * 0.55, body_pt * 12700 * 2.0))
+        dy = by + int((bh - d) / 2)
+        add_box(slide, x, dy, d, d, fill=pal["accent"], shape=MSO_SHAPE.OVAL)
+        add_text(slide, x, dy, d, d, num,
+                 body_pt, pal["bg"], bold=True, align="center", anchor="middle")
+        tx = x + d + int(w * 0.016)
+        tw = w - (d + int(w * 0.016))
+        if output:
+            add_text(slide, tx, by, tw, int(bh * 0.32),
+                     f"步骤 {num}　{output}",
+                     fit_size(f"步骤 {num}　{output}", tw, int(bh * 0.32),
+                              body_pt + 1, min_pt=10),
+                     pal["primary"], bold=True)
+            add_text(slide, tx, by + int(bh * 0.34), tw, int(bh * 0.58), text,
+                     fit_size(text, tw, int(bh * 0.58), body_pt, min_pt=9),
+                     pal["text2"])
+        else:
+            add_text(slide, tx, by, tw, bh, text,
+                     fit_size(text, tw, bh, body_pt, min_pt=9), pal["text"])
+
+
+def _pptx_example(slide, before, after, x, y, w, h, style, add_box, add_text,
+                  body_pt):
+    pal = style["palette"]
+    if _is_placeholder(str(before)) and _is_placeholder(str(after)):
+        add_text(slide, x, y, w, h, "原文未提供模板示例", 14, pal["text2"],
+                 align="center", anchor="middle")
+        return
+    gap = int(w * 0.025)
+    cw = (w - gap) / 2
+    for ci, (label, body, col) in enumerate([
+            ("原文", before, pal["text2"]), ("建议填写", after, pal["primary"])]):
+        cx = x + ci * (cw + gap)
+        add_box(slide, cx, y, cw, h, fill=pal.get("bg_alt", pal["bg"]))
+        add_box(slide, cx, y, cw, int(h * 0.07), fill=col)
+        add_text(slide, cx + int(cw * 0.05), y + int(h * 0.015),
+                 cw - int(cw * 0.1), int(h * 0.045), label, body_pt,
+                 pal["bg"], bold=True)
+        txt = str(body or "原文未提供")
+        ts = fit_size(txt, cw - int(cw * 0.1), h - int(h * 0.11), body_pt,
+                      min_pt=9)
+        add_text(slide, cx + int(cw * 0.05), y + int(h * 0.10),
+                 cw - int(cw * 0.1), h - int(h * 0.11), txt, ts, pal["text"])
+
+
+# ================================================================
+# DOCX
+# ================================================================
+def _write_docx(pages: list[dict[str, Any]], style: dict[str, Any],
+                audience: str, out_path: str) -> None:
+    import docx
+    from docx.enum.table import WD_TABLE_ALIGNMENT
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml.ns import qn
+    from docx.shared import Pt, RGBColor, Cm
+
+    pal = style["palette"]
+    lay = style["layout"]
+    fnt = style["font"]
+
+    doc = docx.Document()
+    sec = doc.sections[0]
+    sec.left_margin = Cm(2.2)
+    sec.right_margin = Cm(2.2)
+    sec.top_margin = Cm(2.0)
+    sec.bottom_margin = Cm(2.0)
+
+    body_pt = float(lay.get("body_size", 14))
+    title_pt = float(lay.get("title_size", 30))
+
+    # 正文默认字体
+    st = doc.styles["Normal"]
+    st.font.name = fnt["body"]
+    st.font.size = Pt(body_pt)
+    st.font.color.rgb = RGBColor(*_hex_to_rgb(pal["text"]))
+    try:
+        st.element.rPr.rFonts.set(qn("w:eastAsia"), fnt.get("body_cn", "PingFang SC"))
+    except (AttributeError, KeyError):
+        pass
+    st.paragraph_format.space_after = Pt(6)
+    st.paragraph_format.line_spacing = 1.3
+
+    def set_cn(run, name: str) -> None:
+        try:
+            run._element.rPr.rFonts.set(qn("w:eastAsia"), name)
+        except (AttributeError, KeyError):
+            pass
+
+    def para(text: str, size: float, color: str, *, bold=False, align="left",
+             before=0, after=6, font=None, italic=False, spacing=1.3):
+        p = doc.add_paragraph()
+        p.alignment = {"left": WD_ALIGN_PARAGRAPH.LEFT,
+                       "center": WD_ALIGN_PARAGRAPH.CENTER,
+                       "right": WD_ALIGN_PARAGRAPH.RIGHT}.get(align,
+                                                              WD_ALIGN_PARAGRAPH.LEFT)
+        p.paragraph_format.space_before = Pt(before)
+        p.paragraph_format.space_after = Pt(after)
+        p.paragraph_format.line_spacing = spacing
+        r = p.add_run(str(text))
+        r.font.size = Pt(size)
+        r.font.bold = bold
+        r.font.italic = italic
+        r.font.name = font or fnt["body"]
+        r.font.color.rgb = RGBColor(*_hex_to_rgb(color))
+        set_cn(r, fnt.get("body_cn", "PingFang SC"))
+        return p
+
+    for pi, page in enumerate(pages):
+        kind = page.get("kind", "list")
+        title = str(page.get("title") or "")
+
+        if kind == "cover":
+            p = doc.add_paragraph()
+            p.paragraph_format.space_before = Pt(140)
+            p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            r = p.add_run(title)
+            r.font.size = Pt(min(title_pt + 14, 44))
+            r.font.bold = True
+            r.font.name = fnt["title"]
+            r.font.color.rgb = RGBColor(*_hex_to_rgb(pal["primary"]))
+            set_cn(r, fnt.get("title_cn", "PingFang SC"))
+            lead = str(page.get("lead") or "")
+            if lead:
+                para(lead, body_pt, pal["text2"], before=8, after=18)
+            for k, v in (page.get("meta") or {}).items():
+                para(f"{k}　{v}", body_pt - 1, pal["text2"], after=2)
+            doc.add_page_break()
+            continue
+
+        # 标题
+        para(title, title_pt * 0.62, pal["primary"], bold=True, before=10,
+             after=4, font=fnt["title"])
+        if lay.get("rule_line"):
+            para("─" * 40, 8, pal["accent"], after=8)
+        else:
+            para("", 4, pal["text"], after=4)
+
+        lead = str(page.get("lead") or "").strip()
+        if lead:
+            para(lead, body_pt, pal["text2"], after=8, italic=True)
+
+        if kind == "conclusion":
+            para(lead or "原文未提及", body_pt + 5, pal["primary"], bold=True,
+                 after=10, spacing=1.35)
+            for k in (page.get("kpis") or []):
+                para(f"{k.get('name', '')}：{k.get('value', '')}"
+                     + (f"（{k.get('note')}）" if k.get("note") else ""),
+                     body_pt, pal["text"], after=3)
+
+        elif kind == "kpi":
+            for k in (page.get("kpis") or []):
+                para(f"{k.get('name', '')}：{k.get('value', '')}"
+                     + (f"（{k.get('note')}）" if k.get("note") else ""),
+                     body_pt + 1, pal["primary"], bold=True, after=4)
+            ch = page.get("chart")
+            if ch:
+                _docx_chart_table(doc, ch, pal, body_pt)
+            for b in (page.get("bullets") or []):
+                para(f"· {b.get('head', '')}　{b.get('text', '')}",
+                     body_pt, pal["text"], after=3)
+
+        elif kind == "chart":
+            ch = page.get("chart")
+            if ch:
+                _docx_chart_table(doc, ch, pal, body_pt)
+            tb = page.get("table")
+            if tb:
+                _docx_table(doc, tb, pal, body_pt)
+            for b in (page.get("bullets") or []):
+                para(f"· {b.get('head', '')}　{b.get('text', '')}",
+                     body_pt, pal["text"], after=3)
+
+        elif kind == "table":
+            tb = page.get("table")
+            if tb:
+                _docx_table(doc, tb, pal, body_pt)
+            for b in (page.get("bullets") or []):
+                para(f"· {b.get('head', '')}　{b.get('text', '')}",
+                     body_pt, pal["text"], after=3)
+
+        elif kind == "gantt":
+            g = page.get("gantt") or []
+            if g:
+                _docx_gantt_table(doc, g, pal, body_pt)
+            else:
+                para("原文未提供时间节点，无法生成甘特图", body_pt, pal["text2"])
+            tb = page.get("table")
+            if tb:
+                _docx_table(doc, tb, pal, body_pt)
+
+        elif kind == "list":
+            for b in (page.get("bullets") or []):
+                head = str(b.get("head") or "")
+                text = str(b.get("text") or "")
+                if head and text and head != text:
+                    para(f"■ {head}", body_pt, pal["primary"], bold=True,
+                         after=1, before=4)
+                    para(text, body_pt, pal["text"], after=4)
+                else:
+                    para(f"■ {head or text}", body_pt, pal["text"], after=4)
+
+        elif kind == "checklist":
+            for b in (page.get("bullets") or []):
+                head = str(b.get("head") or "")
+                text = str(b.get("text") or "")
+                if head and text and head != text:
+                    para(f"☐ {head}", body_pt, pal["primary"], bold=True,
+                         after=1, before=3)
+                    para(f"　　{text}", body_pt - 1, pal["text"], after=3)
+                else:
+                    para(f"☐ {head or text}", body_pt, pal["text"], after=3)
+
+        elif kind == "rules":
+            r = page.get("rules") or {}
+            para("可以做", body_pt + 1, pal["primary"], bold=True, after=3,
+                 before=6)
+            for it in (r.get("allow") or []):
+                para(f"✓　{it}", body_pt, pal["text"], after=2)
+            para("不可以做", body_pt + 1, "8A3A3A", bold=True, after=3, before=8)
+            for it in (r.get("forbid") or []):
+                para(f"✕　{it}", bodypt_fix(body_pt), pal["text"], after=2)
+
+        elif kind == "steps":
+            for s in (page.get("steps") or []):
+                para(f"{s.get('no', '')}. {s.get('text', '')}", body_pt,
+                     pal["text"], after=2, before=4)
+                if s.get("output"):
+                    para(f"　产出：{s.get('output')}", body_pt - 1, pal["text2"],
+                         after=4)
+
+        elif kind == "decision":
+            for b in (page.get("bullets") or []):
+                para(f"◆ {b.get('head', '')}　{b.get('text', '')}",
+                     body_pt, pal["text"], after=4)
+            for k in (page.get("kpis") or []):
+                para(f"{k.get('name', '')}：{k.get('value', '')}", body_pt,
+                     pal["primary"], bold=True, after=3)
+
+        elif kind == "example":
+            ex = page.get("example") or {}
+            para("原文", body_pt, pal["text2"], bold=True, after=2)
+            para(str(ex.get("before", "原文未提供")), body_pt, pal["text"],
+                 after=8)
+            para("建议填写", body_pt, pal["primary"], bold=True, after=2)
+            para(str(ex.get("after", "原文未提供")), body_pt, pal["text"],
+                 after=8)
+
+        if pi < len(pages) - 1:
+            doc.add_page_break()
+
+    doc.save(out_path)
+
+
+def bodypt_fix(x: float) -> float:
+    return x
+
+
+
+def _docx_shade(cell, hexcolor: str) -> None:
+    """给表格单元格填底色。"""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn as _qn
+    tcPr = cell._tc.get_or_add_tcPr()
+    shd = OxmlElement("w:shd")
+    shd.set(_qn("w:val"), "clear")
+    shd.set(_qn("w:fill"), hexcolor)
+    tcPr.append(shd)
+
+
+def _docx_table(doc, tb, pal, body_pt):
+    from docx.shared import Pt, RGBColor
+    header = [str(c) for c in (tb.get("header") or [])][:8]
+    rows = [[str(c) for c in r] for r in (tb.get("rows") or [])][:20]
+    if not header:
+        return
+    t = doc.add_table(rows=1, cols=len(header))
+    t.style = "Table Grid"
+    t.alignment = 1
+    for ci, hname in enumerate(header):
+        cell = t.rows[0].cells[ci]
+        cell.text = ""
+        p = cell.paragraphs[0]
+        r = p.add_run(hname)
+        r.font.size = Pt(body_pt - 1)
+        r.font.bold = True
+        r.font.name = pal and "Arial"
+        r.font.color.rgb = RGBColor(*_hex_to_rgb(pal["bg"]))
+        _docx_shade(cell, pal["primary"])
+    for ri, row in enumerate(rows):
+        cells = t.add_row().cells
+        for ci in range(len(header)):
+            if ci >= len(row):
+                continue
+            cell = cells[ci]
+            cell.text = ""
+            p = cell.paragraphs[0]
+            r = p.add_run(row[ci])
+            r.font.size = Pt(body_pt - 1)
+            r.font.name = "Arial"
+            r.font.color.rgb = RGBColor(*_hex_to_rgb(pal["text"]))
+            if ri % 2 == 1:
+                _docx_shade(cell, pal.get("bg_alt", pal["bg"]))
+    doc.add_paragraph()
+
+
+def _docx_chart_table(doc, ch, pal, body_pt):
+    from docx.shared import Pt, RGBColor
+    cats = [str(c) for c in (ch.get("categories") or [])][:10]
+    series = [s for s in (ch.get("series") or []) if s.get("values")][:4]
+    if not cats or not series:
+        return
+    para(str(ch.get("title") or "图表数据"), body_pt, pal["text"], bold=True,
+         after=4)
+    t = doc.add_table(rows=1, cols=len(cats) + 1)
+    t.style = "Table Grid"
+    hdr = t.rows[0].cells
+    hdr[0].text = ""
+    r = hdr[0].paragraphs[0].add_run("分类")
+    r.font.size = Pt(body_pt - 1)
+    r.font.bold = True
+    _docx_shade(hdr[0], pal["primary"])
+    for ci, c in enumerate(cats):
+        cell = hdr[ci + 1]
+        cell.text = ""
+        rr = cell.paragraphs[0].add_run(c)
+        rr.font.size = Pt(body_pt - 1)
+        rr.font.bold = True
+        _docx_shade(cell, pal["primary"])
+    for si, s in enumerate(series):
+        cells = t.add_row().cells
+        cells[0].text = ""
+        rr = cells[0].paragraphs[0].add_run(str(s.get("name") or ""))
+        rr.font.size = Pt(body_pt - 1)
+        rr.font.bold = True
+        for ci, v in enumerate((s.get("values") or [])[:len(cats)]):
+            cell = cells[ci + 1]
+            cell.text = ""
+            rv = cell.paragraphs[0].add_run(str(v))
+            rv.font.size = Pt(body_pt - 1)
+    doc.add_paragraph()
+
+
+def _docx_gantt_table(doc, g, pal, body_pt):
+    from docx.shared import Pt, RGBColor
+    mx = max((t.get("end", 1) for t in g), default=1) or 1
+    t = doc.add_table(rows=1, cols=2 + mx)
+    t.style = "Table Grid"
+    hdr = t.rows[0].cells
+    hdr[0].text = ""
+    hdr[0].paragraphs[0].add_run("任务").font.bold = True
+    _docx_shade(hdr[0], pal["primary"])
+    hdr[1].text = ""
+    hdr[1].paragraphs[0].add_run("责任人").font.bold = True
+    _docx_shade(hdr[1], pal["primary"])
+    for i in range(mx):
+        hdr[2 + i].text = ""
+        hdr[2 + i].paragraphs[0].add_run(f"T{i+1}").font.bold = True
+        _docx_shade(hdr[2 + i], pal["primary"])
+    for task in g:
+        cells = t.add_row().cells
+        cells[0].text = ""
+        cells[0].paragraphs[0].add_run(str(task.get("task", ""))[:24])
+        cells[1].text = ""
+        cells[1].paragraphs[0].add_run(str(task.get("owner", ""))[:10])
+        s = max(1, int(task.get("start", 1)))
+        e = min(mx, int(task.get("end", s)))
+        for i in range(mx):
+            cell = cells[2 + i]
+            cell.text = ""
+            if s <= i + 1 <= e:
+                rr = cell.paragraphs[0].add_run("▬")
+                rr.font.size = Pt(body_pt)
+                rr.font.color.rgb = RGBColor(
+                    *_hex_to_rgb(pal["accent"]))
+    doc.add_paragraph()
+
+
+# ================================================================
+# XLSX
+# ================================================================
+def _write_xlsx(pages: list[dict[str, Any]], style: dict[str, Any],
+                audience: str, parsed: dict[str, Any], out_path: str) -> None:
+    import openpyxl
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    pal = style["palette"]
+    lay = style["layout"]
+    fnt = style["font"]
+    body_pt = float(lay.get("body_size", 13))
+
+    wb = openpyxl.Workbook()
+    thin = Side(style="thin", color=pal["line"])
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+    head_fill = PatternFill("solid", fgColor=pal["primary"])
+    alt_fill = PatternFill("solid", fgColor=pal.get("bg_alt", pal["bg"]))
+    accent_fill = PatternFill("solid", fgColor=pal["accent"])
+
+    # 概览页
+    ws0 = wb.active
+    ws0.title = "概览"
+    ws0["A1"] = "汇报对象"
+    ws0["B1"] = K.AUDIENCE_NAMES.get(audience, audience)
+    ws0["A2"] = "风格"
+    ws0["B2"] = style["name"]
+    ws0["A3"] = "生成时间"
+    ws0["B3"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    ws0["A4"] = "页数"
+    ws0["B4"] = len(pages)
+    for r in range(1, 5):
+        ws0.cell(row=r, column=1).font = Font(bold=True, size=body_pt,
+                                               color=pal["text2"])
+        ws0.cell(row=r, column=2).font = Font(size=body_pt, color=pal["text"])
+    ws0.column_dimensions["A"].width = 16
+    ws0.column_dimensions["B"].width = 48
+
+    for pi, page in enumerate(pages, start=1):
+        kind = page.get("kind", "list")
+        title = str(page.get("title") or "")
+        ws = wb.create_sheet(f"{pi:02d} {title}"[:31])
+        ws.sheet_view.showGridLines = False
+
+        row = 1
+        c = ws.cell(row=row, column=1, value=title)
+        c.font = Font(size=float(lay.get("title_size", 26)) * 0.62, bold=True,
+                      color=pal["primary"], name=fnt["title"])
+        ws.merge_cells(start_row=row, start_column=1, end_row=row,
+                       end_column=8)
+        row += 1
+        # 顶部强调条
+        bar = ws.cell(row=row, column=1, value="")
+        bar.fill = accent_fill
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=8)
+        ws.row_dimensions[row].height = 6
+        row += 2
+
+        lead = str(page.get("lead") or "").strip()
+        if lead:
+            c = ws.cell(row=row, column=1, value=lead)
+            c.font = Font(size=body_pt, italic=True, color=pal["text2"])
+            ws.merge_cells(start_row=row, start_column=1, end_row=row,
+                           end_column=8)
+            row += 2
+
+        if kind == "kpi" or (page.get("kpis") and kind in
+                             ("conclusion", "decision")):
+            kpis = page.get("kpis") or []
+            for i, k in enumerate(kpis):
+                base = 1 + i * 3
+                n = ws.cell(row=row, column=base, value=str(k.get("name", "")))
+                n.font = Font(size=body_pt - 1, color=pal["text2"])
+                v = ws.cell(row=row + 1, column=base,
+                            value=str(k.get("value", "")))
+                v.font = Font(size=float(lay.get("kpi_size", 36)) * 0.5,
+                              bold=True, color=pal["primary"],
+                              name=fnt["number"])
+                if k.get("note"):
+                    nt = ws.cell(row=row + 2, column=base,
+                                 value=str(k.get("note"))[:40])
+                    nt.font = Font(size=body_pt - 2, color=pal["text2"])
+                for cc in range(base, base + 2):
+                    ws.cell(row=row, column=cc).fill = alt_fill
+                    ws.cell(row=row + 1, column=cc).fill = alt_fill
+            row += 4
+
+        if kind == "table" or kind == "gantt" or kind == "chart":
+            tb = page.get("table")
+            if tb:
+                row = _xlsx_table(ws, tb, row, pal, body_pt, head_fill, alt_fill,
+                                  border, fnt)
+                row += 1
+            g = page.get("gantt") or []
+            if g:
+                row = _xlsx_gantt(ws, g, row, pal, body_pt, head_fill, alt_fill,
+                                  border, fnt)
+                row += 1
+            ch = page.get("chart")
+            if ch:
+                row = _xlsx_chart(ws, ch, row, pal, body_pt, head_fill, alt_fill,
+                                  border, fnt)
+                row += 1
+
+        bullets = page.get("bullets") or []
+        if bullets:
+            ws.cell(row=row, column=1, value="要点").font = Font(
+                size=body_pt + 1, bold=True, color=pal["primary"])
+            row += 1
+            for b in bullets:
+                head = str(b.get("head") or "")
+                text = str(b.get("text") or "")
+                hc = ws.cell(row=row, column=1, value=head)
+                hc.font = Font(size=body_pt, bold=True, color=pal["text"])
+                tc = ws.cell(row=row, column=2, value=text)
+                tc.font = Font(size=body_pt, color=pal["text2"])
+                row += 1
+
+        r = page.get("rules")
+        if r:
+            ws.cell(row=row, column=1, value="规则与红线").font = Font(
+                size=body_pt + 1, bold=True, color=pal["primary"])
+            row += 1
+            for it in (r.get("allow") or []):
+                ws.cell(row=row, column=1, value="✓").font = Font(
+                    size=body_pt, color=pal["ok"] if "ok" in pal else "006644")
+                ws.cell(row=row, column=2, value=str(it)[:80]).font = Font(
+                    size=body_pt, color=pal["text"])
+                row += 1
+            for it in (r.get("forbid") or []):
+                ws.cell(row=row, column=1, value="✕").font = Font(
+                    size=body_pt, color="A23B3B")
+                ws.cell(row=row, column=2, value=str(it)[:80]).font = Font(
+                    size=body_pt, color=pal["text"])
+                row += 1
+
+        steps = page.get("steps") or []
+        if steps:
+            ws.cell(row=row, column=1, value="操作步骤").font = Font(
+                size=body_pt + 1, bold=True, color=pal["primary"])
+            row += 1
+            for s in steps:
+                ws.cell(row=row, column=1, value=int(s.get("no") or 0)).font = Font(
+                    size=body_pt, bold=True, color=pal["accent"])
+                ws.cell(row=row, column=2, value=str(s.get("text", ""))[:80]).font \
+                    = Font(size=body_pt, color=pal["text"])
+                if s.get("output"):
+                    ws.cell(row=row, column=3, value=str(s.get("output"))[:30]) \
+                        .font = Font(size=body_pt - 2, color=pal["text2"])
+                row += 1
+
+        ex = page.get("example")
+        if ex:
+            ws.cell(row=row, column=1, value="模板示例").font = Font(
+                size=body_pt + 1, bold=True, color=pal["primary"])
+            row += 1
+            ws.cell(row=row, column=1, value="原文").font = Font(
+                size=body_pt - 1, color=pal["text2"])
+            ws.cell(row=row, column=2, value=str(ex.get("before", ""))[:100]) \
+                .font = Font(size=body_pt, color=pal["text"])
+            row += 1
+            ws.cell(row=row, column=1, value="建议填写").font = Font(
+                size=body_pt - 1, color=pal["text2"])
+            ws.cell(row=row, column=2, value=str(ex.get("after", ""))[:100]) \
+                .font = Font(size=body_pt, color=pal["text"])
+            row += 1
+
+        # 列宽
+        widths = {1: 26, 2: 52, 3: 22, 4: 18, 5: 18, 6: 18, 7: 18, 8: 18}
+        for ci, wv in widths.items():
+            ws.column_dimensions[get_column_letter(ci)].width = wv
+
+    wb.save(out_path)
+
+
+def _xlsx_table(ws, tb, row, pal, body_pt, head_fill, alt_fill, border, fnt):
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    header = [str(c) for c in (tb.get("header") or [])][:8]
+    rows = [[str(c) for c in r] for r in (tb.get("rows") or [])][:30]
+    if not header:
+        return row
+    for ci, hname in enumerate(header, start=1):
+        c = ws.cell(row=row, column=ci, value=hname)
+        c.font = Font(size=body_pt, bold=True, color=pal["bg"])
+        c.fill = head_fill
+        c.border = border
+        c.alignment = Alignment(horizontal="center", vertical="center")
+    row += 1
+    for ri, r in enumerate(rows):
+        for ci in range(len(header)):
+            val = r[ci] if ci < len(r) else ""
+            c = ws.cell(row=row, column=ci + 1, value=val)
+            c.font = Font(size=body_pt - 1, color=pal["text"])
+            c.border = border
+            if ri % 2 == 1:
+                c.fill = alt_fill
+        row += 1
+    return row
+
+
+def _xlsx_gantt(ws, g, row, pal, body_pt, head_fill, alt_fill, border, fnt):
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    mx = max((t.get("end", 1) for t in g), default=1) or 1
+    heads = ["任务", "责任人"] + [f"T{i+1}" for i in range(mx)]
+    for ci, hname in enumerate(heads, start=1):
+        c = ws.cell(row=row, column=ci, value=hname)
+        c.font = Font(size=body_pt - 1, bold=True, color=pal["bg"])
+        c.fill = head_fill
+        c.border = border
+        c.alignment = Alignment(horizontal="center")
+    row += 1
+    for task in g:
+        vals = [str(task.get("task", ""))[:30], str(task.get("owner", ""))[:12]]
+        s = max(1, int(task.get("start", 1)))
+        e = min(mx, int(task.get("end", s)))
+        vals += ["▬" if s <= i + 1 <= e else "" for i in range(mx)]
+        for ci, v in enumerate(vals, start=1):
+            c = ws.cell(row=row, column=ci, value=v)
+            c.font = Font(size=body_pt - 1, color=pal["text"])
+            c.border = border
+            if ci >= 3 and v:
+                c.font = Font(size=body_pt - 1, bold=True, color=pal["accent"])
+                c.alignment = Alignment(horizontal="center")
+        row += 1
+    return row
+
+
+def _xlsx_chart(ws, ch, row, pal, body_pt, head_fill, alt_fill, border, fnt):
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    cats = [str(c) for c in (ch.get("categories") or [])][:10]
+    series = [s for s in (ch.get("series") or []) if s.get("values")][:4]
+    if not cats or not series:
+        return row
+    ws.cell(row=row, column=1, value=str(ch.get("title") or "图表数据")).font = \
+        Font(size=body_pt, bold=True, color=pal["primary"])
+    row += 1
+    heads = ["系列"] + cats
+    for ci, hname in enumerate(heads, start=1):
+        c = ws.cell(row=row, column=ci, value=hname)
+        c.font = Font(size=body_pt - 1, bold=True, color=pal["bg"])
+        c.fill = head_fill
+        c.border = border
+    row += 1
+    for s in series:
+        vals = [str(s.get("name") or "")] + [str(v) for v in (s.get("values") or [])][:len(cats)]
+        for ci, v in enumerate(vals, start=1):
+            c = ws.cell(row=row, column=ci, value=v)
+            c.font = Font(size=body_pt - 1, color=pal["text"])
+            c.border = border
+            if ri_is_even(row):
+                c.fill = alt_fill
+        row += 1
+    return row
+
+
+def ri_is_even(row: int) -> bool:
+    return row % 2 == 0
+
+
+# ================================================================
+# HTML
+# ================================================================
+def _write_html(pages: list[dict[str, Any]], style: dict[str, Any],
+                audience: str, out_path: str) -> None:
+    pal = style["palette"]
+    lay = style["layout"]
+    fnt = style["font"]
+    body_pt = float(lay.get("body_size", 14))
+
+    css = f"""
+:root {{
+  --c-primary: #{pal['primary']};
+  --c-secondary: #{pal['secondary']};
+  --c-accent: #{pal['accent']};
+  --c-bg: #{pal['bg']};
+  --c-bg-alt: #{pal['bg_alt']};
+  --c-text: #{pal['text']};
+  --c-text2: #{pal['text2']};
+  --c-line: #{pal['line']};
+  --f-title: "{fnt['title']}", "{fnt.get('title_cn','PingFang SC')}", sans-serif;
+  --f-body: "{fnt['body']}", "{fnt.get('body_cn','PingFang SC')}", sans-serif;
+  --radius: {lay.get('radius', 0)}px;
+  --margin: {int(float(lay.get('margin',0.06))*100)}%;
+  --title-size: {lay.get('title_size', 28)}px;
+  --body-size: {body_pt}px;
+  --kpi-size: {lay.get('kpi_size', 40)}px;
+}}
+* {{ box-sizing: border-box; }}
+body {{
+  margin: 0; background: var(--c-bg); color: var(--c-text);
+  font-family: var(--f-body); font-size: var(--body-size); line-height: 1.6;
+}}
+.page {{
+  max-width: 1080px; margin: 0 auto; padding: var(--margin);
+  border-bottom: 1px solid var(--c-line); position: relative;
+}}
+.page::before {{
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+  background: var(--c-accent);
+}}
+.page.cover::before {{ display: none; }}
+h1.page-title {{
+  font-family: var(--f-title); font-size: var(--title-size); color: var(--c-primary);
+  margin: 0 0 6px; line-height: 1.25;
+}}
+.rule {{ height: 3px; width: 90px; background: var(--c-accent); margin: 10px 0 18px; }}
+.lead {{ color: var(--c-text2); font-size: calc(var(--body-size) + 1px); margin: 0 0 20px; }}
+.cover {{ background: linear-gradient(120deg, var(--c-primary), var(--c-secondary)); }}
+.cover .inner {{ color: #fff; padding: 90px 0 60px; }}
+.cover h1.page-title {{ color: #fff; font-size: calc(var(--title-size) * 1.8); }}
+.cover .meta {{ margin-top: 30px; opacity: .85; }}
+.cover .meta div {{ margin: 4px 0; }}
+.kpis {{ display: flex; gap: 16px; flex-wrap: wrap; margin: 20px 0; }}
+.kpi {{ flex: 1 1 180px; background: var(--c-bg-alt); border-top: 3px solid var(--c-accent);
+        padding: 16px 18px; border-radius: var(--radius); }}
+.kpi .name {{ color: var(--c-text2); font-size: calc(var(--body-size) - 1px); }}
+.kpi .value {{ font-family: var(--f-title); font-size: var(--kpi-size); font-weight: 700;
+               color: var(--c-primary); line-height: 1.1; }}
+.kpi .note {{ color: var(--c-text2); font-size: calc(var(--body-size) - 2px); }}
+.conclusion {{ background: var(--c-bg-alt); border-left: 4px solid var(--c-accent);
+               padding: 26px 30px; border-radius: var(--radius); }}
+.conclusion .big {{ font-family: var(--f-title); font-size: calc(var(--kpi-size) * .62);
+                    font-weight: 700; color: var(--c-primary); line-height: 1.35; }}
+ul.bullets {{ list-style: none; padding: 0; margin: 0; }}
+ul.bullets li {{ padding: 10px 0 10px 18px; border-left: 3px solid var(--c-accent);
+                  margin-bottom: 10px; background: var(--c-bg-alt); border-radius: var(--radius); }}
+ul.bullets li .head {{ font-weight: 700; color: var(--c-primary); }}
+ul.bullets li .text {{ color: var(--c-text2); }}
+ul.check li {{ border-left-color: var(--c-accent); }}
+ul.check li::before {{ content: '☐ '; color: var(--c-accent); }}
+table {{ border-collapse: collapse; width: 100%; margin: 16px 0; font-size: calc(var(--body-size) - 1px); }}
+th {{ background: var(--c-primary); color: #fff; padding: 10px 12px; text-align: left; }}
+td {{ padding: 8px 12px; border: 1px solid var(--c-line); }}
+tr:nth-child(even) td {{ background: var(--c-bg-alt); }}
+.chart {{ background: var(--c-bg-alt); border-radius: var(--radius); padding: 18px; margin: 16px 0; }}
+.chart .ct {{ font-weight: 700; color: var(--c-primary); margin-bottom: 12px; }}
+.bars {{ display: flex; align-items: flex-end; gap: 10px; height: 190px; }}
+.bars .bar {{ flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
+              align-items: center; height: 100%; }}
+.bars .bar .v {{ width: 100%; background: var(--c-primary); border-radius: 3px 3px 0 0; }}
+.bars .bar .k {{ font-size: calc(var(--body-size) - 3px); color: var(--c-text2);
+                 margin-top: 6px; text-align: center; word-break: break-all; }}
+.gantt {{ margin: 16px 0; }}
+.gantt .row {{ display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }}
+.gantt .task {{ width: 210px; font-size: calc(var(--body-size) - 1px); }}
+.gantt .owner {{ width: 80px; font-size: calc(var(--body-size) - 2px); color: var(--c-text2); }}
+.gantt .track {{ flex: 1; background: var(--c-bg-alt); height: 22px; border-radius: 11px;
+                position: relative; }}
+.gantt .span {{ position: absolute; top: 0; bottom: 0; background: var(--c-accent);
+                border-radius: 11px; }}
+.rules {{ display: flex; gap: 18px; margin: 16px 0; }}
+.rules .col {{ flex: 1; background: var(--c-bg-alt); border-radius: var(--radius);
+               overflow: hidden; border-top: 4px solid var(--c-primary); }}
+.rules .col.bad {{ border-top-color: #A23B3B; }}
+.rules .col h3 {{ margin: 0; padding: 10px 16px; color: #fff; background: var(--c-primary);
+                  font-size: var(--body-size); }}
+.rules .col.bad h3 {{ background: #A23B3B; }}
+.rules .col ul {{ list-style: none; margin: 0; padding: 12px 16px; }}
+.rules .col.bad li {{ color: #8A3A3A; }}
+ol.steps {{ padding-left: 0; list-style: none; counter-reset: s; }}
+ol.steps li {{ counter-increment: s; margin-bottom: 12px; padding-left: 46px; position: relative; }}
+ol.steps li::before {{ content: counter(s); position: absolute; left: 0; top: 0;
+  width: 32px; height: 32px; border-radius: 50%; background: var(--c-accent); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; }}
+ol.steps li .out {{ color: var(--c-text2); font-size: calc(var(--body-size) - 1px); }}
+.example {{ display: flex; gap: 18px; }}
+.example .box {{ flex: 1; background: var(--c-bg-alt); border-radius: var(--radius);
+                 padding: 16px 18px; }}
+.example .box h3 {{ margin: 0 0 10px; color: var(--c-primary); font-size: var(--body-size); }}
+.example pre {{ white-space: pre-wrap; margin: 0; font-family: var(--f-body); }}
+.pagenum {{ text-align: right; color: var(--c-text2); font-size: calc(var(--body-size) - 3px);
+            margin-top: 18px; }}
+@media print {{ .page {{ page-break-after: always; border: none; }} }}
+"""
+
+    parts: list[str] = []
+    parts.append(
+        "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        f"<title>{html.escape(str(pages[0].get('title') if pages else '文档美化'))}</title>"
+        f"<style>{css}</style></head><body>")
+
+    for pi, page in enumerate(pages):
+        kind = page.get("kind", "list")
+        title = html.escape(str(page.get("title") or ""))
+        lead = html.escape(str(page.get("lead") or ""))
+        parts.append(f'<section class="page {"cover" if kind=="cover" else ""}">')
+        if kind == "cover":
+            parts.append('<div class="inner">')
+            parts.append(f'<h1 class="page-title">{title}</h1>')
+            if lead:
+                parts.append(f'<p class="lead" style="color:#fff">{lead}</p>')
+            meta = page.get("meta") or {}
+            if meta:
+                parts.append('<div class="meta">')
+                for k, v in meta.items():
+                    parts.append(f"<div>{html.escape(str(k))}　{html.escape(str(v))}</div>")
+                parts.append("</div>")
+            parts.append("</div></section>")
+            continue
+
+        parts.append(f'<h1 class="page-title">{title}</h1>')
+        if lay.get("rule_line"):
+            parts.append('<div class="rule"></div>')
+        if lead and kind in ("conclusion", "chart", "table", "gantt"):
+            parts.append(f'<p class="lead">{lead}</p>')
+
+        if kind == "conclusion":
+            parts.append(f'<div class="conclusion"><div class="big">{lead or "原文未提及"}</div></div>')
+        if kind in ("conclusion", "kpi", "decision") and page.get("kpis"):
+            parts.append(_html_kpis(page["kpis"]))
+        if page.get("chart"):
+            parts.append(_html_chart(page["chart"]))
+        if page.get("table"):
+            parts.append(_html_table(page["table"]))
+        if page.get("gantt"):
+            parts.append(_html_gantt(page["gantt"]))
+        if page.get("bullets"):
+            cls = "check" if kind == "checklist" else "bullets"
+            bl = [b for b in page["bullets"]
+                  if not _is_placeholder(str(b.get("text") or ""))]
+            if bl:
+                parts.append(f'<ul class="{cls}">')
+                for b in bl:
+                    head = html.escape(str(b.get("head") or ""))
+                    text = html.escape(str(b.get("text") or ""))
+                    parts.append(f"<li><div class='head'>{head}</div>"
+                                 f"<div class='text'>{text}</div></li>")
+                parts.append("</ul>")
+        r = page.get("rules")
+        if r and ((r.get("allow") or []) or (r.get("forbid") or [])):
+            parts.append('<div class="rules">')
+            if r.get("allow"):
+                parts.append('<div class="col"><h3>可以做</h3><ul>')
+                for it in r["allow"]:
+                    parts.append(f"<li>✓ {html.escape(str(it))}</li>")
+                parts.append("</ul></div>")
+            if r.get("forbid"):
+                parts.append('<div class="col bad"><h3>不可以做</h3><ul>')
+                for it in r["forbid"]:
+                    parts.append(f"<li>✕ {html.escape(str(it))}</li>")
+                parts.append("</ul></div>")
+            parts.append("</div>")
+        if page.get("steps"):
+            parts.append('<ol class="steps">')
+            for s in page["steps"]:
+                out = html.escape(str(s.get("output") or ""))
+                parts.append(f"<li>{html.escape(str(s.get('text','')))}"
+                             + (f"<div class='out'>产出：{out}</div>" if out else "")
+                             + "</li>")
+            parts.append("</ol>")
+        ex = page.get("example")
+        if ex and (str(ex.get("before") or "").strip()
+                   or str(ex.get("after") or "").strip()):
+            parts.append('<div class="example">')
+            parts.append(f'<div class="box"><h3>原文</h3><pre>'
+                         f'{html.escape(str(ex.get("before","")))}</pre></div>')
+            parts.append(f'<div class="box"><h3>建议填写</h3><pre>'
+                         f'{html.escape(str(ex.get("after","")))}</pre></div>')
+            parts.append("</div>")
+        parts.append(f'<div class="pagenum">{pi+1} / {len(pages)}</div>')
+        parts.append("</section>")
+
+    parts.append("</body></html>")
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write("".join(parts))
+
+
+def _html_kpis(kpis) -> str:
+    out = ['<div class="kpis">']
+    for k in kpis:
+        out.append(
+            f'<div class="kpi"><div class="name">{html.escape(str(k.get("name","")))}</div>'
+            f'<div class="value">{html.escape(str(k.get("value","")))}</div>'
+            f'<div class="note">{html.escape(str(k.get("note","")))}</div></div>')
+    out.append("</div>")
+    return "".join(out)
+
+
+def _html_chart(ch) -> str:
+    cats = [str(c) for c in (ch.get("categories") or [])][:10]
+    series = [s for s in (ch.get("series") or []) if s.get("values")][:4]
+    if not cats or not series:
+        return ""
+    mx = max([v for s in series for v in (s.get("values") or [])] + [1.0])
+    out = ['<div class="chart">']
+    ct = str(ch.get("title") or "")
+    if ct:
+        out.append(f'<div class="ct">{html.escape(ct)}</div>')
+    for si, s in enumerate(series):
+        name = html.escape(str(s.get("name") or ""))
+        out.append(f'<div style="margin-bottom:10px;font-size:.9em;color:var(--c-text2)">{name}</div>')
+        out.append('<div class="bars">')
+        for ci, c in enumerate(cats):
+            v = s.get("values") or []
+            val = float(v[ci]) if ci < len(v) else 0.0
+            pct = max(2.0, val / mx * 100) if mx else 2.0
+            out.append(f'<div class="bar"><div class="v" style="height:{pct}%;'
+                       f'background:var(--c-{"primary" if si==0 else "accent"})"></div>'
+                       f'<div class="k">{html.escape(str(c))}</div></div>')
+        out.append("</div>")
+    out.append("</div>")
+    return "".join(out)
+
+
+def _html_table(tb) -> str:
+    header = [str(c) for c in (tb.get("header") or [])][:8]
+    rows = [[str(c) for c in r] for r in (tb.get("rows") or [])][:20]
+    if not header:
+        return ""
+    out = ["<table><thead><tr>"]
+    for h in header:
+        out.append(f"<th>{html.escape(h)}</th>")
+    out.append("</tr></thead><tbody>")
+    for r in rows:
+        out.append("<tr>")
+        for ci in range(len(header)):
+            v = r[ci] if ci < len(r) else ""
+            out.append(f"<td>{html.escape(v)}</td>")
+        out.append("</tr>")
+    out.append("</tbody></table>")
+    return "".join(out)
+
+
+def _html_gantt(g) -> str:
+    mx = max((t.get("end", 1) for t in g), default=1) or 1
+    out = ['<div class="gantt">']
+    for t in g:
+        s = max(1, int(t.get("start", 1)))
+        e = max(s, int(t.get("end", s)))
+        left = (s - 1) / mx * 100
+        width = max(3.0, (e - s + 1) / mx * 100)
+        out.append(
+            f'<div class="row"><div class="task">{html.escape(str(t.get("task","")))}</div>'
+            f'<div class="owner">{html.escape(str(t.get("owner","")))}</div>'
+            f'<div class="track"><div class="span" style="left:{left}%;width:{width}%"></div>'
+            f'</div></div>')
+    out.append("</div>")
+    return "".join(out)

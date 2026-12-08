@@ -1,0 +1,1 @@
+illustration, anime, cartoon, drawing, painting, sketch, 3d render, cgi, doll, plastic skin, over-smoothed skin, airbrushed, waxy skin, deformed face, distorted eyes, extra limbs, extra fingers, mutated hands, bad anatomy, blurry, lowres, oversaturated, watermark, text, logo, signature, jpeg artifacts

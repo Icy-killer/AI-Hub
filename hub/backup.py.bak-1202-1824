@@ -1,0 +1,409 @@
+"""贾虎 AI 工作台 · 打包备份与还原。
+
+备份包结构：
+    aihub-backup-20261125-153000.zip
+    ├── manifest.json       版本、时间、包含项、文件清单 + sha256
+    ├── registry.yaml       注册表快照
+    ├── db/hub.db           数据库
+    ├── config/             工作台配置（不含明文密钥）
+    └── modules/            可选：模块源码
+
+安全约定：
+  - 密钥**不入包**（配置里只存环境变量名）
+  - 还原前自动留 `pre-restore-<ts>` 快照，失败可回滚
+  - 校验失败即中止，不做部分覆盖
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import tempfile
+import zipfile
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from . import db, paths
+
+BACKUP_VERSION = 1
+# 这些文件名/模式绝不入包
+_SKIP_NAMES = {".DS_Store", "__pycache__", ".venv", "venv", "node_modules",
+                ".git", ".pytest_cache", ".mypy_cache"}
+
+# ★ 大文件不直接进包（模型权重、字体这类动辄几百 MB～几 GB）。
+# 备份的是「配置 + 代码 + 数据 + 资源清单」，
+# 大文件靠 manifest 记录 sha256，还原时从模型库按清单校验。
+_MAX_FILE_BYTES = 64 * 1024 * 1024      # 单文件上限 64MB
+_SKIP_SUFFIX = {".safetensors", ".ckpt", ".pt", ".pth", ".onnx", ".gguf",
+                ".bin", ".engine", ".mlmodel", ".mp4", ".mov", ".wav"}
+# 但字体/纸张这类「搬一次就长期用」的资源还是要备份（单个不大）
+_ASSET_INCLUDE_DIRS = ("icons", "banners", "fonts", "papers")
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _iter_files(root: Path, skip_dirs: bool = True) -> list[Path]:
+    """收集要打包的文件。"""
+    out: list[Path] = []
+    if not root.exists():
+        return out
+    for p in sorted(root.rglob("*")):
+        if not p.is_file():
+            continue
+        if any(part in _SKIP_NAMES for part in p.parts):
+            continue
+        out.append(p)
+    return out
+
+
+def _now() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _stamp() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+# ---------------------------------------------------------------- 备份
+
+def create_backup(
+    note: str = "",
+    include_modules: bool = True,
+    include_db: bool = True,
+) -> dict[str, Any]:
+    """打一个备份包。返回包信息。"""
+    paths.ensure_dirs()
+    ts = _stamp()
+    filename = f"aihub-backup-{ts}.zip"
+    out_path = paths.BACKUP_DIR / filename
+
+    manifest: dict[str, Any] = {
+        "version": BACKUP_VERSION,
+        "created_at": _now(),
+        "created_ts": ts,
+        "note": note,
+        "includes": {
+            "registry": True,
+            "db": include_db,
+            "modules": include_modules,
+        },
+        "files": [],          # {path, size, sha256}
+    }
+
+    tmp = Path(tempfile.mkdtemp(prefix="aihub-bk-"))
+    try:
+        # --- 注册表 ---
+        if paths.REGISTRY_FILE.exists():
+            raw = paths.REGISTRY_FILE.read_bytes()
+            (tmp / "registry.yaml").write_bytes(raw)
+            manifest["files"].append({
+                "path": "registry.yaml",
+                "size": len(raw),
+                "sha256": _sha256(raw),
+            })
+
+        # --- 数据库 ---
+        if include_db:
+            db_dir = tmp / "db"
+            db_dir.mkdir(parents=True, exist_ok=True)
+            src = paths.DB_FILE
+            if src.exists():
+                # 用 sqlite backup API 保证一致性（不能直接拷 WAL 状态的文件）
+                raw = _sqlite_snapshot(src)
+                (db_dir / "hub.db").write_bytes(raw)
+                manifest["files"].append({
+                    "path": "db/hub.db",
+                    "size": len(raw),
+                    "sha256": _sha256(raw),
+                })
+
+        # --- 配置（不含密钥）---
+        cfg_dir = tmp / "config"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        settings = db.all_settings()
+        # 保险：即使配置里混进了明文密钥，也剥掉
+        safe = _strip_secrets(settings)
+        cfg_raw = json.dumps(safe, ensure_ascii=False, indent=2).encode("utf-8")
+        (cfg_dir / "settings.json").write_bytes(cfg_raw)
+        manifest["files"].append({
+            "path": "config/settings.json",
+            "size": len(cfg_raw),
+            "sha256": _sha256(cfg_raw),
+        })
+
+        # --- 模块源码 ---
+        if include_modules and paths.MODULES_DIR.exists():
+            for f in _iter_files(paths.MODULES_DIR):
+                rel = f"modules/{f.relative_to(paths.MODULES_DIR)}"
+                raw = f.read_bytes()
+                dest = tmp / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(raw)
+                manifest["files"].append({
+                    "path": rel,
+                    "size": len(raw),
+                    "sha256": _sha256(raw),
+                })
+
+        # --- 资源（图标/横幅/字体/纸张）---
+        # 模型权重（assets/models，几 GB）不入包，只记清单。
+        assets_root = paths.ROOT / "assets"
+        if assets_root.exists():
+            for f in _iter_files(assets_root):
+                rel_asset = f.relative_to(assets_root)
+                # 只收白名单目录
+                if not rel_asset.parts or rel_asset.parts[0] not in _ASSET_INCLUDE_DIRS:
+                    continue
+                # 单文件太大 → 只记清单不入包
+                size = f.stat().st_size
+                if size > _MAX_FILE_BYTES:
+                    manifest.setdefault("big_files", []).append({
+                        "path": f"assets/{rel_asset}",
+                        "size": size,
+                        "sha256": _sha256(f.read_bytes()),
+                        "note": "大文件未入包，还原时从模型库放回",
+                    })
+                    continue
+                rel = f"assets/{rel_asset}"
+                raw = f.read_bytes()
+                dest = tmp / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(raw)
+                manifest["files"].append({
+                    "path": rel,
+                    "size": len(raw),
+                    "sha256": _sha256(raw),
+                })
+
+        # --- 打包 ---
+        manifest_raw = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
+        with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("manifest.json", manifest_raw)
+            for item in manifest["files"]:
+                zf.write(tmp / item["path"], item["path"])
+
+        size = out_path.stat().st_size
+        db.execute(
+            "INSERT INTO hub_backups (ts, filename, size_bytes, files, kind, note) "
+            "VALUES (datetime('now','localtime'), ?, ?, ?, 'manual', ?)",
+            (filename, size, len(manifest["files"]), note or None),
+        )
+        db.log_event(
+            f"备份完成：{filename}（{len(manifest['files'])} 个文件，{size} 字节）",
+            category="backup",
+        )
+        return {
+            "ok": True,
+            "filename": filename,
+            "path": str(out_path),
+            "size_bytes": size,
+            "files": len(manifest["files"]),
+            "created_at": manifest["created_at"],
+        }
+    except Exception as e:
+        db.log_event(f"备份失败：{e}", level="error", category="backup")
+        raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _sqlite_snapshot(src: Path) -> bytes:
+    """取 SQLite 一致性快照（用 backup API，而非直接拷文件）。"""
+    import sqlite3
+    tmpf = Path(tempfile.mkstemp(suffix=".db")[1])
+    try:
+        src_conn = sqlite3.connect(str(src))
+        dst_conn = sqlite3.connect(str(tmpf))
+        with dst_conn:
+            src_conn.backup(dst_conn)
+        dst_conn.close()
+        src_conn.close()
+        return tmpf.read_bytes()
+    finally:
+        tmpf.unlink(missing_ok=True)
+
+
+def _strip_secrets(obj: Any) -> Any:
+    """递归剥掉看起来像密钥的字段值。"""
+    secret_markers = ("key", "token", "secret", "password", "apikey")
+    if isinstance(obj, dict):
+        out: dict[str, Any] = {}
+        for k, v in obj.items():
+            lk = str(k).lower()
+            # api_key_env 是「环境变量名」，要保留
+            if lk.endswith("_env") or lk.endswith("_env_name"):
+                out[k] = v
+            elif any(m in lk for m in secret_markers) and not isinstance(v, (dict, list)):
+                out[k] = "***"
+            else:
+                out[k] = _strip_secrets(v)
+        return out
+    if isinstance(obj, list):
+        return [_strip_secrets(x) for x in obj]
+    return obj
+
+
+def list_backups() -> list[dict[str, Any]]:
+    rows = db.query(
+        "SELECT id, ts, filename, size_bytes, files, kind, note "
+        "FROM hub_backups ORDER BY id DESC LIMIT 100"
+    )
+    out = [dict(r) for r in rows]
+    # 磁盘上实际存在的也补上（索引可能因为手动拷贝而不同步）
+    known = {b["filename"] for b in out}
+    for p in sorted(paths.BACKUP_DIR.glob("aihub-backup-*.zip"), reverse=True):
+        if p.name not in known:
+            out.append({
+                "id": None,
+                "ts": datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                "filename": p.name,
+                "size_bytes": p.stat().st_size,
+                "files": None,
+                "kind": "orphan",
+                "note": None,
+            })
+    return out
+
+
+def delete_backup(filename: str) -> dict[str, Any]:
+    """删一个备份包（文件 + 索引记录）。"""
+    if Path(filename).name != filename:
+        raise ValueError("文件名非法")
+    p = paths.BACKUP_DIR / filename
+    existed = p.exists()
+    if existed:
+        p.unlink()
+    db.execute("DELETE FROM hub_backups WHERE filename=?", (filename,))
+    db.log_event(f"已删除备份：{filename}", category="backup")
+    return {"ok": True, "existed": existed, "filename": filename}
+
+
+# ---------------------------------------------------------------- 还原
+
+def inspect_backup(filename: str) -> dict[str, Any]:
+    """看一个包里有什么（不还原）。"""
+    p = paths.BACKUP_DIR / filename
+    if not p.exists():
+        raise FileNotFoundError(f"备份包不存在：{filename}")
+    with zipfile.ZipFile(p, "r") as zf:
+        names = zf.namelist()
+        manifest = {}
+        if "manifest.json" in names:
+            manifest = json.loads(zf.read("manifest.json"))
+    return {
+        "filename": filename,
+        "size_bytes": p.stat().st_size,
+        "files": manifest.get("files", []),
+        "created_at": manifest.get("created_at"),
+        "note": manifest.get("note", ""),
+        "includes": manifest.get("includes", {}),
+    }
+
+
+def restore_backup(filename: str, keep_rollback: bool = True) -> dict[str, Any]:
+    """从一个备份包还原。
+
+    流程：校验 → 留 pre-restore 快照 → 覆盖 → （可选）迁移重放。
+    任何一步失败都回滚到快照。
+    """
+    p = paths.BACKUP_DIR / filename
+    if not p.exists():
+        raise FileNotFoundError(f"备份包不存在：{filename}")
+
+    # --- 1. 解压到临时目录 ---
+    tmp = Path(tempfile.mkdtemp(prefix="aihub-rs-"))
+    rollback: dict[str, Any] = {}
+    try:
+        with zipfile.ZipFile(p, "r") as zf:
+            zf.extractall(tmp)
+
+        # --- 2. 校验 ---
+        manifest_path = tmp / "manifest.json"
+        if not manifest_path.exists():
+            raise ValueError("备份包缺少 manifest.json，无法校验")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if int(manifest.get("version", 0)) > BACKUP_VERSION:
+            raise ValueError(
+                f"备份包版本 {manifest['version']} 高于当前程序支持的 "
+                f"{BACKUP_VERSION}，请先升级工作台"
+            )
+
+        mismatches: list[str] = []
+        for item in manifest.get("files", []):
+            fp = tmp / item["path"]
+            if not fp.exists():
+                mismatches.append(f"{item['path']}：缺失")
+                continue
+            raw = fp.read_bytes()
+            if len(raw) != int(item.get("size", -1)):
+                mismatches.append(f"{item['path']}：大小不符")
+                continue
+            if _sha256(raw) != item.get("sha256"):
+                mismatches.append(f"{item['path']}：校验和不符")
+        if mismatches:
+            raise ValueError("备份包校验失败，已中止还原：\n" + "\n".join(mismatches))
+
+        # --- 3. 回滚快照 ---
+        if keep_rollback:
+            rb = create_backup(note=f"还原前自动快照（还原 {filename}）",
+                               include_modules=True, include_db=True)
+            rollback = rb
+
+        # --- 4. 覆盖 ---
+        restored: list[str] = []
+
+        reg = tmp / "registry.yaml"
+        if reg.exists():
+            shutil.copy2(reg, paths.REGISTRY_FILE)
+            restored.append("registry.yaml")
+
+        dbfile = tmp / "db" / "hub.db"
+        if dbfile.exists():
+            paths.ensure_dirs()
+            # 先把现有的挪开（WAL/SHM 一起）
+            for suffix in ("", "-wal", "-shm"):
+                old = Path(str(paths.DB_FILE) + suffix)
+                if old.exists():
+                    old.unlink(missing_ok=True)
+            shutil.copy2(dbfile, paths.DB_FILE)
+            restored.append("db/hub.db")
+
+        cfg = tmp / "config" / "settings.json"
+        if cfg.exists():
+            settings = json.loads(cfg.read_text(encoding="utf-8"))
+            # 逐键写回（不动键名，只覆盖有的）
+            for k, v in settings.items():
+                db.set_setting(k, v)
+            restored.append("config/settings.json")
+
+        mod_root = tmp / "modules"
+        if mod_root.exists():
+            paths.MODULES_DIR.mkdir(parents=True, exist_ok=True)
+            count = 0
+            for f in mod_root.rglob("*"):
+                if not f.is_file():
+                    continue
+                rel = f.relative_to(mod_root)
+                dest = paths.MODULES_DIR / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, dest)
+                count += 1
+            restored.append(f"modules/ ({count} 个文件)")
+
+        db.log_event(
+            f"已从 {filename} 还原：{', '.join(restored)}",
+            category="backup",
+        )
+        return {
+            "ok": True,
+            "restored": restored,
+            "rollback": rollback.get("filename"),
+        }
+    except Exception as e:
+        db.log_event(f"还原失败：{e}", level="error", category="backup")
+        raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)

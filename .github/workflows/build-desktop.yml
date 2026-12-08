@@ -1,0 +1,121 @@
+# ★ GitHub Actions：★ 构建 macOS .dmg 与 Windows .exe（★ 2026-12-08）
+#
+# ★ ★ 为什么必须用 CI 出 Windows 版 ★ ★
+# -------------------------------------------
+# ★ Windows 的 PyInstaller 产物**不能在 macOS 上生成**（★ ★ 没有 Docker/Wine，
+# ★ ★ 且 Windows 版 Python 依赖含 onnxruntime / playwright，★ ★ 交叉编译不可靠）
+# ⇒ ★ macOS runner 出 .dmg，★ Windows runner 出 .exe
+#
+# ★ ★ 用法 ★ ★
+#   1. ★ 把本仓库推到 GitHub
+#   2. ★ Actions → 「Build Desktop」→ Run workflow
+#   3. ★ 完成后在 Artifacts 下载
+#
+# ★ ★ 触发方式 ★ ★
+#   · 手动（workflow_dispatch）
+#   · 打 tag（v*）★ ★ 自动触发
+
+name: Build Desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      with_data:
+        description: '★ 把历史数据也打进包（★ ★ 会大很多）'
+        type: boolean
+        default: false
+      slim:
+        description: '★ 精简模式（★ 只带常用字体，★ 省约 400MB）'
+        type: boolean
+        default: true
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: mac
+            artifact: aihub-macos
+          - os: windows-latest
+            platform: win
+            artifact: aihub-windows
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      # ── 1. 取代码 ──
+      - uses: actions/checkout@v4
+
+      - name: ★ 显示环境
+        run: |
+          python --version
+          node --version
+
+      # ── 2. 装 Python 依赖 ──
+      - name: ★ 装 Python 依赖（★ macOS）
+        if: matrix.platform == 'mac'
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements-desktop.txt
+
+      - name: ★ 装 Python 依赖（★ Windows）
+        if: matrix.platform == 'win'
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-desktop.txt
+
+      # ── 3. 装 Node 依赖 ──
+      - name: ★ 装 Node 依赖
+        working-directory: desktop
+        run: npm install
+
+      # ── 4. 组装内容（★ 代码 + 配置 + 资产）──
+      - name: ★ 组装打包内容
+        run: |
+          python hub/tools/build_desktop.py --stage-only ${{ inputs.slim && '--slim' || '' }} ${{ inputs.with_data && '--with-data' || '' }}
+
+      # ── 5. 打 Python 后端（★ PyInstaller）──
+      - name: ★ 打包后端（★ macOS）
+        if: matrix.platform == 'mac'
+        run: python hub/tools/build_backend.py --clean
+
+      - name: ★ 打包后端（★ Windows）
+        if: matrix.platform == 'win'
+        run: python hub/tools/build_backend.py --clean
+
+      # ── 6. electron-builder ──
+      - name: ★ 构建 macOS .dmg
+        if: matrix.platform == 'mac'
+        working-directory: desktop
+        run: npx electron-builder --mac dmg --publish never
+
+      - name: ★ 构建 Windows .exe
+        if: matrix.platform == 'win'
+        working-directory: desktop
+        run: npx electron-builder --win nsis --publish never
+
+      # ── 7. 收集产物 ──
+      - name: ★ 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/*.dmg
+            dist/*.exe
+            dist/*.blockmap
+          if-no-files-found: warn
+          retention-days: 30
+
+      # ── 8. macOS 额外：★ 校验 dmg 真的能挂载 ──
+      - name: ★ 校验 dmg
+        if: matrix.platform == 'mac'
+        run: |
+          ls -lh dist/*.dmg
+          hdiutil attach dist/*.dmg -nobrowse -mountpoint /tmp/aihub-mount
+          ls /tmp/aihub-mount
+          hdiutil detach /tmp/aihub-mount

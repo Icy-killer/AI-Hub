@@ -1,0 +1,2896 @@
+"""玄学命理 · HTML 渲染（纯服务端渲染 + 零外链，单文件可直接双击）。
+
+**v3「宣纸墨朱」**——用户明确不喜欢 v2 的深紫渐变，整屏重做：
+
+  配色   宣纸米白底 + 焦墨字 + 朱砂点睛（详见 theme.py 的设计理由）
+  排版   顶部先给「一句话结论」，再逐层展开；每块图表独立成图、留白足够
+  图表   16 个纯 SVG 图表，全部跟随新主题、尺寸加大、带标题/图例/数值
+  表单   八字录入「填生辰 → 保存 → 自动重算四柱/大运/流年」，
+         加了「以手工四柱为准」开关 + 保存中状态 + 保存成功提示
+
+页面信息架构：
+  运势推演  结论 hero → 关键数 → 六维雷达(独立大图) + 六维逐项说明
+            → AI 详解(显眼) → 走势曲线 + 月度热力图 → 命盘三图
+            → 大运/流年 → 万年历 + 大六壬 + 塔罗
+  六术占卜  起卦表单 → 结果 hero(摘要 + 置信度) → 卦象大图 + 细节
+            → 依据逐条 → AI 详解
+  八字档案  四柱命盘 hero → 档案表单(可折叠) → 重算对照 → 五行三图
+            → 十神力量 → 大运双轴 + 大运表 → 流年表
+"""
+from __future__ import annotations
+
+import html
+from typing import Any
+
+from . import engine as E
+from . import divinations as D
+from . import theme as T
+
+# ---- 兼容旧引用（其它脚本 / 历史代码用过这些名字）----
+ACCENT = T.ACCENT
+ACCENT_2 = T.ACCENT_2
+INK = T.INK
+INK_2 = T.INK_2
+INK_3 = T.INK_3
+WUXING_COLORS = T.WUXING_COLORS
+BAND_COLORS = T.BAND_COLORS
+
+# 内联 SVG favicon（朱砂印）
+FAVICON = (
+    "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E"
+    "%3Crect x='2' y='2' width='28' height='28' rx='7' fill='%23B23A2E'/%3E"
+    "%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23FBF7EE' stroke-width='1.6'/%3E"
+    "%3Cpath d='M16 7v9l6 4' stroke='%23FBF7EE' stroke-width='1.8' fill='none' "
+    "stroke-linecap='round'/%3E%3C/svg%3E"
+)
+
+FONT_SERIF = ('"Songti SC","STSong","Noto Serif SC","Source Han Serif SC",'
+              '"Times New Roman",serif')
+FONT_SANS = ('-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB",'
+             '"Microsoft YaHei",sans-serif')
+
+
+# ---------------------------------------------------------------- 样式
+
+CSS = """
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+:root{
+  /* ★ 2026-12-02：这一整段「宣纸墨朱 v4」的深墨/暖纸色值已经作废。
+     浅色扁平化之后，纸=白面、墨=正文墨色，全部改由令牌层赋值。
+     这里保留变量名（下游大量引用），但值一律指向**浅色令牌**，
+     避免再出现「深墨 #191510 压在白底上」这类看不见的组合。
+
+     ★ 真正生效的值在文件末尾「v7 浅色+扁平化覆盖层」的 :root 块里
+       （--ink/--paper-*/--chart-* 都指向 --ui-* / --flat-*）。
+       这里的定义只是兜底，保证在覆盖层之前被引用时也不会是深色。 */
+  --paper-1:#FFFFFF; --paper-2:#F7F8FA; --paper-3:#EDEFF2;
+  --paper-4:rgba(16,28,38,.15); --paper-5:#EDEFF2;
+  --ink:#16202A; --ink-2:#3D4A56; --ink-3:#55636F; --ink-4:#5F6B76;
+  --ink-5:rgba(16,28,38,.15);
+  /* ★ 图表专用（SVG 直接引用，切主题自动跟随） */
+  --chart-grid:rgba(16,28,38,.12);
+  --chart-grid-soft:rgba(16,28,38,.07);
+  --chart-axis:rgba(16,28,38,.26);
+  --zhu:#B8402A; --zhu-2:#8C2A21; --jin:#B08228; --jin-2:#D6AF5C;
+  --qing:#0B8159; --zhe:#9A5F04; --dian:#17629A;
+  --hair:rgba(16,28,38,.09); --hair-2:rgba(16,28,38,.15);
+  --shadow-1:0 1px 2px rgba(0,0,0,.045);
+  --shadow-2:0 1px 3px rgba(0,0,0,.055);
+  /* 深色结论块（浅色扁平化后不再使用，保留变量名避免引用报错） */
+  --ink-panel:#FFFFFF; --ink-panel-2:#FFFFFF;
+  --ink-panel-line:rgba(16,28,38,.09);
+}
+[data-atmos="warm"] {
+  --zhu:#C4631F; --zhu-2:#8C4A10;
+  --jin:#A07C22; --jin-2:#C9A24A;
+}
+[data-atmos="cool"] {
+  --zhu:#2E4A6B; --zhu-2:#1D324A;
+  --jin:#3E6E86; --jin-2:#6FA3BE;
+  --qing:#2F6E6A;
+}
+body{
+  background:
+    radial-gradient(1200px 760px at 8% -10%, rgba(158,43,30,.13), transparent 62%),
+    radial-gradient(1000px 700px at 98% 2%, rgba(176,130,40,.15), transparent 60%),
+    radial-gradient(900px 640px at 50% 116%, rgba(47,110,82,.12), transparent 64%),
+    linear-gradient(172deg,#F7F0E1 0%,#F1E6CF 44%,#E7D9BC 100%);
+  background-attachment:fixed;
+  color:var(--ink);
+  font:14.5px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  min-height:100vh;
+  -webkit-font-smoothing:antialiased;
+}
+/* 宣纸纸纹（纯 CSS，无外链）—— 扁平化后已由末尾覆盖层 content:none 关掉 */
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:.55;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(120,95,60,.05) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(0deg, rgba(120,95,60,.035) 0 1px, transparent 1px 4px);
+}
+.wrap{position:relative;z-index:1;max-width:1220px;margin:0 auto;padding:34px 26px 86px}
+
+/* ---------- 页头 ---------- */
+header.top{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+h1{font-family:"Songti SC","STSong","Noto Serif SC",serif;
+  font-size:27px;margin:0;letter-spacing:3px;font-weight:700;color:var(--ink)}
+h1 .dot{color:var(--zhu)}
+.sub{color:var(--ink-3);font-size:12.5px;letter-spacing:.6px}
+.spacer{flex:1}
+.seal{
+  width:46px;height:46px;border-radius:9px;display:grid;place-items:center;
+  background:linear-gradient(150deg,#C5432F,#8C2A21);
+  color:#FBF7EE;font-family:"Songti SC",STSong,serif;font-size:15px;line-height:1.05;
+  letter-spacing:1px;text-align:center;transform:rotate(-4deg);
+  box-shadow:0 6px 16px -6px rgba(140,42,33,.66), inset 0 1px 0 rgba(255,255,255,.4);
+  border:1px solid rgba(140,42,33,.5);
+}
+
+/* ---------- 导航 ---------- */
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 20px;padding:6px;
+  background:linear-gradient(160deg,rgba(255,255,255,.78),rgba(255,255,255,.42));
+  border:1px solid var(--hair);border-radius:14px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9), 0 6px 18px -12px rgba(74,54,28,.34);
+  backdrop-filter:blur(14px) saturate(120%);
+  -webkit-backdrop-filter:blur(14px) saturate(120%)}
+.tab{padding:8px 16px;border-radius:10px;font-size:13.5px;color:var(--ink-2);cursor:pointer;
+  border:1px solid transparent;transition:.18s;user-select:none;white-space:nowrap;
+  letter-spacing:.5px}
+.tab:hover{background:rgba(178,58,46,.08);color:var(--ink)}
+.tab.on{background:linear-gradient(150deg,#C5432F,#A22F24);color:#FDF8EF;font-weight:700;
+  box-shadow:0 5px 14px -6px rgba(140,42,33,.62), inset 0 1px 0 rgba(255,255,255,.30)}
+
+/* ---------- 卡片（宣纸压膜：玻璃 + 内框 + 高光） ---------- */
+.glass{position:relative;
+  background:linear-gradient(158deg, rgba(255,255,255,.80) 0%, rgba(255,255,255,.46) 100%);
+  border:1px solid var(--hair);
+  border-radius:16px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.96),
+              inset 0 0 0 1px rgba(255,255,255,.42),
+              var(--shadow-1);
+  backdrop-filter:blur(16px) saturate(122%);
+  -webkit-backdrop-filter:blur(16px) saturate(122%);
+}
+.glass::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(162deg, rgba(255,255,255,.52) 0%, rgba(255,255,255,0) 44%)}
+.glass::after{content:"";position:absolute;inset:5px;border-radius:11px;pointer-events:none;
+  border:1px solid rgba(140,110,70,.09)}
+.card{padding:20px 22px}
+.card-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.card-h h2{font-family:"Songti SC","STSong","Noto Serif SC",serif;
+  font-size:16px;margin:0;letter-spacing:1.4px;font-weight:700;color:var(--ink)}
+.card-h .tag{margin-left:auto}
+.grid{display:grid;gap:16px}
+.cols2{grid-template-columns:1fr 1fr}
+.cols3{grid-template-columns:repeat(3,1fr)}
+.cols4{grid-template-columns:repeat(4,1fr)}
+.cols6{grid-template-columns:repeat(6,1fr)}
+@media(max-width:1020px){.cols3,.cols4{grid-template-columns:1fr 1fr}}
+@media(max-width:820px){.cols2,.cols3,.cols4,.cols6{grid-template-columns:1fr}}
+
+/* ---------- 结论 hero（v4：全页唯一的深色块，一眼看到结论） ---------- */
+.hero{
+  position:relative;overflow:hidden;
+  display:grid;grid-template-columns:1fr 268px;gap:26px;align-items:center;
+  padding:28px 30px;margin-bottom:18px;border-radius:18px;
+  background:linear-gradient(142deg, #2B2318 0%, var(--ink-panel) 46%, var(--ink-panel-2) 100%);
+  border:1px solid var(--ink-panel-line);
+  box-shadow: inset 0 1px 0 rgba(214,175,92,.22),
+              inset 0 0 0 1px rgba(214,175,92,.10),
+              0 26px 52px -28px rgba(30,20,10,.72);
+}
+/* 鎏金暗纹：右上角一团朱砂辉光，左下角一道金线 */
+.hero::before{content:"";position:absolute;right:-110px;top:-150px;width:420px;height:420px;
+  border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle, rgba(158,43,30,.40), transparent 66%)}
+.hero::after{content:"";position:absolute;inset:6px;border-radius:13px;pointer-events:none;
+  border:1px solid rgba(214,175,92,.14)}
+.hero>*{position:relative;z-index:1}
+.eyebrow{font-size:11.5px;letter-spacing:2.4px;color:var(--jin-2);font-weight:700;
+  text-transform:uppercase;margin-bottom:10px}
+.verdict{
+  font-family:"Songti SC","STSong","Noto Serif SC",serif;
+  font-size:31px;line-height:1.45;letter-spacing:1px;color:#FFF8EA;
+  margin:0 0 12px;font-weight:700;
+  text-shadow:0 2px 10px rgba(0,0,0,.45);
+}
+.verdict em{font-style:normal;color:#E8B96B;font-weight:700}
+.verdict-sub{font-size:14px;line-height:1.85;color:#D8CCB4;margin:0 0 14px;max-width:56ch}
+.verdict-sub b{color:#F0C579}
+.hero-chips{display:flex;gap:8px;flex-wrap:wrap}
+.hero-right{display:flex;flex-direction:column;align-items:center;gap:8px}
+@media(max-width:820px){.hero{grid-template-columns:1fr}.hero-right{order:-1}}
+
+/* ★ 2026-11-30：本命定性结论（把「描述」升级成「判断」）
+   结构：定档徽标 + 日主标签 → 一句话定性 → 宜 / 忌 两行行动建议 */
+.fate-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+/* ★ 2026-12-02 亮色化：这一整块原来是**深底专用**的配色
+   （象牙白 #FFF6E6 文字 + 浅金 #F3D28C + 半透明白底），
+   在亮色主题下 → 白底白字（实测 .fate-dm 对比度 1.07:1，完全看不见）。
+   → 改成亮色版：深色文字 + 浅金底 + 细描边。 */
+.fate-grade{
+  font-family:"Songti SC","STSong",serif;
+  font-size:23px;font-weight:700;letter-spacing:3px;color:#8A6420;
+  padding:3px 14px;border-radius:10px;
+  background:rgba(214,175,92,.16);
+  border:1px solid rgba(154,116,40,.42);
+  box-shadow:none;
+  text-shadow:none;
+}
+.fate-dm{font-size:16px;color:var(--ui-text);font-weight:600;letter-spacing:1px}
+.fate-tag{font-size:11.5px;color:var(--ui-text-2);letter-spacing:1px;
+  border:1px solid var(--ui-line-2,rgba(0,0,0,.13));border-radius:20px;padding:2px 10px;
+  background:var(--ui-surface-2,rgba(0,0,0,.03))}
+.fate-line{font-size:15px;line-height:1.9;color:var(--ui-text-2);margin:0 0 14px;max-width:60ch}
+.fate-acts{display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+.fate-act{display:flex;align-items:flex-start;gap:10px;
+  padding:9px 13px;border-radius:11px;font-size:13.5px;line-height:1.75;
+  border:1px solid transparent;max-width:62ch}
+.fate-act .act-k{
+  flex:0 0 auto;font-family:"Songti SC",serif;font-weight:700;font-size:13px;
+  width:24px;height:24px;line-height:22px;text-align:center;border-radius:7px;
+  margin-top:1px;
+}
+/* ★ 2026-12-02 亮色化：宜/忌两行的字色原来也是深底专用的浅色。 */
+.fate-act.do{background:rgba(95,185,141,.10);border-color:rgba(46,120,84,.30)}
+.fate-act.do .act-k{background:rgba(46,120,84,.14);color:#1F5E42;
+  border:1px solid rgba(46,120,84,.34)}
+.fate-act.do .act-v{color:var(--ui-text-2)}
+.fate-act.dont{background:rgba(196,74,56,.09);border-color:rgba(178,62,44,.28)}
+.fate-act.dont .act-k{background:rgba(196,74,56,.13);color:#9E2B1E;
+  border:1px solid rgba(178,62,44,.32)}
+.fate-act.dont .act-v{color:var(--ui-text-2)}
+
+/* 深色 hero 里的胶囊标签 —— 完整规则在 .pill 那一段（要压过 .pill.good/.bad）*/
+.hero .tiny{color:#B7AA8F}
+
+/* ---------- 数字 ---------- */
+.kpi{text-align:center;padding:16px 12px}
+.kpi .v{font-family:"Songti SC",STSong,serif;font-size:30px;font-weight:800;
+  letter-spacing:.5px;line-height:1.16;font-variant-numeric:tabular-nums;color:var(--ink)}
+.kpi .k{font-size:11.5px;color:var(--ink-3);margin-top:6px;letter-spacing:1px}
+.band-good{color:#2F6E52} .band-mid{color:#8A5E28} .band-bad{color:#9E2B1E}
+.big{font-family:"Songti SC",STSong,serif;font-size:19px;font-weight:700;letter-spacing:1.2px}
+
+/* ---------- 六维：雷达与分数卡并排（v4：不再让雷达独占通栏） ---------- */
+.dims-layout{display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,1fr);
+  gap:16px;align-items:start}
+@media(max-width:980px){.dims-layout{grid-template-columns:1fr}}
+.dims-layout .radar-card{padding:14px 16px 18px}
+.dims-layout .radar-card .chart svg{max-height:520px}
+.dims-list{display:grid;gap:10px}
+.dims-list .dimcard{padding:11px 14px}
+
+
+/* ---------- 分数条 ---------- */
+.dimrow{display:flex;align-items:center;gap:11px;margin-bottom:8px}
+.dimrow .nm{width:42px;font-size:13px;color:var(--ink);flex:0 0 auto;letter-spacing:.5px}
+/* ---------- v2 六维条：按分数分档配色 ----------
+   ★ 旧版 bug：默认 i 是深红 #C04330→#78190F（本来该是「凶」色），
+     结果 60–84 分的正常区间全都显示成危险红 —— 用户反馈「配色不对」。
+     v2 语义：
+       >=85 青绿(大吉) / 70–84 蓝(吉) / 55–69 琥珀(中) / <55 红(需留意)
+     颜色只表达「强弱」，不再借用吉凶色。                              */
+.bar{flex:1;height:9px;border-radius:5px;background:rgba(88,68,44,.15);overflow:hidden;
+  box-shadow:inset 0 1px 2px rgba(88,68,44,.18)}
+.bar i{display:block;height:100%;border-radius:5px;
+  background:linear-gradient(90deg,#5B8FD6,#2F5C9E);   /* 默认=中上，蓝 */
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.42);
+  transition:width .5s cubic-bezier(.32,.72,0,1)}
+.bar.qing i{background:linear-gradient(90deg,#46A57C,#1F6B48)}   /* >=85 青绿 */
+.bar.ji   i{background:linear-gradient(90deg,#5B8FD6,#2F5C9E)}   /* 70–84 蓝 */
+.bar.zhong i{background:linear-gradient(90deg,#D6A93C,#A67C1E)}  /* 55–69 琥珀 */
+.bar.jin  i{background:linear-gradient(90deg,#D2694F,#9E3320)}    /* <55 红 */
+
+/* 暗色主题下条底与高光要重算，否则在深底上看不见 */
+[data-theme="dark"] .bar{background:rgba(255,255,255,.14);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.45)}
+[data-theme="dark"] .bar i{box-shadow:inset 0 1px 0 rgba(255,255,255,.28),
+  0 0 12px -3px currentColor}
+.dimrow .sc{width:42px;text-align:right;font-size:14px;font-weight:800;
+  font-variant-numeric:tabular-nums;color:var(--ink)}
+
+/* ---------- 六维说明卡 ---------- */
+.dimcard{padding:16px 18px;border-radius:14px;
+  background:linear-gradient(158deg,rgba(255,255,255,.86),rgba(255,255,255,.54));
+  border:1px solid var(--hair);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.96), 0 10px 24px -16px rgba(74,54,28,.55)}
+.dimcard .why{font-size:12px;color:var(--ink-2);margin:8px 0 6px;line-height:1.7;
+  font-variant-numeric:tabular-nums}
+.dimcard .tip{font-size:12.5px;color:var(--ink);line-height:1.66;
+  border-left:2px solid rgba(158,43,30,.48);padding-left:9px}
+.dimcard .rank{font-size:11px;color:var(--ink-3);letter-spacing:1.2px;
+  font-weight:600; margin-top:2px}
+[data-theme="dark"] .dimcard .rank{color:rgba(238,243,246,.62)}
+
+/* ---------- 表格 ---------- */
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{padding:9px 10px;text-align:left;border-bottom:1px solid rgba(88,68,44,.12)}
+th{color:var(--ink-3);font-weight:600;font-size:11.5px;letter-spacing:1px;
+  background:rgba(255,255,255,.4)}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:rgba(255,255,255,.42)}
+
+/* ---------- 文字 ---------- */
+.muted{color:var(--ink-3);font-size:12px}
+.ac{color:var(--zhu)}
+.tiny{font-size:11.5px;color:var(--ink-3);line-height:1.7}
+.kv{display:flex;gap:10px;font-size:13px;margin-bottom:7px;line-height:1.7}
+.kv .k{color:var(--ink-3);flex:0 0 78px}
+.kv .k+.v,.kv>span:last-child{color:var(--ink)}
+.big-quote{font-family:"Songti SC",STSong,serif;font-size:17px;line-height:1.85;
+  color:var(--ink);letter-spacing:.6px;padding:4px 0 2px}
+.pill{display:inline-block;font-size:11.5px;padding:3px 11px;border-radius:20px;
+  background:rgba(178,58,46,.08);border:1px solid rgba(178,58,46,.26);color:#8C2A21;
+  margin:2px 5px 2px 0;letter-spacing:.3px}
+.pill.bad{background:rgba(178,58,46,.13);border-color:rgba(178,58,46,.40);color:#8C2A21}
+.pill.good{background:rgba(63,122,94,.12);border-color:rgba(63,122,94,.36);color:#2C5A45}
+.pill.ink{background:rgba(33,29,24,.06);border-color:rgba(33,29,24,.18);color:#5C5347}
+
+/* ★ 2026-11-30 修「深色 hero 里的胶囊看不清」：
+   .pill.good / .pill.bad 写在上面，优先级比 .hero .pill 高，
+   于是深色 hero 上的「喜 土、火」「忌 水、木」是**深绿/深红字压在深底上**，
+   几乎读不出来（截图里看着像两团糊掉的字）。
+   这里给 hero 里的三种胶囊单独定浅色版。 */
+.hero .pill{background:rgba(255,255,255,.10);color:#EFE4CC;
+  border-color:rgba(255,255,255,.22)}
+.hero .pill.good{background:rgba(95,185,141,.20);color:#8FD9B4;
+  border-color:rgba(95,185,141,.42)}
+.hero .pill.bad{background:rgba(224,106,82,.20);color:#F0A08C;
+  border-color:rgba(224,106,82,.42)}
+.hero .pill.ink{background:rgba(255,255,255,.10);color:#EFE4CC;
+  border-color:rgba(255,255,255,.20)}
+.divider{height:1px;margin:16px 0;
+  background:linear-gradient(90deg,transparent,rgba(88,68,44,.20),transparent)}
+.empty{padding:32px;text-align:center;color:var(--ink-3);font-size:13.5px}
+
+/* ---------- 提示块（朱批） ---------- */
+.note{border-left:3px solid var(--zhu);padding:12px 15px;margin:12px 0;
+  background:rgba(178,58,46,.06);border-radius:0 12px 12px 0;font-size:13px;
+  color:var(--ink);line-height:1.82}
+.note h4{margin:0 0 6px;font-size:11.5px;color:var(--zhu);letter-spacing:1.6px;
+  font-weight:700}
+.note.good{border-left-color:#3F7A5E;background:rgba(63,122,94,.07)}
+.note.good h4{color:#2C5A45}
+.note.warn{border-left-color:#9A6B2F;background:rgba(154,107,47,.08)}
+.note.warn h4{color:#8A5F28}
+.hint{font-size:11.5px;color:var(--ink-3);margin-top:10px;line-height:1.8}
+.hint b{color:var(--ink-2)}
+
+/* ---------- 表单 ---------- */
+.formrow{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+label{font-size:12px;color:var(--ink-3);letter-spacing:.4px}
+input,select,textarea{
+  background:rgba(255,255,255,.72);border:1px solid rgba(88,68,44,.22);
+  color:var(--ink);border-radius:9px;padding:8px 11px;font:13px/1.5 inherit;
+  outline:none;transition:.16s;
+  box-shadow:inset 0 1px 2px rgba(88,68,44,.06)}
+input::placeholder{color:rgba(139,129,115,.85)}
+input:focus,select:focus,textarea:focus{
+  border-color:rgba(178,58,46,.62);background:#FFFDF8;
+  box-shadow:0 0 0 3px rgba(178,58,46,.12), inset 0 1px 2px rgba(88,68,44,.05)}
+select option{background:#FBF7EE;color:var(--ink)}
+input[type=checkbox]{width:16px;height:16px;accent-color:#B23A2E;box-shadow:none}
+button{
+  background:linear-gradient(150deg,#C5432F,#A22F24);color:#FDF8EF;border:none;
+  border-radius:10px;padding:9px 20px;font:700 13.5px/1.4 inherit;cursor:pointer;
+  letter-spacing:1px;transition:.16s;
+  box-shadow:0 6px 16px -8px rgba(140,42,33,.72), inset 0 1px 0 rgba(255,255,255,.26)}
+button:hover{filter:brightness(1.06);
+  box-shadow:0 9px 22px -9px rgba(140,42,33,.8), inset 0 1px 0 rgba(255,255,255,.3)}
+button:active{transform:translateY(1px)}
+button.ghost{background:linear-gradient(158deg,rgba(255,255,255,.86),rgba(255,255,255,.6));
+  color:var(--ink-2);border:1px solid rgba(88,68,44,.22);font-weight:600;box-shadow:none}
+button.ghost:hover{background:#fff;color:var(--zhu);border-color:rgba(178,58,46,.4)}
+button:disabled{opacity:.55;cursor:not-allowed}
+details.formbox{border-radius:14px}
+details.formbox>summary{list-style:none;cursor:pointer;padding:18px 22px;
+  font-family:"Songti SC",STSong,serif;font-size:16px;letter-spacing:1.4px;
+  font-weight:700;color:var(--ink);display:flex;align-items:center;gap:10px}
+details.formbox>summary::-webkit-details-marker{display:none}
+details.formbox>summary::after{content:"展开 ▾";margin-left:auto;font-family:"Songti SC",serif;
+  font-size:11.5px;color:var(--zhu);letter-spacing:1px;font-weight:600}
+details[open].formbox>summary::after{content:"收起 ▴"}
+details.formbox>.body{padding:0 22px 20px}
+
+/* ★ v4：八字档案的「录入/修改」条 —— 之前只是一个灰色 details，
+   用户找不到也感觉不到「能改能存」。现在给它一条朱砂描边 +
+   右侧明确的「修改档案」徽标。
+
+   ★ 注意选择器：<summary> 在 <details class="formbox"> 里，
+     而 .editbar 在**外层**的 <div class="glass formbox editbar"> 上。
+     所以这里必须用**后代选择器**（空格），不能用 `>` 直接子选择器 ——
+     用了 `>` 就一条都匹配不上，徽标的 margin-left:auto 失效，
+     「修改档案」就贴在提示文字后面（截图里看到的错位）。 */
+.formbox.editbar{border:1px solid rgba(158,43,30,.30);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95), 0 14px 30px -18px rgba(120,40,30,.55)}
+.formbox.editbar details.formbox>summary{color:var(--zhu)}
+.formbox.editbar details.formbox>summary::after{content:none}
+.formbox.editbar .summary-hint{font-size:11.5px;color:var(--ink-3);font-weight:400;
+  letter-spacing:.4px;font-family:inherit}
+.formbox.editbar .edit-badge{
+  margin-left:auto;flex:0 0 auto;
+  font-family:inherit;font-size:11.5px;font-weight:700;letter-spacing:1px;
+  color:#FFF3E4;background:linear-gradient(150deg,#C04330,#78190F);
+  padding:4px 12px;border-radius:9px;
+  box-shadow:0 4px 10px -5px rgba(120,25,15,.7), inset 0 1px 0 rgba(255,255,255,.3)}
+/* 保存按钮加大加亮 —— 「保存不生效」的另一个原因是按钮太不起眼 */
+.formbox .save-row{margin-top:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.formbox .save-row #save{padding:11px 26px;font-size:14.5px;letter-spacing:2px}
+#saveresult{font-size:12.5px;color:var(--ink-2)}
+
+/* ---------- 保存结果条 ---------- */
+.banner{display:flex;align-items:center;gap:10px;padding:11px 16px;border-radius:11px;
+  font-size:13px;margin-bottom:14px;line-height:1.6}
+.banner.ok{background:rgba(63,122,94,.11);border:1px solid rgba(63,122,94,.34);color:#2C5A45}
+.banner.err{background:rgba(178,58,46,.10);border:1px solid rgba(178,58,46,.36);color:#8C2A21}
+
+/* ---------- 命主切换 ---------- */
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.chip{padding:7px 15px;border-radius:20px;font-size:12.5px;cursor:pointer;
+  background:rgba(255,255,255,.62);border:1px solid var(--hair);color:var(--ink-2);
+  transition:.16s;white-space:nowrap;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
+.chip:hover{border-color:rgba(178,58,46,.4);color:var(--zhu)}
+.chip.on{background:linear-gradient(150deg,#C5432F,#A22F24);color:#FDF8EF;
+  border-color:transparent;font-weight:700;
+  box-shadow:0 5px 14px -7px rgba(140,42,33,.7)}
+.chip.new{color:var(--zhu);border-style:dashed;border-color:rgba(178,58,46,.45)}
+
+/* ---------- 四柱（v4：深色 hero 上的「象牙牌」，强对比，不再是一片粉白） ---------- */
+.pillar{padding:14px 8px;border-radius:13px;text-align:center;
+  background:linear-gradient(165deg,#FFF9EC 0%,#F4E7CE 100%);
+  border:1px solid rgba(214,175,92,.34);
+  box-shadow:inset 0 1px 0 #FFFFFF, 0 10px 22px -14px rgba(0,0,0,.66)}
+.pillar .pos{font-size:10.5px;letter-spacing:2px;color:#8A7C63;margin-bottom:6px}
+.pillar .gz{font-family:"Songti SC",STSong,serif;font-size:32px;font-weight:700;
+  letter-spacing:2px;line-height:1.12;color:var(--ink)}
+.pillar .gz .g{color:var(--zhu)}
+.pillar .wx{font-size:11px;color:#6E6350;margin-top:6px;letter-spacing:1px}
+.pillar .ss{font-size:11.5px;color:#4E4536;margin-top:3px;font-weight:600}
+.pillar .hide{font-size:10.5px;color:#9A8E77;margin-top:4px}
+
+/* ---------- 图表容器 ---------- */
+.chart-wrap{margin:6px 0 4px;text-align:center}
+.chart-title{font-size:12px;color:var(--ink-2);letter-spacing:1px;margin:2px 0 10px;
+  text-align:center;font-weight:400}
+.chart-title b{font-weight:700;color:var(--ink)}
+.chart{width:100%;display:block;margin:0 auto;overflow:visible}
+/* ★ 2026-12-02：仪表盘改为**裁剪**。
+   .chart 默认 overflow:visible（雷达图的数据点带光晕，需要露出来），
+   但仪表盘的半环 stroke-width 15 会让弧线画出画布外 4px，
+   页面上表现为「右上角那圈分数的弧线探出卡片」。
+   → 只给 .gauge-wrap 收口。 */
+.gauge-wrap .chart { overflow: hidden; }
+.chart-legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:11.5px;
+  color:var(--ink-2);justify-content:center}
+.chart-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;
+  margin-right:6px;vertical-align:-1px;box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
+/* ★ v6：--ink-4 是给图表刻度用的（对比度 2.89:1 → 不达标）。
+   说明文字属正文，提到 --ink-3。 */
+.chart-note{font-size:11.5px;color:var(--ink-3);margin-top:8px;text-align:center;line-height:1.75}
+.gauge-wrap{margin:0}
+.conf-why{font-size:11.5px;color:var(--ink-3);margin:10px 0 0;padding-left:16px;
+  line-height:1.8;text-align:left}
+.conf-why li{margin-bottom:2px}
+
+/* ---------- 解读 ---------- */
+.interp{border:1px solid rgba(178,58,46,.26);border-radius:15px;padding:18px 20px;
+  background:linear-gradient(150deg,rgba(255,255,255,.86),rgba(251,244,231,.62));
+  margin:0;
+  box-shadow:inset 0 1px 0 #fff, 0 12px 26px -22px rgba(140,42,33,.6)}
+.interp h4{margin:0 0 12px;font-size:12px;color:var(--zhu);letter-spacing:2px;
+  display:flex;align-items:center;gap:8px;font-weight:700}
+.interp .body{font-size:13.5px;line-height:1.95;color:var(--ink)}
+.interp .body p{margin:0 0 10px}
+.interp.pending{display:flex;align-items:center;gap:12px;color:var(--ink-3);font-size:13px}
+.spin{width:14px;height:14px;border:2px solid rgba(178,58,46,.22);
+  border-top-color:#B23A2E;border-radius:50%;animation:spin .9s linear infinite;flex:0 0 auto}
+@keyframes spin{to{transform:rotate(360deg)}}
+.interp-err{color:#8C2A21;font-size:12.5px}
+.section-h{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;
+  margin:30px 0 12px;padding-bottom:8px;border-bottom:1px solid rgba(88,68,44,.14)}
+.section-h h2{font-family:"Songti SC",STSong,serif;font-size:18px;margin:0;
+  letter-spacing:2px;font-weight:700;color:var(--ink)}
+.section-h .tag{color:var(--ink-2);font-size:11.5px;letter-spacing:1.2px}
+/* ★ 纸面小字标签：--ink-3 实测 3.12:1 → 提到 --ink-2 */
+.section-h .tag b{color:var(--zhu)}
+
+/* ---------- 卦 / 牌 ---------- */
+.cardpos{border:1px solid var(--hair);border-radius:13px;padding:14px 16px;
+  background:linear-gradient(158deg,rgba(255,255,255,.84),rgba(255,255,255,.52));
+  box-shadow:inset 0 1px 0 #fff, 0 8px 18px -18px rgba(74,54,28,.6)}
+.cardpos .ph{font-size:10.5px;color:var(--zhu);letter-spacing:2px;margin-bottom:6px;
+  font-weight:700}
+.cardpos .pn{font-family:"Songti SC",STSong,serif;font-size:18px;font-weight:700;
+  margin-bottom:6px;color:var(--ink);letter-spacing:1px}
+.cardpos .pm{font-size:12.5px;color:var(--ink-2);line-height:1.72}
+.cardpos .pk{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}
+.yaoline{display:flex;flex-direction:column;gap:7px;margin:8px 0}
+.yao{display:flex;align-items:center;gap:12px;font-size:12.5px}
+.yao .sym{font-size:17px;width:22px;text-align:center;line-height:1}
+.yao .pos{width:52px;color:var(--ink-3);font-size:11.5px;letter-spacing:1px}
+.yao .txt{color:var(--ink);flex:1}
+.yao .sym.yin{color:var(--ink-3)}
+.yao .sym.yang{color:var(--zhu)}
+.yin{color:var(--ink-3)} .yang{color:var(--zhu)}
+.calendar{font-size:12.5px;line-height:1.95}
+.calendar b{color:var(--zhu);font-weight:700}
+
+/* ================================================================
+   ★★★★★  v6 · iOS 设计语言（玄学命理 · 暗色主题）
+   ================================================================
+   病根：这个模块的 CSS 从头到尾是「宣纸浅色」版式
+   （--ink:#191510 深墨、.glass 是白色渐变），
+   但 <html> 上写死了 data-theme="dark"，
+   于是深墨文字压在深色大图上 → 标题整条看不见；
+   .glass 的白色渐变压在大图上 → 一片「发白的色块」。
+
+   解法：加一整套 [data-theme="dark"] 覆盖层 ——
+     · 墨色系整体反转为「月白」（保留宣纸质感，但换成夜里的纸）
+     · .glass 从白色渐变改成 iOS 深色毛玻璃
+     · 标签页 / 卡片 / 输入框 / 表格全部走暗色玻璃
+   ================================================================ */
+[data-theme="dark"] {
+  /* ---- 墨色：宣纸 → 夜纸（保留暖调，但提亮到可读）---- */
+  --ink:   #F0E6D2;
+  --ink-2: #CFC1A6;
+  --ink-3: #A99C84;
+  --ink-4: #8B8069;
+  --ink-5: #6A6153;
+
+  /* ★ 图表色在暗底上重算 —— 否则深棕网格/轴线完全看不见 */
+  --chart-grid: rgba(232, 210, 170, .22);
+  --chart-grid-soft: rgba(232, 210, 170, .11);
+  --chart-axis: rgba(232, 210, 170, .46);
+
+  --zhu:   #F0836C;      /* 朱砂：暗底上要提亮 */
+  --zhu-2: #FF9A85;
+  --jin:   #E8BE6C;      /* 鎏金 */
+  --jin-2: #F5D391;
+  --qing:  #6ED6A8;
+  --zhe:   #D9A85E;
+  --dian:  #7FB2E0;
+
+  --hair:   rgba(232, 210, 170, .16);
+  --hair-2: rgba(232, 210, 170, .28);
+
+  --shadow-1: 0 1px 2px rgba(0,0,0,.44), 0 14px 30px -16px rgba(0,0,0,.70);
+  --shadow-2: 0 2px 10px rgba(0,0,0,.50), 0 30px 58px -26px rgba(0,0,0,.78);
+
+  /* 深色结论块（hero）在暗底上要更深、更沉 */
+  --ink-panel:   #14100A;
+  --ink-panel-2: #241C11;
+  --ink-panel-line: rgba(232, 190, 108, .30);
+}
+
+/* ================================================================
+   ★★★ v6（2026-12-02）：浅底组件在暗色主题下的覆盖 ★★★
+   病根：下面这些类的背景是**硬编码的白色渐变**
+     （.interp / .cardpos / .glass.card / button.ghost / .kpi ...），
+     但它们内部的文字写的是 var(--ink) —— 暗色主题下 var(--ink) 变成
+     月白 #F0E6D2，于是「月白字 + 白底」= 完全看不见。
+     实测「AI 详细解读」整段读不出来。
+   解法：把这些组件的底色统一换成和 .glass 一致的深色玻璃，
+     文字自然就落在深底上，对比度恢复。
+   ================================================================ */
+[data-theme="dark"] .interp {
+  background: linear-gradient(150deg, rgba(30, 26, 22, .82), rgba(18, 15, 12, .70));
+  border-color: rgba(240, 131, 108, .30);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12),
+              0 1px 2px rgba(0,0,0,.34),
+              0 14px 30px -22px rgba(0,0,0,.72);
+  backdrop-filter: saturate(170%) blur(28px);
+  -webkit-backdrop-filter: saturate(170%) blur(28px);
+}
+[data-theme="dark"] .interp .body { color: var(--ink); }
+[data-theme="dark"] .interp.pending { color: var(--ink-2); }
+[data-theme="dark"] .interp-err { color: #FFA894; }
+[data-theme="dark"] .spin { border-color: rgba(240,131,108,.28); border-top-color: #F0836C; }
+
+[data-theme="dark"] .cardpos {
+  background: linear-gradient(158deg, rgba(30, 26, 22, .74), rgba(18, 15, 12, .60));
+  border-color: rgba(232, 210, 170, .16);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.10),
+              0 8px 18px -18px rgba(0,0,0,.7);
+}
+[data-theme="dark"] .glass.card {
+  background: linear-gradient(158deg, rgba(28, 25, 21, .78) 0%, rgba(16, 14, 11, .64) 100%);
+  border-color: rgba(232, 210, 170, .18);
+}
+[data-theme="dark"] button.ghost {
+  background: linear-gradient(158deg, rgba(255,255,255,.09), rgba(255,255,255,.05));
+  border-color: rgba(232, 210, 170, .22);
+  color: var(--ink);
+}
+[data-theme="dark"] .dimcard {
+  background: linear-gradient(158deg, rgba(30, 26, 22, .70), rgba(18, 15, 12, .56));
+  border-color: rgba(232, 210, 170, .15);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.09),
+              0 10px 24px -16px rgba(0,0,0,.66);
+}
+[data-theme="dark"] .dimcard .tip {
+  border-left-color: rgba(240, 131, 108, .52);
+}
+[data-theme="dark"] .section-h { border-bottom-color: rgba(232,210,170,.16); }
+[data-theme="dark"] .chart-title,
+[data-theme="dark"] .chart-note { color: var(--ink-3); }
+[data-theme="dark"] .chart-wrap {
+  background: linear-gradient(158deg, rgba(30, 26, 22, .60), rgba(18, 15, 12, .46));
+  border-color: rgba(232, 210, 170, .13);
+}
+
+/* ---- 页面底：不再用宣纸渐变，改成深墨 + 冷调层次 ---- */
+[data-theme="dark"] body {
+  background:
+    radial-gradient(1200px 760px at 8% -10%, rgba(240, 131, 108, .10), transparent 62%),
+    radial-gradient(1000px 700px at 98% 2%, rgba(232, 190, 108, .09), transparent 60%),
+    radial-gradient(900px 640px at 50% 116%, rgba(110, 214, 168, .07), transparent 64%),
+    linear-gradient(172deg, #16120C 0%, #0C0906 46%, #070504 100%);
+  background-attachment: fixed;
+  color: var(--ink);
+}
+/* 纸纹改成极淡的暖色，保留材质但不发灰 */
+[data-theme="dark"] body::before {
+  opacity: .30;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(232,210,170,.045) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(0deg, rgba(232,210,170,.030) 0 1px, transparent 1px 4px);
+}
+
+/* ---- ★ 核心：玻璃从「白色渐变块」改成 iOS 深色毛玻璃 ---- */
+/* ★★★ v4「重度毛玻璃」（2026-12-02）★★★
+   旧版是 rgba(255,255,255,.062) → .022 的**白色叠加**，
+   在深色大图上等于「什么都没有」：卡片边界看不见、文字浮在照片上。
+   iOS 的真实做法不是"叠白"，而是**深色底 + 强模糊 + 顶部高光**：
+     1) 深色半透明底（自带压暗，文字对比度立刻上来）
+     2) backdrop blur 34px + saturate 180%（保留背景的色彩与光斑）
+     3) 顶部 1px 亮边 + 底部 1px 暗边（三件套，玻璃的"厚度"）
+   这样既不暗、又有通透感 —— 用户要的就是这个。 */
+[data-theme="dark"] .glass {
+  background:
+    linear-gradient(158deg, rgba(28, 25, 21, .78) 0%, rgba(16, 14, 11, .64) 100%);
+  border: 1px solid rgba(232, 210, 170, .18);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.14),
+    inset 0 -1px 0 rgba(0,0,0,.34),
+    0 1px 2px rgba(0,0,0,.36),
+    0 18px 40px -20px rgba(0,0,0,.72);
+  backdrop-filter: saturate(180%) blur(34px);
+  -webkit-backdrop-filter: saturate(180%) blur(34px);
+}
+[data-theme="dark"] .glass::before {
+  background: linear-gradient(162deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 44%);
+}
+[data-theme="dark"] .glass::after {
+  border: 1px solid rgba(232,210,170,.07);
+}
+
+/* ---- 标签页：iOS 分段控件 ---- */
+[data-theme="dark"] .tabs {
+  background: linear-gradient(160deg, rgba(255,255,255,.062), rgba(255,255,255,.022));
+  border-color: var(--hair);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16), 0 6px 18px -12px rgba(0,0,0,.62);
+  backdrop-filter: saturate(180%) blur(28px);
+  -webkit-backdrop-filter: saturate(180%) blur(28px);
+}
+[data-theme="dark"] .tab {
+  color: var(--ink-2);
+  border-radius: 11px;
+}
+[data-theme="dark"] .tab:hover {
+  background: rgba(240,131,108,.10);
+  color: var(--ink);
+}
+[data-theme="dark"] .tab.on {
+  background: linear-gradient(150deg, #E06A52, #B8412F);
+  color: #FFF6EE;
+  box-shadow: 0 5px 14px -6px rgba(200,80,55,.62), inset 0 1px 0 rgba(255,255,255,.30);
+}
+
+/* ---- 页头 / 印章 ---- */
+[data-theme="dark"] .seal {
+  background: linear-gradient(150deg, #E06A52, #8C2A21);
+  box-shadow: 0 6px 16px -6px rgba(190,70,50,.66), inset 0 1px 0 rgba(255,255,255,.42);
+  border-color: rgba(240,131,108,.52);
+}
+[data-theme="dark"] h1 { color: var(--ink); }
+
+/* ---- 结论 hero：暗底上要更深 ---- */
+[data-theme="dark"] .hero {
+  background: linear-gradient(142deg, #241B10 0%, var(--ink-panel) 46%, var(--ink-panel-2) 100%);
+  border-color: var(--ink-panel-line);
+  box-shadow: inset 0 1px 0 rgba(232,190,108,.24),
+              inset 0 0 0 1px rgba(232,190,108,.10),
+              0 26px 52px -28px rgba(0,0,0,.85);
+}
+
+/* ---- 分数条 / 六维卡 ---- */
+[data-theme="dark"] .bar { background: rgba(232,210,170,.13); box-shadow: inset 0 1px 2px rgba(0,0,0,.34); }
+[data-theme="dark"] .dimcard {
+  background: linear-gradient(158deg, rgba(255,255,255,.058), rgba(255,255,255,.020));
+  border-color: var(--hair);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 10px 24px -16px rgba(0,0,0,.72);
+}
+[data-theme="dark"] .dimcard .tip { border-left-color: rgba(240,131,108,.55); }
+
+/* ---- 表格 ---- */
+[data-theme="dark"] th, [data-theme="dark"] td { border-bottom-color: rgba(232,210,170,.12); }
+[data-theme="dark"] th { background: rgba(255,255,255,.045); color: var(--ink-3); }
+[data-theme="dark"] tbody tr:hover { background: rgba(255,255,255,.055); }
+
+/* ---- 胶囊 / 标签 ---- */
+[data-theme="dark"] .pill {
+  background: rgba(240,131,108,.12);
+  border-color: rgba(240,131,108,.30);
+  color: #F5A38F;
+}
+[data-theme="dark"] .pill.bad { background: rgba(240,131,108,.16); border-color: rgba(240,131,108,.42); color: #FF9A85; }
+[data-theme="dark"] .pill.good { background: rgba(110,214,168,.14); border-color: rgba(110,214,168,.38); color: #86DEB6; }
+[data-theme="dark"] .pill.ink { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.16); color: var(--ink-2); }
+
+/* ---- 表单控件 ---- */
+[data-theme="dark"] input, [data-theme="dark"] select, [data-theme="dark"] textarea {
+  background: rgba(0,0,0,.30);
+  border-color: var(--hair-2);
+  color: var(--ink);
+}
+[data-theme="dark"] input::placeholder { color: rgba(169,156,132,.75); }
+[data-theme="dark"] input:focus, [data-theme="dark"] select:focus, [data-theme="dark"] textarea:focus {
+  border-color: rgba(240,131,108,.62);
+  background: rgba(0,0,0,.38);
+  box-shadow: 0 0 0 3px rgba(240,131,108,.14), inset 0 1px 2px rgba(0,0,0,.34);
+}
+[data-theme="dark"] select option { background: #16120C; color: var(--ink); }
+[data-theme="dark"] button.ghost {
+  background: linear-gradient(158deg, rgba(255,255,255,.085), rgba(255,255,255,.038));
+  border-color: var(--hair-2);
+  color: var(--ink-2);
+}
+[data-theme="dark"] button.ghost:hover {
+  background: rgba(255,255,255,.12);
+  color: var(--zhu);
+  border-color: rgba(240,131,108,.42);
+}
+
+/* ---- 四柱「象牙牌」：暗底上改成「夜玉牌」 ---- */
+[data-theme="dark"] .pillar {
+  background: linear-gradient(165deg, rgba(46,38,24,.94) 0%, rgba(26,21,14,.92) 100%);
+  border-color: rgba(232,190,108,.30);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 10px 22px -14px rgba(0,0,0,.80);
+}
+[data-theme="dark"] .pillar .gz { color: var(--ink); }
+[data-theme="dark"] .pillar .gz .g { color: var(--zhu); }
+[data-theme="dark"] .pillar .pos { color: var(--ink-4); }
+[data-theme="dark"] .pillar .wx { color: var(--ink-3); }
+[data-theme="dark"] .pillar .ss { color: var(--ink-2); }
+[data-theme="dark"] .pillar .hide { color: var(--ink-4); }
+
+/* ---- 提示块（朱批）/ 保存结果条 ---- */
+[data-theme="dark"] .note {
+  background: rgba(240,131,108,.09);
+  border-left-color: var(--zhu);
+}
+[data-theme="dark"] .note.good { background: rgba(110,214,168,.09); border-left-color: #4FBF92; }
+[data-theme="dark"] .note.good h4 { color: #7ED9AF; }
+[data-theme="dark"] .note.warn { background: rgba(232,190,108,.09); border-left-color: #D9A85E; }
+[data-theme="dark"] .note.warn h4 { color: #E8BE6C; }
+[data-theme="dark"] .banner.ok { background: rgba(110,214,168,.12); border-color: rgba(110,214,168,.34); color: #86DEB6; }
+[data-theme="dark"] .banner.err { background: rgba(240,131,108,.12); border-color: rgba(240,131,108,.36); color: #F5A38F; }
+
+/* ---- chips / 命主切换 ---- */
+[data-theme="dark"] .chip {
+  background: rgba(255,255,255,.06);
+  border-color: var(--hair);
+  color: var(--ink-2);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
+}
+[data-theme="dark"] .chip:hover { border-color: rgba(240,131,108,.44); color: var(--zhu); }
+[data-theme="dark"] .chip.on {
+  background: linear-gradient(150deg, #E06A52, #B8412F);
+  color: #FFF6EE;
+}
+
+/* ---- 编辑徽标 ---- */
+[data-theme="dark"] .formbox.editbar { border-color: rgba(240,131,108,.32); }
+[data-theme="dark"] .formbox.editbar .edit-badge {
+  background: linear-gradient(150deg, #E06A52, #8C2A21);
+  color: #FFF3E4;
+}
+
+/* ---- 状态色（涨跌 / 强弱）---- */
+[data-theme="dark"] .band-good { color: #4FBF92; }
+[data-theme="dark"] .band-mid  { color: #D9A85E; }
+[data-theme="dark"] .band-bad  { color: #F0836C; }
+
+/* ---- 分隔线 / 空态 ---- */
+[data-theme="dark"] .divider {
+  background: linear-gradient(90deg, transparent, rgba(232,210,170,.20), transparent);
+}
+[data-theme="dark"] .empty { color: var(--ink-3); }
+
+/* ---- iOS 交互细节 ---- */
+[data-theme="dark"] button:active { transform: scale(.96); }
+[data-theme="dark"] :focus-visible { outline: 2px solid var(--zhu); outline-offset: 2px; }
+[data-theme="dark"] ::selection {
+  background: rgba(240,131,108,.30);
+  color: var(--ink);
+}
+
+/* ================================================================
+   ★★★★★  v7 · 浅色 + 扁平化覆盖层（玄学命理）
+   ------------------------------------------------------------
+   用户 2026-12-02 原话：
+     「玄学命理，进去后也是先改成亮色的 UI」
+
+   病根（为什么 html 已经是 data-theme="light" 了还不好看）：
+     这个模块的 CSS 是「宣纸墨朱 v4」那套**拟物**设计，
+     全靠渐变 + 内高光 + 毛玻璃 + 重投影撑质感：
+       .glass      白色渐变 + inset 0 1px 0 高光 + backdrop-filter blur(16px)
+       .hero       深墨渐变横幅 + 金色 radial-gradient 光晕 + 内双层描边
+       .tabs       白纱渐变 + 内高光 + blur(14px)
+       .seal/.tab.on/button  渐变按钮 + inset 高光 + 外发光
+       .bar i      渐变 + inset 高光
+       .dimcard/.interp/.cardpos  白色渐变 + 内高光 + 重投影
+     这些全是 v5-flat.css 想消灭的东西，但 v5-flat.css 是**全局层**，
+     它不认识 .glass/.hero/.dimcard/.bar 这些玄学模块自定义 class，
+     所以一个都没压住 → 页面在亮色底上还是「宣纸拟物」老样子。
+
+   解法（本层）：
+     1. 先把玄学模块自己的**语义色**统一到全局令牌体系
+        （--ui-text / --t-accent / --flat-surface / --flat-line …），
+        不再各自写死色值。
+     2. 再逐个组件压平：纯色面 + 1px 描边 + 极淡阴影，
+        去掉渐变、去掉 inset 高光、去掉 backdrop-filter、去掉光晕。
+     3. 结论 hero 从「深墨横幅」改成「浅色大卡 + 左侧强调条」——
+        深色块在亮色页面上就是最扎眼的一块深色，必须拆掉。
+     4. 保留四档语义色进度条规则（>=85 青绿 / 70-84 蓝 / 55-69 琥珀 / <55 红）。
+   ================================================================ */
+
+/* ---------- 1. 模块语义令牌：全部挂到全局令牌上 ---------- */
+:root, :root[data-theme="light"] {
+  /* ★ 2026-12-02：把主题底色令牌也覆盖成浅色。
+     v5-themes.css 的默认 --t-bg-2 是 #100C1F（深紫黑）——
+     虽然 flat 层已经把 .v5-backdrop 压成 --flat-bg，
+     但只要 flat 层没加载（缓存/加载失败），页面就是深底白字。
+     双保险：这里直接改掉底色令牌。 */
+  --t-bg-1: #FFFFFF;
+  --t-bg-2: #F2F3F5;
+  --t-ink: #16202A;
+
+  /* 面 */
+  --f-surface:   var(--flat-surface, #FFFFFF);
+  --f-surface-2: var(--flat-surface-2, #F7F8FA);
+  --f-surface-3: var(--flat-surface-3, #EDEFF2);
+  /* 描边 */
+  --f-line:   var(--flat-line, rgba(16,28,38,.09));
+  --f-line-2: var(--flat-line-2, rgba(16,28,38,.15));
+  /* 文字 */
+  --f-text:   var(--ui-text, #16202A);
+  --f-text-2: var(--ui-text-2, #3D4A56);
+  --f-text-3: var(--ui-text-3, #55636F);
+  --f-text-4: var(--ui-text-4, #5F6B76);
+  /* 强调色：玄学模块保留「朱砂」个性，但派生自全局品牌色族。
+     ★ 不用 var(--t-accent) 直接当主色 —— 全站品牌色当前是紫，
+       整个玄学模块（印章/页签/按钮/结论条）会变成紫色，
+       跟模块自己的朱砂 SVG 图表撞成两套色。
+       做法：主色统一用 --w-accent（朱砂，见 1b 段），
+       --t-accent 只作为 18% 的底色参与调和，保证色板整体同源。 */
+  --f-accent:      var(--w-accent, #B8402A);
+  --f-accent-text: color-mix(in srgb, var(--w-accent, #B8402A) 88%, #16202A);
+  --f-accent-soft: color-mix(in srgb, var(--w-accent, #B8402A) 12%, transparent);
+  --f-accent-line: color-mix(in srgb, var(--w-accent, #B8402A) 34%, transparent);
+
+  /* 图表令牌（SVG 直接引用，切主题自动跟随） */
+  --chart-grid:      rgba(16,28,38,.12);
+  --chart-grid-soft: rgba(16,28,38,.07);
+  --chart-axis:      rgba(16,28,38,.26);
+
+  /* 仪表盘令牌（2026-12-02：原来烧死象牙白/淡金，浅色下错位又看不见） */
+  --gauge-value: var(--f-text);
+  --gauge-label: var(--f-text-3);
+  --gauge-good:  var(--ui-ok, #0B8159);
+  --gauge-mid:   var(--ui-warn, #9A5F04);
+  --gauge-bad:   var(--ui-err, #BE3B32);
+
+  /* 语义四档（进度条 / 分数色）—— 保留原规则 */
+  --sem-good: #12A06A;   /* >=85 青绿 */
+  --sem-ji:   #3C7FD1;   /* 70–84 蓝 */
+  --sem-mid:  #C98A16;   /* 55–69 琥珀 */
+  --sem-bad:  #C04330;   /* <55 红 */
+
+  /* 纸面描边（沿用旧名，避免大范围改动） */
+  --hair:   var(--f-line);
+  --hair-2: var(--f-line-2);
+  --ink:    var(--f-text);
+  --ink-2:  var(--f-text-2);
+  --ink-3:  var(--f-text-3);
+  --ink-4:  var(--f-text-4);
+  --ink-5:  var(--f-line-2);
+  --zhu:    var(--f-accent);
+  --zhu-2:  var(--f-accent);
+  --jin:    var(--f-text-2);
+  --jin-2:  var(--f-text-3);
+  --qing:   var(--gauge-good);
+
+  /* 扁平阴影：只有一层极淡的 */
+  --shadow-1: var(--flat-shadow-1, 0 1px 2px rgba(0,0,0,.045));
+  --shadow-2: var(--flat-shadow-2, 0 1px 3px rgba(0,0,0,.055));
+}
+
+/* ---------- 1b. 玄学专属语义色（--w-*）→ 全局令牌族 ---------- */
+/* ★ 这些变量是 theme.py 里 SVG 用到的色值入口。
+   原来 theme.py 直接写死 hex（#9E2B1E 朱砂 / #2F6E52 青瓷 / #FFFBF3 纸白…），
+   服务端烧进 SVG —— 换主题就失效，暗底上还会「一坨深墨看不见」。
+   现在统一挂到 --w-*，值由全局令牌派生：主题一换，SVG 自动跟随。 */
+:root, :root[data-theme="light"] {
+  /* 纸面（扁平浅色：白 / 极浅灰 / 浅灰） */
+  --paper-1: var(--flat-surface, #FFFFFF);
+  --paper-2: var(--flat-surface-2, #F7F8FA);
+  --paper-3: var(--flat-surface-3, #EDEFF2);
+  --paper-4: var(--flat-line-2, rgba(16,28,38,.15));
+  --paper-5: var(--flat-surface-3, #EDEFF2);
+
+  /* 朱砂（强调 / 当前 / 凶）
+     ★ 不能直接 color-mix 品牌色 —— 全站品牌色当前是紫（#B49AEC），
+       紫 × 朱红 = 粉红，玄学模块的「朱砂」.identity 就没了。
+       做法：朱砂保持**自己的色相**（暖红），但用品牌色做「微调」，
+       这样换品牌色时整体气质跟着走，色相又不会跑偏。
+       混色比例压到 18%，肉眼几乎看不出是紫调，但色板整体仍然同源。 */
+  --w-accent:   color-mix(in srgb, #B8402A 82%, var(--t-accent, #12B96A));
+  --w-accent-2: color-mix(in srgb, #8C2A21 84%, var(--t-accent, #12B96A));
+  /* 鎏金（次级强调、节气） */
+  --w-gold:   color-mix(in srgb, #B08228 82%, var(--t-accent, #12B96A));
+  --w-gold-2: color-mix(in srgb, #D6AF5C 84%, var(--t-accent, #12B96A));
+  /* 青瓷绿（吉） */
+  --w-celadon:   var(--ui-ok, #0B8159);
+  --w-celadon-2: color-mix(in srgb, var(--ui-ok, #0B8159) 74%, #0B3A28);
+  /* 赭石（中） */
+  --w-clay: var(--ui-warn, #9A5F04);
+  /* 靛青（对照 / 第四层） */
+  --w-indigo: var(--ui-info, #17629A);
+
+  /* 五行 */
+  --w-wx-mu:   #2F7A46;
+  --w-wx-huo:  #C0402A;
+  --w-wx-tu:   #9A6410;
+  --w-wx-jin:  #5F6B76;
+  --w-wx-shui: #17629A;
+
+  /* 十神 */
+  --w-ss-bijian:   #9A6410;
+  --w-ss-jiecai:   #A87C1E;
+  --w-ss-shishen:  #2F7A46;
+  --w-ss-shangguan:#25603A;
+  --w-ss-zhengcai: #17629A;
+  --w-ss-piancai:  #2A5E86;
+  --w-ss-zhengguan:#8C2A21;
+  --w-ss-qisha:    #C0402A;
+  --w-ss-zhengyin: #5F6B76;
+  --w-ss-pianyin:  #6E7A85;
+}
+
+
+/* ---------- 2. 页面底：纯色，不铺纸纹 ---------- */
+body {
+  background: var(--flat-bg, #F2F3F5) !important;
+  background-image: none !important;
+  color: var(--f-text);
+}
+body::before { content: none !important; }
+
+/* ---------- 3. 卡片：纯色面 + 1px 描边 + 极淡阴影 ---------- */
+.glass {
+  background: var(--f-surface) !important;
+  border: 1px solid var(--f-line) !important;
+  border-radius: 14px;
+  box-shadow: var(--shadow-1) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.glass::before { content: none !important; }   /* 干掉斜向反光 */
+.glass::after  { content: none !important; }   /* 干掉内框 */
+.card { padding: 20px 22px; }
+
+/* ---------- 4. 结论 hero：深墨横幅 → 浅色大卡 ---------- */
+/* 原设计「全页唯一的深色块」，在亮色页面上就是最扎眼的一块深色。
+   改成浅色卡 + 左侧 3px 强调条：结论照样一眼可见，但不再压暗整页。 */
+.hero {
+  background: var(--f-surface) !important;
+  border: 1px solid var(--f-line) !important;
+  /* ⚠️ border-left 必须在 border 之后写，且不能被 !important 的 border 覆盖。
+     原来写成 `border:...!important` 之后跟 `border-left:...`（无 !important），
+     结果整条 border-left 被 shorthand 的 !important 吃掉 ——
+     hero 左边那道强调条根本没渲染出来。 */
+  border-left: 3px solid var(--f-accent) !important;
+  border-radius: 14px;
+  box-shadow: var(--shadow-1) !important;
+  padding: 24px 26px;
+}
+/* ★ 2026-12-02：窄屏溢出。
+   grid 的 1fr 列默认 min-width:auto —— 内容（fate-line / fate-act / eyebrow）
+   一旦超过视口，列就撑到 320px+，把整个 hero 顶出屏幕
+   （390px 视口下 hero 宽 320、起点 134 → 右边缘 454 > 390）。
+   解法：grid 子项 min-width:0，让 1fr 列可以真正收缩；
+   同时长文本用 overflow-wrap 断行，不硬撑。 */
+.hero > * { min-width: 0; }
+/* ★ 八字档案页的 hero 第二列要宽一点（320px）。
+   原来写的是内联 style="grid-template-columns:1fr 320px" ——
+   内联样式**优先级高于任何样式表规则**（包括 @media），
+   所以窄屏下 @media(max-width:820px){.hero{grid-template-columns:1fr}}
+   根本压不住它，hero 永远保留 320px 的第二列 →
+   390px 视口下内容宽 320、起点 81 → 右边缘 401 > 390，整块溢出。
+   → 改成 class，媒体查询才能正常生效。 */
+.hero-bazi { grid-template-columns: 1fr 320px; }
+@media(max-width:820px){ .hero-bazi { grid-template-columns: 1fr; } }
+/* 同理：占卜页 hero 的第二列 300px，改成 class 才能被媒体查询收掉 */
+.hero-divine { grid-template-columns: 1fr 300px; }
+@media(max-width:820px){ .hero-divine { grid-template-columns: 1fr; } }
+.hero .eyebrow, .hero .verdict-sub, .hero .fate-line {
+  overflow-wrap: anywhere;
+}
+.fate-act { min-width: 0; }
+.fate-act .act-v { min-width: 0; overflow-wrap: anywhere; }
+.fate-head { min-width: 0; flex-wrap: wrap; }
+.hero::before { content: none !important; }   /* 干掉右上角朱砂光晕 */
+.hero::after  { content: none !important; }   /* 干掉金色内框 */
+.hero > * { position: relative; z-index: 1; }
+.eyebrow { color: var(--f-text-3); }
+.verdict {
+  color: var(--f-text) !important;
+  text-shadow: none !important;
+}
+.verdict em { color: var(--f-accent-text); }
+.verdict-sub { color: var(--f-text-2) !important; }
+.verdict-sub b { color: var(--f-text); }
+.hero .tiny { color: var(--f-text-3); }
+
+/* 宜 / 忌 两行：改成浅底 + 语义描边 */
+.fate-act.do   { background: var(--ui-ok-soft, rgba(11,129,89,.10)); border-color: var(--ui-ok-line, rgba(11,129,89,.30)); }
+.fate-act.dont { background: var(--ui-err-soft, rgba(190,59,50,.10)); border-color: var(--ui-err-line, rgba(190,59,50,.30)); }
+.fate-act.do .act-k {
+  background: var(--ui-ok, #0B8159); color: #fff;
+  border: 1px solid var(--ui-ok, #0B8159);
+}
+.fate-act.dont .act-k {
+  background: var(--ui-err, #BE3B32); color: #fff;
+  border: 1px solid var(--ui-err, #BE3B32);
+}
+.fate-act.do .act-v   { color: var(--f-text); }
+.fate-act.dont .act-v { color: var(--f-text); }
+
+/* hero 里的胶囊：浅色版（原来给的是深底专用的一组 rgba 白） */
+.hero .pill,
+.hero .pill.ink {
+  background: var(--f-surface-2) !important;
+  color: var(--f-text-2) !important;
+  border-color: var(--f-line-2) !important;
+}
+.hero .pill.good { background: var(--ui-ok-soft) !important; color: var(--ui-ok-text, #1B7A52) !important; border-color: var(--ui-ok-line) !important; }
+.hero .pill.bad  { background: var(--ui-err-soft) !important; color: var(--ui-err-text, #A8321F) !important; border-color: var(--ui-err-line) !important; }
+
+/* ---------- 5. 顶部导航 / 页签：扁平分段控件 ---------- */
+.tabs {
+  background: var(--f-surface) !important;
+  border: 1px solid var(--f-line) !important;
+  border-radius: 12px;
+  box-shadow: var(--shadow-1) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 5px;
+}
+.tab {
+  color: var(--f-text-2);
+  border-radius: 9px;
+  border: 1px solid transparent;
+}
+.tab:hover { background: var(--f-surface-2); color: var(--f-text); }
+.tab.on {
+  background: var(--f-accent) !important;
+  color: var(--ui-on-accent, #16202A) !important;
+  border-color: transparent;
+  font-weight: 700;
+  box-shadow: none !important;
+}
+
+/* ---------- 6. 印章 / 按钮：纯色，无渐变无高光 ---------- */
+.seal {
+  background: var(--f-accent) !important;
+  color: var(--ui-on-accent, #16202A) !important;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  box-shadow: none !important;
+  transform: none !important;
+}
+button {
+  background: var(--f-accent) !important;
+  color: var(--ui-on-accent, #16202A) !important;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  box-shadow: none !important;
+  font-weight: 700;
+}
+button:hover { filter: brightness(.97); box-shadow: none !important; }
+button.ghost {
+  background: var(--f-surface) !important;
+  color: var(--f-text-2) !important;
+  border: 1px solid var(--f-line-2) !important;
+  box-shadow: none !important;
+}
+button.ghost:hover { background: var(--f-surface-2) !important; color: var(--f-accent-text) !important; }
+input, select, textarea {
+  background: var(--f-surface-2) !important;
+  border: 1px solid var(--f-line-2) !important;
+  color: var(--f-text) !important;
+  box-shadow: none !important;
+  border-radius: 8px;
+}
+input::placeholder { color: var(--f-text-4); }
+input:focus, select:focus, textarea:focus {
+  border-color: var(--f-accent) !important;
+  background: var(--f-surface) !important;
+  box-shadow: 0 0 0 3px var(--f-accent-soft) !important;
+}
+select option { background: var(--f-surface); color: var(--f-text); }
+input[type=checkbox] { accent-color: var(--f-accent); }
+
+/* ---------- 7. 六维 / 解读 / 卦牌：纯色卡 ---------- */
+.dimcard {
+  background: var(--f-surface) !important;
+  border: 1px solid var(--f-line) !important;
+  border-radius: 12px;
+  box-shadow: none !important;
+}
+.dimcard .tip { border-left-color: var(--f-accent); }
+.dimcard .rank { color: var(--f-text-3); }
+.interp {
+  background: var(--f-surface) !important;
+  border: 1px solid var(--f-line) !important;
+  border-left: 3px solid var(--f-accent) !important;
+  border-radius: 12px;
+  box-shadow: none !important;
+}
+.interp h4 { color: var(--f-accent-text); }
+.interp .body { color: var(--f-text); }
+.interp.pending { color: var(--f-text-3); }
+.cardpos {
+  background: var(--f-surface) !important;
+  border: 1px solid var(--f-line) !important;
+  border-radius: 12px;
+  box-shadow: none !important;
+}
+.chart-wrap { background: transparent !important; }
+
+/* ---------- 8. 进度条：保留四档语义色，去掉渐变与高光 ---------- */
+/* ★ 语义规则不变：>=85 青绿 / 70–84 蓝 / 55–69 琥珀 / <55 红 */
+.bar {
+  background: var(--f-surface-3) !important;
+  box-shadow: none !important;
+  border-radius: 5px;
+}
+.bar i {
+  background: var(--sem-ji) !important;   /* 默认 = 中上，蓝 */
+  box-shadow: none !important;
+  border-radius: 5px;
+}
+.bar.qing  i { background: var(--sem-good) !important; }   /* >=85 青绿 */
+.bar.ji    i { background: var(--sem-ji)   !important; }   /* 70–84 蓝 */
+.bar.zhong i { background: var(--sem-mid)  !important; }   /* 55–69 琥珀 */
+.bar.jin   i { background: var(--sem-bad)  !important; }   /* <55 红 */
+
+/* ---------- 9. 表格 / 分隔线 / 提示块 ---------- */
+table th, table td { border-bottom: 1px solid var(--f-line); }
+table th { background: var(--f-surface-2); color: var(--f-text-3); }
+tbody tr:hover { background: var(--f-surface-2); }
+.divider { background: var(--f-line); }
+.section-h { border-bottom-color: var(--f-line); }
+.note { background: var(--f-surface-2); border-left-color: var(--f-accent); color: var(--f-text); }
+.note.good { background: var(--ui-ok-soft, rgba(11,129,89,.08)); border-left-color: var(--ui-ok, #0B8159); }
+.note.good h4 { color: var(--ui-ok-text, #1B7A52); }
+.note.warn { background: var(--ui-warn-soft, rgba(154,95,4,.08)); border-left-color: var(--ui-warn, #9A5F04); }
+.note.warn h4 { color: var(--ui-warn-text, #8A5E12); }
+.banner.ok { background: var(--ui-ok-soft); border-color: var(--ui-ok-line); color: var(--ui-ok-text); }
+.banner.err { background: var(--ui-err-soft); border-color: var(--ui-err-line); color: var(--ui-err-text); }
+.chip {
+  background: var(--f-surface) !important;
+  border-color: var(--f-line-2) !important;
+  color: var(--f-text-2) !important;
+  box-shadow: none !important;
+}
+.chip:hover { border-color: var(--f-accent); color: var(--f-accent-text); }
+.chip.on { background: var(--f-accent) !important; color: var(--ui-on-accent, #16202A) !important; box-shadow: none !important; }
+.pill {
+  background: var(--f-surface-2) !important;
+  border-color: var(--f-line-2) !important;
+  color: var(--f-text-2) !important;
+}
+.pill.good { background: var(--ui-ok-soft) !important; border-color: var(--ui-ok-line) !important; color: var(--ui-ok-text) !important; }
+.pill.bad  { background: var(--ui-err-soft) !important; border-color: var(--ui-err-line) !important; color: var(--ui-err-text) !important; }
+.pill.ink  { background: var(--f-surface-3) !important; border-color: var(--f-line-2) !important; color: var(--f-text-3) !important; }
+
+/* ---------- 10. 四柱「象牙牌」→ 扁平方卡 ---------- */
+.pillar {
+  background: var(--f-surface-2) !important;
+  border: 1px solid var(--f-line-2) !important;
+  border-radius: 10px;
+  box-shadow: none !important;
+}
+.pillar .gz { color: var(--f-text) !important; }
+.pillar .pos { color: var(--f-text-4); }
+.pillar .wx { color: var(--f-text-3); }
+.pillar .ss { color: var(--f-text-2); }
+.pillar .hide { color: var(--f-text-4); }
+
+/* ---------- 10b. 表格窄屏：包一层横向滚动，不撑破页面 ---------- */
+/* ★ 2026-12-02：窄屏下 <table> 内容比视口宽（历史推演页 9 列），
+   table 自身没有 overflow 机制 → 直接把整页撑出横向滚动条。
+   解法：把表格内容用 .tbl-wrap 包起来（display:block; overflow-x:auto），
+   表格本身 width:100% 保持不变，超宽时在容器内横滑。 */
+.tbl-wrap {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+/* ★ 表格不要写死 min-width:460px —— 那会让「流年」那张 4 列表
+   在 1024px 视口下把卡片撑到 506px，直接溢出卡片。
+   改成：表格默认铺满容器（width:100%），只有当列多到实在挤不下时
+   才给一个**相对于容器**的下限（min-width:max-content 的一半左右）。 */
+.tbl-wrap > table { width: 100%; }
+@media(max-width:820px){
+  .tbl-wrap > table { min-width: 420px; }
+}
+/* ★ grid 子项默认 min-width:auto —— 里面的表格 min-width:420px 会把
+   整张卡撑到 420+padding，卡片又比容器宽 → 整页横向溢出。
+   给所有 grid 子项放开 min-width，宽度才由容器说了算。 */
+.grid > *, .cols2 > *, .cols3 > *, .cols4 > *, .cols6 > * { min-width: 0; }
+
+/* ---------- 11. 分数 / 档位文字色（走语义令牌） ---------- */
+.kpi .v { color: var(--f-text); }
+.kpi .k  { color: var(--f-text-3); }
+.band-good { color: var(--gauge-good) !important; }
+.band-mid  { color: var(--gauge-mid)  !important; }
+.band-bad  { color: var(--gauge-bad)  !important; }
+
+/* ---------- 12. SVG 字体栈：挪到 CSS 类，不再内联到 style 属性 ---------- */
+/* ★ 这是「运势推演右上角分数错位」的根因修复。
+   font-family 一旦内联进 style="..."，字体名里的引号就会截断属性，
+   浏览器丢掉整条 font-family → 文字回落 Times → 字盒高度/基线全变
+   → 数字与刻度偏移。现在字体栈只在 CSS 里出现一次。 */
+.chart {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC",
+               "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+.chart text { font-family: inherit; }
+
+/* ---------- 13. 交互细节 ---------- */
+:focus-visible { outline: 2px solid var(--f-accent); outline-offset: 2px; }
+::selection { background: var(--f-accent-soft); color: var(--f-text); }
+"""
+
+
+def esc(s: Any) -> str:
+    return html.escape(str(s if s is not None else ""))
+
+
+def _num(v: Any, default: float = 0.0) -> float:
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def _pct(v: Any, digits: int = 1) -> str:
+    """0–1 的小数 → 百分比文本；非数字返回 —。"""
+    try:
+        return f"{float(v) * 100:.{digits}f}%"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _sgn(v: Any) -> str:
+    """带符号的整数显示：+8 / -5 / 0。"""
+    n = _num(v)
+    if abs(n) < 0.05:
+        return "0"
+    return f"{n:+.0f}" if abs(n - round(n)) < 0.05 else f"{n:+.1f}"
+
+
+def _band(band: str) -> tuple[str, str, str]:
+    """档位 → (css 类, 一个字, 一句话语气)。"""
+    return {
+        "好": ("band-good", "顺", "顺"),
+        "中": ("band-mid", "平", "平"),
+        "差": ("band-bad", "滞", "滞"),
+    }.get(band, ("band-mid", "平", "平"))
+
+
+# ================================================================
+# 本命定性结论（★ 2026-11-30：把「描述」升级成「判断」）
+# ================================================================
+# 之前 hero 上只写「乙木 日主 · 身弱 · 月令胎」——
+# 这是在**复述命盘**，不是在给结论。用户看完不知道「所以呢」。
+# 现在给一条**明确到能照着做**的定性：
+#   定性（三档） + 格局取向 + 该走哪条路 + 该躲什么
+
+#: 身强身弱 → 三档定性
+_STRENGTH_VERDICT: dict[str, tuple[str, str, str, str]] = {
+    # key: (定档名, 一句话定性, 该走的路, 该躲的)
+    "身强": ("格局清朗", "本气有余，是能扛事、能自己定局的命",
+             "宜主动出击、开创局面，别再等人给机会",
+             "忌再叠加同类助力（过犹不及）"),
+    "中和": ("格局平衡", "强弱相当，遇事能进能退，是走长线的命",
+             "宜稳扎稳打、按部就班，靠积累取胜",
+             "忌大起大落式操作"),
+    "身弱": ("格局偏弱", "本气不足，是借势成事、靠外力托举的命",
+             "宜借平台、借贵人、借势，稳住基本盘再说",
+             "忌独扛、忌硬碰硬、忌高杠杆"),
+}
+
+
+def fate_verdict(dm: str, de: str, strength: str, xi: str, ji: str,
+                 shishen: dict[str, Any] | None = None,
+                 dayun_ganzhi: str = "") -> tuple[str, str, str, str]:
+    """生成本命定性结论。
+
+    返回 (定档名, 一句话定性, 该走的路, 该躲的)。
+    数据不足时退化成中性表述，不硬编。
+    """
+    st = str(strength or "").strip()
+    bucket = _STRENGTH_VERDICT.get(st)
+    if bucket is None:
+        # 认不出来就按「中和」处理，但要说明依据不足
+        return ("格局待定", f"{dm or ''}{de or ''}日主，旺衰依据不足，暂按中和论",
+                "先补全生辰与出生地，拿到准确喜忌再定取舍", "暂不宜下大判断")
+
+    name, oneline, road, avoid = bucket
+
+    # 喜用神是最强的行动信号：把它并进「该走的路」
+    xi_txt = "、".join(x for x in str(xi or "").replace(",", "、").split() if x)
+    if xi_txt:
+        road = f"{road}；把力气压在「{xi_txt}」上"
+
+    ji_txt = "、".join(x for x in str(ji or "").replace(",", "、").split() if x)
+    if ji_txt:
+        avoid = f"{avoid}；尽量避开「{ji_txt}」"
+
+    # 十神里最突出的一个 → 性格/命局特征
+    ss = shishen or {}
+    notable = ""
+    for key in ("月干", "年干", "时干"):
+        v = str(ss.get(key) or "")
+        if v and v not in ("日主",):
+            notable = v
+            break
+    if notable:
+        oneline = f"{oneline}（{notable}透干）"
+
+    if dayun_ganzhi:
+        oneline = f"{oneline}；当前大运 {dayun_ganzhi}"
+
+    return name, oneline, road, avoid
+
+
+# 六维的「该怎么办」——说人话，不给分数就完事
+DIM_ADVICE: dict[str, tuple[str, str, str]] = {
+    # dim: (强时该做, 中时, 弱时别做)
+    "事业": ("适合推进关键事项、汇报拍板、把卡住的事推过线",
+             "常规推进即可，别硬开新战场",
+             "别强行拍板，先补齐材料、把口径对齐"),
+    "财运": ("适合谈钱、结款、定价，该收的账去收",
+             "收支按计划走，不追高不冒进",
+             "不宜大额出手、不宜借钱给人，先守住现金流"),
+    "健康": ("状态在线，可以安排运动或把体检查了",
+             "作息照旧，别熬夜",
+             "容易累或睡不好，早点收工，别硬扛"),
+    "爱情": ("适合表达、约见、把话说明白",
+             "顺其自然，别翻旧账",
+             "别在情绪上做决定，话到嘴边先停三秒"),
+    "友谊": ("适合叙旧、找人帮忙、组个局",
+             "普通来往就好",
+             "少掺和别人的事，别当传话的中间人"),
+    "人际": ("适合露脸、争取资源、当面沟通",
+             "保持礼貌距离",
+             "少说多听，别在会上抢话、别替人担保"),
+}
+
+
+# ---------------------------------------------------------------- 异步解读
+
+# 解读面板轮询脚本（运势页 / 占卜页共用）
+INTERP_JS = r"""
+(function(){
+  var timer = null;
+  function fmt(txt){
+    if (!txt) return '';
+    var escd = txt.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    return escd.split(/\n+/).map(function(line){
+      var t = line.trim();
+      if (!t) return '';
+      var m = t.match(/^[「\[]?([^「」\[\]]{2,14})[」\]]?[:：]?$/);
+      if (m) return '<p style="color:#B23A2E;font-weight:700;letter-spacing:1.4px;margin:14px 0 4px">'+m[1]+'</p>';
+      return '<p>'+t+'</p>';
+    }).join('');
+  }
+  function poll(el){
+    var key = el.getAttribute('data-key');
+    var url = el.getAttribute('data-url');
+    if (!key || !url) return;
+    fetch(url + (url.indexOf('?') >= 0 ? '&' : '?') + 'key=' + encodeURIComponent(key))
+      .then(function(r){return r.json()})
+      .then(function(j){
+        if (j.status === 'done'){
+          el.classList.remove('pending');
+          el.innerHTML = '<h4>' + (el.getAttribute('data-label') || '详细解答')
+            + '<span style="margin-left:auto;font-size:10px;font-weight:400;color:#8B8173">AI · '
+            + (j.provider || '工作台模型') + '</span></h4>'
+            + '<div class="body">' + fmt(j.text) + '</div>';
+          if (timer) { clearTimeout(timer); timer = null; }
+          return;
+        }
+        if (j.status === 'error'){
+          el.classList.remove('pending');
+          el.innerHTML = '<h4>' + (el.getAttribute('data-label') || '详细解答')
+            + '</h4><div class="interp-err">解读生成失败：' + (j.error || '未知错误')
+            + '。稍后刷新可重试。</div>';
+          if (timer) { clearTimeout(timer); timer = null; }
+          return;
+        }
+        timer = setTimeout(function(){ poll(el); }, 2500);
+      })
+      .catch(function(){
+        timer = setTimeout(function(){ poll(el); }, 5000);
+      });
+  }
+  window.__startPoll = function(){
+    if (timer) { clearTimeout(timer); timer = null; }
+    document.querySelectorAll('.interp[data-key]').forEach(function(el){
+      if (el.getAttribute('data-done') === '1') return;
+      poll(el);
+    });
+  };
+  window.__startPoll();
+})();
+"""
+
+
+def _interp_html(text: str) -> str:
+    """把 AI 文案转成段落（「小标题」单独成行并染色）。"""
+    out = []
+    for line in str(text or "").splitlines():
+        t = line.strip()
+        if not t:
+            continue
+        if len(t) <= 16 and t[-1:] in "：:" :
+            out.append(f'<p style="color:{T.ACCENT};font-weight:700;letter-spacing:1.4px;'
+                       f'margin:14px 0 4px">{esc(t)}</p>')
+        elif len(t) <= 14 and ("「" in t or t.endswith("」")):
+            out.append(f'<p style="color:{T.ACCENT};font-weight:700;letter-spacing:1.4px;'
+                       f'margin:14px 0 4px">{esc(t.strip("「」"))}</p>')
+        else:
+            out.append(f"<p>{esc(t)}</p>")
+    return "".join(out)
+
+
+def interp_panel(key: str, url: str, label: str = "详细解答",
+                 text: str = "", done: bool = False) -> str:
+    """异步解读面板。
+
+    `text` 非空 = 已有文案，直接渲染（不再轮询）。
+    `text` 为空 = 面板显示「生成中」，前端轮询 `url` 取。
+    """
+    if text:
+        return (f'<div class="interp" data-done="1">'
+                f'<h4>{esc(label)}</h4>'
+                f'<div class="body">{_interp_html(text)}</div></div>')
+    return (f'<div class="interp pending" data-key="{esc(key)}" data-url="{esc(url)}" '
+            f'data-label="{esc(label)}" data-done="0">'
+            f'<span class="spin"></span>'
+            f'<span>正在生成 AI 详细解读…（本机模型或工作台模型，通常 10–60 秒）</span>'
+            f'</div>')
+
+
+# ---------------------------------------------------------------- 页面骨架
+
+def page(title: str, body: str, active: str = "reading") -> str:
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN" data-module="fortune" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{esc(title)} · 玄学命理</title>
+<link rel="icon" href="data:image/svg+xml,{FAVICON}">
+<link rel="stylesheet" href="/v5-tokens.css?v=26">
+<link rel="stylesheet" href="/v5-themes.css?v=26">
+<link rel="stylesheet" href="/v5-core.css?v=26">
+<link rel="stylesheet" href="/v5-flat.css?v=27">
+<style>{CSS}</style>
+</head>
+<body data-module="fortune">
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+<div class="wrap">
+  <header class="top">
+    <div class="seal">玄<br>學</div>
+    <div>
+      <h1>玄学命理<span class="dot"> · </span>{esc(title)}</h1>
+      <div class="sub">贾虎 AI 工作台 · 干支推算 · 六术占卜 · 统一数据</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="v5-theme-btn" data-v5-atmos-btn title="氛围">🎨</button>
+    <div class="sub" id="stamp"></div>
+  </header>
+  <div class="tabs">
+    <div class="tab {'on' if active=='reading' else ''}" data-view="reading">运势推演</div>
+    <div class="tab {'on' if active=='divine' else ''}" data-view="divine">六术占卜</div>
+    <div class="tab {'on' if active=='bazi' else ''}" data-view="bazi">八字档案</div>
+    <div class="tab {'on' if active=='history' else ''}" data-view="history">历史推演</div>
+  </div>
+  <div id="root">{body}</div>
+</div>
+<script src="/v5-theme.js"></script>
+<script>{INTERP_JS}</script>
+<script>
+document.querySelectorAll('.tab[data-view]').forEach(function(t){{
+  t.addEventListener('click', function(){{
+    document.querySelectorAll('.tab[data-view]').forEach(function(x){{x.classList.remove('on')}});
+    t.classList.add('on');
+    location.hash = t.dataset.view;
+    load(t.dataset.view);
+  }});
+}});
+function stamp(){{
+  var d = new Date();
+  document.getElementById('stamp').textContent =
+    d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+
+    String(d.getDate()).padStart(2,'0')+' '+
+    String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+}}
+stamp();
+function load(view){{
+  var q = location.search ? location.search.replace(/^\\?/, '&') : '';
+  fetch('/api/view?view='+view+q, {{headers:{{'Accept':'text/html'}}}})
+    .then(function(r){{return r.text()}})
+    .then(function(h){{
+      document.getElementById('root').innerHTML=h;
+      window.__startPoll && window.__startPoll();
+      window.scrollTo({{top:0,behavior:'smooth'}});
+    }});
+}}
+if (location.hash){{
+  var v = location.hash.slice(1);
+  var t = document.querySelector('.tab[data-view="'+v+'"]');
+  if (t) t.click();
+}}
+</script>
+<!-- v5 · 氛围大图 -->
+<script>
+(function () {{
+  var bd = document.querySelector('.v5-backdrop');
+  if (!bd) return;
+  var bg = '/assets/bg-fortune.jpg';
+  bd.style.setProperty('--v5-bg', 'url("' + bg + '")');
+  bd.style.backgroundImage = 'url("' + bg + '")';
+  bd.style.setProperty('--v5-scrim', '0.34');
+  bd.style.setProperty('--v5-bright', '0.92');
+  bd.style.setProperty('--v5-sat', '0.76');
+  document.body.classList.add('v5-on');
+  document.body.classList.add('v5-paper');
+  var img = new Image();
+  img.onload = function () {{ bd.classList.add('v5-bg-ready'); }};
+  img.src = bg;
+}})();
+</script>
+</body>
+</html>"""
+
+
+def _section(title: str, tag: str = "", body: str = "") -> str:
+    t = f'<span class="tag">{tag}</span>' if tag else ""
+    return f'<div class="section-h"><h2>{esc(title)}</h2>{t}</div>{body}'
+
+
+def _card(title: str, tag: str, body: str, style: str = "") -> str:
+    t = f'<span class="tag">{tag}</span>' if tag else ""
+    st = f' style="{style}"' if style else ""
+    return (f'<div class="glass card"{st}>'
+            f'<div class="card-h"><h2>{title}</h2>{t}</div>{body}</div>')
+
+
+def _near_years(liunian: list[dict[str, Any]], year: int | None,
+                span: int = 8) -> list[dict[str, Any]]:
+    """流年窗口：只取当前年前后 `span` 年（原始列表是 1900–2100，画图必须裁）。"""
+    if not liunian:
+        return []
+    y = year or 0
+    near = [x for x in liunian if abs(_num(x.get("year")) - y) <= span]
+    if len(near) < 5:
+        near = sorted(liunian, key=lambda x: _num(x.get("year")))[:2 * span]
+    return sorted(near, key=lambda x: _num(x.get("year")))
+
+
+def _tarot_cards(tarot: list[dict[str, Any]]) -> str:
+    out = []
+    for c in tarot or []:
+        rev = "逆位" if c.get("reversed") else "正位"
+        cn = c.get("cn_name") or c.get("name")
+        kws = c.get("cn_keywords") or c.get("keywords") or []
+        meaning = c.get("cn_action") or c.get("cn_meaning") or c.get("meaning", "")
+        out.append(
+            f'<div class="cardpos" style="margin-bottom:10px">'
+            f'<div class="ph">{esc(rev)}</div>'
+            f'<div class="pn">{esc(cn)}</div>'
+            f'<div class="pk">'
+            + "".join(f'<span class="pill ink">{esc(k)}</span>' for k in kws[:4]) +
+            f'</div><div class="pm" style="margin-top:8px">{esc(meaning)}</div></div>')
+    return "".join(out)
+
+
+# ---------------------------------------------------------------- 运势页
+
+def reading_view(r: dict[str, Any], profile: dict[str, Any],
+                 cycles: list[dict[str, Any]], current: str,
+                 date_str: str) -> str:
+    from . import charts as C
+
+    if not r:
+        return ('<div class="glass card"><div class="empty">'
+                '这个周期还没有数据。<br><br>'
+                '<button onclick="location.reload()">重新推算</button></div></div>')
+
+    dims = r.get("dimensions", {}) or {}
+    total = r.get("total_score")
+    band = E.band_of(_num(total))
+    cls, word, tone = _band(band)
+    cal = r.get("calendar", {}) or {}
+    bf = r.get("bazi_flow", {}) or {}
+    pillars = bf.get("本命四柱", {}) or {}
+    dayun = bf.get("大运", {}) or {}
+    cur_dy = bf.get("当前大运") or {}
+    ln = bf.get("流年") or {}
+    cast = r.get("cast", {}) or {}
+    detail = r.get("score_detail", {}) or {}
+    year_now = int(str(date_str)[:4]) if date_str else 0
+
+    xi_s = profile.get("xi") or ""
+    ji_s = profile.get("ji") or ""
+    wx = (r.get("wuxing") or {}) or {}
+    if not wx and pillars.get("day"):
+        wx = E.pillar_wuxing(pillars)
+
+    strongest = r.get("strongest") or (max(dims, key=dims.get) if dims else "—")
+    weakest = r.get("weakest") or (min(dims, key=dims.get) if dims else "—")
+    sv = _num(dims.get(strongest))
+    wv = _num(dims.get(weakest))
+
+    # ---- 结论（不用滚屏就能看到）----
+    # ★ v4：结论改成「先给一句话定性，再给两个最强/最弱」——
+    #   原来只说「事业 90 分最强，财运 73 分偏弱」，看完不知道今天到底行不行。
+    #   现在第一句直接回答「今天顺不顺 / 该冲还是该守」。
+    tv = _num(total)
+    if tv >= 82:
+        headline = "大吉 · 今天值得推一把"
+        headline_sub = "各项都在高位，该做的趁着势头做"
+    elif tv >= 70:
+        headline = "小吉 · 今天整体顺畅"
+        headline_sub = "主项有托底，放心推进"
+    elif tv >= 58:
+        headline = "平 · 今天守成就好"
+        headline_sub = "没有明显强弱，按计划走"
+    elif tv >= 46:
+        headline = "小滞 · 今天别开新战场"
+        headline_sub = "把手上事情收尾比开新局重要"
+    else:
+        headline = "滞 · 今天宜守不宜攻"
+        headline_sub = "少决断、多核对，别下重注"
+
+    adv_s = DIM_ADVICE.get(str(strongest), ("", "", ""))
+    adv_w = DIM_ADVICE.get(str(weakest), ("", "", ""))
+    do_txt = adv_s[0] if sv >= 70 else (adv_s[1] if sv >= 55 else adv_s[2])
+    avoid_txt = (adv_w[2] if wv < 60
+                 else f"不必在「{weakest}」上额外用力，顺手就好")
+    verdict = f'<em>{esc(headline)}</em>'
+    sub = (f'<b>{esc(headline_sub)}</b>——{esc(strongest)} <em>{sv:.0f}</em> 分最强'
+           f'（{esc(do_txt)}），{esc(weakest)} {wv:.0f} 分偏弱（{esc(avoid_txt)}）')
+
+    # ★ 2026-11-30：把「宜 / 忌」单独拎成两行，比塞在一句话里更有力。
+    #   原来 do_txt / avoid_txt 被塞进 verdict-sub 的括号里，
+    #   读起来像补充说明；拆出来之后一眼就能看到「今天该做什么、别做什么」。
+    xi_txt = "、".join(x for x in str(xi_s or "").replace(",", "、").split() if x)
+    ji_txt = "、".join(x for x in str(ji_s or "").replace(",", "、").split() if x)
+    do_line = do_txt
+    if xi_txt:
+        do_line = f"{do_txt}；借「{xi_txt}」之力"
+    dont_line = avoid_txt
+    if ji_txt:
+        dont_line = f"{avoid_txt}；避开「{ji_txt}」"
+
+    hero_chips = [
+        f'<span class="pill ink">{esc(cal.get("干支年"))}年 '
+        f'{esc(cal.get("干支月"))}月 {esc(cal.get("干支日"))}日</span>',
+        f'<span class="pill ink">农历 {esc(cal.get("农历"))}</span>',
+        f'<span class="pill">大运 {esc(cur_dy.get("ganzhi") or "未起运")}</span>',
+        f'<span class="pill">流年 {esc(ln.get("ganzhi") or "—")} · '
+        f'{esc(ln.get("shishen") or "—")}</span>',
+    ]
+    hero = f"""
+<div class="hero">
+  <div>
+    <div class="eyebrow">{esc(E.CYCLE_CN.get(current, current))}运 ·
+      {esc(r.get("period_label") or date_str)} · {esc(profile.get("name") or "命主")}</div>
+    <div class="verdict">{verdict}</div>
+    <p class="verdict-sub">{sub}</p>
+    <div class="fate-acts">
+      <div class="fate-act do">
+        <span class="act-k">宜</span>
+        <span class="act-v">{esc(do_line)}</span>
+      </div>
+      <div class="fate-act dont">
+        <span class="act-k">忌</span>
+        <span class="act-v">{esc(dont_line)}</span>
+      </div>
+    </div>
+    <div class="hero-chips">{"".join(hero_chips)}</div>
+  </div>
+  <div class="hero-right">
+    {C.score_gauge(total, band, "综合分")}
+    <div class="tiny">加权：事业/财运/健康 各 20%、爱情/人际 各 15%、友谊 10%</div>
+  </div>
+</div>"""
+
+    # ---- 周期切换 ----
+    tabs = '<div class="tabs">' + "".join(
+        f'<div class="tab{" on" if c["key"] == current else ""}" '
+        f'onclick="location.href=\'/reading?cycle={c["key"]}&amp;date={esc(date_str)}\'">'
+        f'{esc(c["label"])}</div>' for c in cycles) + "</div>"
+
+    # ---- 四个关键数 ----
+    kpis = f"""
+<div class="grid cols4" style="margin-bottom:6px">
+  <div class="glass card kpi"><div class="v {cls}">{total if total is not None else "—"}</div>
+    <div class="k">综合分</div></div>
+  <div class="glass card kpi"><div class="v band-good">{sv:.0f}</div>
+    <div class="k">最强 · {esc(strongest)}</div></div>
+  <div class="glass card kpi"><div class="v band-bad">{wv:.0f}</div>
+    <div class="k">最弱 · {esc(weakest)}</div></div>
+  <div class="glass card kpi"><div class="v big" style="font-size:22px">
+    {esc(cur_dy.get("ganzhi") or "—")}</div>
+    <div class="k">当前大运 · {esc(cur_dy.get("start") or "")}–{esc(cur_dy.get("end") or "")}</div></div>
+</div>"""
+
+    # ---- 六维：雷达独立大图 ----
+    radar_html = C.radar(dims)
+    breakdown = C.score_breakdown(detail, dims)
+    rank = sorted(dims.items(), key=lambda x: -_num(x[1]))
+    dim_cards = []
+    for i, d in enumerate(E.DIMS):
+        v = _num(dims.get(d))
+        det = detail.get(d, {}) or {}
+        adv = DIM_ADVICE.get(d, ("", "", ""))
+        tip = adv[0] if v >= 70 else (adv[1] if v >= 50 else adv[2])
+        why = (f"底分 {det.get('结构底分', '—')}　周期 {_sgn(det.get('周期分'))}　"
+               f"课象 {_sgn(det.get('课象分'))}　牌象 {_sgn(det.get('牌象微调'))}　"
+               f"日历 {_sgn(det.get('日历微调'))}")
+        pos = [k for k, _ in rank].index(d) + 1 if d in [k for k, _ in rank] else i + 1
+        dim_cards.append(f"""
+<div class="dimcard">
+  <div class="dimrow"><span class="nm">{esc(d)}</span>
+    <span class="bar{' qing' if v >= 85 else (' ji' if v >= 70 else (' zhong' if v >= 55 else ' jin'))}">
+      <i style="width:{max(3, min(100, v)):.0f}%"></i></span>
+    <span class="sc">{v:.0f}</span></div>
+  <div class="rank">六维第 {pos} 强</div>
+  <div class="why">{esc(why)}</div>
+  <div class="tip">{esc(tip)}</div>
+</div>""")
+
+    six_section = _section(
+        "六维运势",
+        f'加权综合 <b>{total}</b> · {esc(band)}档 · 满分 100',
+        # ★ v4：雷达与六张分数卡**并排**，不再让 560px 的雷达独占通栏。
+        #   原来雷达单独占一张全宽卡 → 图摊在中间一小团、四周全空，
+        #   看起来就是「图表压缩在一起」。
+        f'<div class="dims-layout">'
+        f'<div class="glass card radar-card">{radar_html}</div>'
+        f'<div class="dims-list">{"".join(dim_cards)}</div>'
+        f'</div>'
+        f'<div class="glass card" style="margin-top:16px">{breakdown}</div>')
+
+    # ---- AI 详解（显眼）----
+    interp = r.get("interpretation") or ""
+    interp_key = r.get("interp_key") or ""
+    if interp or interp_key:
+        body = interp_panel(interp_key, "/api/interpretation", "AI 详细解读", interp)
+    else:
+        body = ('<div class="interp"><h4>AI 详细解读</h4><div class="body">'
+                '<p>本次只做了<b>确定性算分</b>（不调模型），所以没有 AI 文案。'
+                '刷新页面会后台生成一段解读。</p></div></div>')
+    ai_section = _section("AI 详细解读", "先看结论，再看展开", body)
+
+    # ---- 走势 ----
+    trend = r.get("trend") or r.get("daily") or []
+    trend_title = ("未来 30 天走势" if current == "day" else f"{r.get('period_label','')}内每日走势")
+    trend_html = C.daily_curve(trend, trend_title) if trend else ""
+    monthly = r.get("monthly") or []
+    heat_html = C.month_heatmap(monthly) if monthly else ""
+    trend_section = _section(
+        "走势与热力",
+        f'{len(trend)} 个采样点' + (f' · 12 个月 × 6 维' if monthly else ""),
+        f'<div class="glass card" style="margin-bottom:16px">{trend_html}</div>'
+        + (f'<div class="glass card">{heat_html}</div>' if heat_html else ""))
+
+    # ---- 命盘 & 大运 / 流年 ----
+    _POS_CN = {"year": "年", "month": "月", "day": "日", "hour": "时"}
+    pillar_mini = "".join(
+        f'<div class="pillar"><div class="pos">{esc(_POS_CN.get(k, k))}柱</div>'
+        f'<div class="gz"><span class="g">{esc(v[0])}</span>{esc(v[1:])}</div>'
+        f'<div class="wx">{esc(E.GAN_WX.get(v[0], ""))} · '
+        f'{esc(E.ZHI_WX.get(v[1:], ""))}</div></div>'
+        for k, v in pillars.items() if v)
+    liunian_all = r.get("liunian") or []
+    near = _near_years(liunian_all, year_now)
+    dual = C.dayun_liunian_dual(dayun.get("list") or [], near, year_now,
+                                xi_s, ji_s, profile.get("day_element") or "")
+    gz_bars = C.gan_zhi_bars(near, xi_s, ji_s, "流年干支力量（近 %d 年）" % len(near))
+    mingpan = _section(
+        "命盘 · 大运 · 流年",
+        f'日主 {esc(strongest and profile.get("day_master") or "")}'
+        f'{esc(profile.get("day_element") or "")} · {esc(profile.get("strength") or "")}',
+        f'<div class="grid cols2" style="margin-bottom:16px">'
+        f'<div class="glass card"><div class="card-h"><h2>本命四柱</h2>'
+        f'<span class="tag">喜 {esc(xi_s.replace(",", "、") or "—")}</span></div>'
+        f'<div class="grid cols4" style="gap:10px">{pillar_mini}</div>'
+        f'<div class="divider"></div>'
+        f'<div class="kv"><span class="k">当前大运</span><span>'
+        f'{esc(cur_dy.get("ganzhi") or "—")}（{esc(cur_dy.get("start") or "")}–'
+        f'{esc(cur_dy.get("end") or "")}）· {esc(cur_dy.get("shishen") or "")}</span></div>'
+        f'<div class="kv"><span class="k">流年</span><span>{esc(ln.get("year") or "")} 年 '
+        f'{esc(ln.get("ganzhi") or "")} · {esc(ln.get("shishen") or "")}</span></div>'
+        f'<div class="kv"><span class="k">喜忌</span><span>喜 '
+        f'<b class="ac">{esc(xi_s.replace(",", "、") or "—")}</b> · 忌 '
+        f'<b>{esc(ji_s.replace(",", "、") or "—")}</b></span></div></div>'
+        f'<div class="glass card"><div class="card-h"><h2>今日万年历</h2>'
+        f'<span class="tag">{esc(cal.get("节气") or "")}</span></div>'
+        f'<div class="calendar">'
+        f'<div class="kv"><span class="k">干支</span><span><b>{esc(cal.get("干支年"))}</b>年 '
+        f'<b>{esc(cal.get("干支月"))}</b>月 <b>{esc(cal.get("干支日"))}</b>日</span></div>'
+        f'<div class="kv"><span class="k">节气</span><span>{esc(cal.get("节气"))} → '
+        f'{esc(cal.get("下一节气"))}（还有 {esc(cal.get("距下一节气天"))} 天）</span></div>'
+        f'<div class="kv"><span class="k">建除</span><span>{esc(cal.get("建除"))} · 值神 '
+        f'{esc(cal.get("值神"))}（{esc(cal.get("值神吉凶"))}）</span></div>'
+        f'<div class="kv"><span class="k">冲煞</span><span>冲{esc(cal.get("chong"))} 煞'
+        f'{esc(cal.get("sha"))}</span></div>'
+        f'<div class="kv"><span class="k">星宿</span><span>{esc(cal.get("星宿"))} · 月相 '
+        f'{esc(cal.get("月相"))}</span></div>'
+        f'<div class="kv"><span class="k">方位</span><span>财神 {esc(cal.get("财神方位"))} · '
+        f'喜神 {esc(cal.get("喜神方位"))} · 福神 {esc(cal.get("福神方位"))}</span></div>'
+        f'<div class="divider"></div>'
+        f'<div style="margin-bottom:6px"><label>宜</label><div>'
+        + "".join(f'<span class="pill good">{esc(x)}</span>'
+                  for x in (cal.get("yi") or [])[:6]) +
+        f'</div></div><div><label>忌</label><div>'
+        + "".join(f'<span class="pill bad">{esc(x)}</span>'
+                  for x in (cal.get("ji") or [])[:6])
+        + f'</div></div></div></div></div>'
+        f'<div class="glass card" style="margin-bottom:16px">{dual}</div>'
+        f'<div class="glass card">{gz_bars}</div>')
+
+    # ---- 大六壬 + 塔罗 ----
+    sc = cast.get("san_chuan", {}) or {}
+    trans = []
+    for k in ("初傳", "中傳", "末傳"):
+        v = sc.get(k)
+        if not v:
+            continue
+        parts = list(v) + ["", "", "", ""]
+        trans.append(f'<div class="kv"><span class="k">{esc(k)}</span>'
+                     f'<span>{esc(parts[0])} · {esc(parts[1])} · {esc(parts[2])}</span></div>')
+    tarot = r.get("tarot") or []
+    cast_card = _card(
+        "大六壬课", esc(cast.get("jieqi") or ""),
+        f'<div class="kv"><span class="k">起课</span><span>'
+        f'{esc(cast.get("day_ganzhi"))}日 {esc(cast.get("hour_ganzhi"))}时 · '
+        f'农历{esc(cast.get("cmonth"))}</span></div>'
+        f'<div class="kv"><span class="k">课体</span><span>'
+        f'{"、".join(cast.get("geju", []) or []) or "不显"}</span></div>'
+        f'<div class="divider"></div>{"".join(trans) or "<div class=\"empty\">无三传</div>"}'
+        f'<div class="note good"><h4>小六壬简断</h4>'
+        f'{esc(cast.get("xiaoliuren_brief", ""))}</div>')
+    tarot_card = _card(
+        "塔罗牌象", f"{len(tarot)} 张",
+        _tarot_cards(tarot) or '<div class="empty">本次未抽牌</div>')
+    extra_section = _section(
+        "课象 · 牌象",
+        "算分时这两块已按权重计入「课象分 / 牌象微调」",
+        f'<div class="grid cols2">{cast_card}{tarot_card}</div>')
+
+    return f"""{hero}{tabs}{kpis}{six_section}{ai_section}{trend_section}{mingpan}{extra_section}"""
+
+
+# ---------------------------------------------------------------- 占卜置信度
+
+def _divine_confidence(r: dict[str, Any]) -> tuple[float, str, list[str]]:
+    """算「象的清晰度」（0–100），确定性：只看结果内容，不看随机。
+
+    逻辑：象越单刀直入（动爻得中、体用关系明确、逆位少、课体不杂）分越高；
+    象多解（动爻在初/上、体用相克、逆位多、课体杂）分越低。
+    """
+    system = r.get("system") or ""
+    score = 60.0
+    why: list[str] = []
+
+    if system == "bagua":
+        b = r.get("本卦") or {}
+        gk = str((r.get("五行生克") or {}).get("本卦") or "")
+        mv = int(_num(r.get("moving_yao")))
+        score = 62
+        if mv in (2, 5):
+            score += 7
+            why.append(f"动爻在{mv}爻（得中），象意集中")
+        elif mv in (1, 6):
+            score -= 7
+            why.append(f"动爻在{mv}爻（初/上，位偏），象意两头摆")
+        if "克上" in gk:
+            score += 6
+            why.append("本卦「下克上」，事有明确阻力点")
+        elif "生" in gk:
+            score += 4
+            why.append("本卦上下相生，卦气顺")
+        if "阻力" in gk or "耗" in gk:
+            score -= 5
+            why.append("卦气有耗泄，事需借力")
+        if (r.get("变卦") or {}).get("name"):
+            score += 5
+            why.append("有变卦可看终局，前后两段清楚")
+        if not b.get("卦辞"):
+            score -= 5
+    elif system == "yijing":
+        score = 60
+        mv = _moving_index(r.get("动爻", ""))
+        if mv in (2, 5):
+            score += 7
+            why.append(f"动爻{mv}位得中")
+        elif mv in (1, 6):
+            score -= 6
+            why.append("动爻在初/上，事情还在边角")
+        if r.get("变卦"):
+            score += 5
+            why.append("有变卦，能看出走向")
+        if r.get("大象"):
+            score += 4
+            why.append("大象辞明确，可直接对号")
+    elif system == "meihua":
+        ti = r.get("体用生克") or {}
+        rel = str(ti.get("关系") or "")
+        score = 58
+        if "比和" in rel:
+            score += 14
+            why.append("体用比和，象最直")
+        elif "用生体" in rel:
+            score += 12
+            why.append("用生体，外力来助，结论偏正面")
+        elif "体克用" in rel:
+            score += 5
+            why.append("体克用，虽费力但可控")
+        elif "体生用" in rel:
+            score -= 8
+            why.append("体生用，泄气，投入大于回报")
+        elif "用克体" in rel:
+            score -= 14
+            why.append("用克体，逆势，宜退不宜进")
+        if r.get("变卦"):
+            score += 5
+            why.append("有变卦，可看后续")
+    elif system == "liuren":
+        score = 56
+        tr = r.get("三传") or []
+        if len(tr) >= 3:
+            score += 10
+            why.append("三传齐全，事有始中终三段")
+        ge = r.get("格局") or []
+        if len(ge) <= 2:
+            score += 6
+            why.append(f"课体 {('、'.join(ge) or '简')}，不杂")
+        else:
+            score -= 4
+            why.append(f"课体 {len(ge)} 格并见，象有交叉")
+        if r.get("降级"):
+            score -= 12
+            why.append("本课为降级推算，精度打折")
+    elif system == "tarot":
+        score = 60
+        rev = int(_num(r.get("逆位数")))
+        if rev == 0:
+            score += 12
+            why.append("全正位，牌意一致")
+        elif rev == 1:
+            score += 4
+            why.append("一张逆位，提示一处卡点")
+        elif rev >= 3:
+            score -= 10
+            why.append(f"{rev} 张逆位，阻力分散")
+        el = r.get("元素统计") or {}
+        if el:
+            mx = max(_num(v) for v in el.values()) if el else 0
+            tot = sum(_num(v) for v in el.values()) or 1
+            if mx / tot >= 0.5:
+                score += 6
+                why.append(f"主导元素 {r.get('主导元素') or ''} 过半，主题集中")
+    elif system == "astro":
+        score = 62
+        asp = r.get("相位") or []
+        score += min(8, len(asp) * 1.5)
+        if asp:
+            why.append(f"取到 {len(asp)} 组主要相位")
+        else:
+            why.append("只取到落座，相位不足")
+
+    # 有明确提问加一点（所问越具体，象越容易落到一处）
+    if str(r.get("question") or "").strip():
+        score += 3
+        why.append("有明确所问，解读可落在具体事上")
+    else:
+        score -= 3
+        why.append("未填所问，只能给泛象")
+
+    score = max(5.0, min(98.0, score))
+    label = ("象意明确" if score >= 78 else
+             "象较明确" if score >= 62 else
+             "象有歧义" if score >= 46 else "象多解，宜再问")
+    return round(score, 0), label, why
+
+
+# ---------------------------------------------------------------- 占卜页
+
+def divine_view(results: list[dict[str, Any]], system: str,
+                question: str, date_str: str,
+                numbers: str, spread: str, method: str) -> str:
+    sys_cards = "".join(
+        f'<div class="tab{" on" if k == system else ""}" data-sys="{esc(k)}">'
+        f'{esc(meta["cn"])}</div>' for k, meta in D.SYSTEMS.items())
+    opts = "".join(
+        f'<option value="{k}"{" selected" if k == spread else ""}>{esc(v["name"])}</option>'
+        for k, v in D.TAROT_SPREADS.items())
+    cur_meta = D.SYSTEMS.get(system, {})
+    form = f"""
+<div class="glass card" style="margin-bottom:20px">
+  <div class="card-h"><h2>发起占卜</h2>
+    <span class="tag">确定性算法 · 同输入同结果</span></div>
+  <div class="tabs" style="margin-bottom:14px">{sys_cards}</div>
+  <div class="formrow">
+    <label style="flex:0 0 44px">所问</label>
+    <input id="q" value="{esc(question)}" placeholder="例如：下个月该不该接这个项目"
+      style="flex:1;min-width:240px">
+  </div>
+  <div class="formrow">
+    <label style="flex:0 0 44px">日期</label>
+    <input id="d" type="date" value="{esc(date_str)}" style="width:158px">
+    <label style="flex:0 0 44px">数字</label>
+    <input id="n" value="{esc(numbers)}" placeholder="两个数字，空则按日期起卦"
+      style="width:196px">
+    <label style="flex:0 0 44px">牌阵</label>
+    <select id="s" style="width:158px">{opts}</select>
+    <label style="flex:0 0 44px">起卦</label>
+    <select id="m" style="width:118px">
+      <option value="time"{" selected" if method == "time" else ""}>时间起卦</option>
+      <option value="number"{" selected" if method == "number" else ""}>数字起卦</option>
+    </select>
+    <button id="go">起 卦</button>
+  </div>
+  <div class="hint">当前体系 <b>{esc(cur_meta.get("cn", system))}</b>：
+    {esc(cur_meta.get("desc", ""))}<br>
+    数字起卦：第一个数取上卦、第二个数取下卦，和取动爻；
+    时间起卦：年支序+月+日 取上卦，再加时支序取下卦与动爻。</div>
+</div>
+<script>
+(function(){{
+  function go(sys){{
+    var p = new URLSearchParams(location.search);
+    p.set('system', sys);
+    p.set('q', document.getElementById('q').value);
+    p.set('date', document.getElementById('d').value);
+    p.set('numbers', document.getElementById('n').value);
+    p.set('spread', document.getElementById('s').value);
+    p.set('method', document.getElementById('m').value);
+    p.set('go', '1');
+    location.href = '/divine?' + p.toString();
+  }}
+  document.querySelectorAll('[data-sys]').forEach(function(b){{
+    b.addEventListener('click', function(){{ go(b.dataset.sys); }});
+  }});
+  document.getElementById('go').addEventListener('click', function(){{
+    var on = document.querySelector('[data-sys].on');
+    go(on ? on.dataset.sys : '{esc(system)}');
+  }});
+}})();
+</script>
+"""
+
+    body = form
+    for r in results:
+        body += _divination_card(r)
+    if not results:
+        cards = "".join(
+            f'<div class="cardpos"><div class="ph">{esc(m["cn"])}</div>'
+            f'<div class="pm">{esc(m.get("desc", ""))}</div></div>'
+            for m in D.SYSTEMS.values())
+        body += ('<div class="glass card"><div class="card-h"><h2>六术各算什么</h2>'
+                 '<span class="tag">选一个体系，填所问，点「起卦」</span></div>'
+                 f'<div class="grid cols3">{cards}</div></div>')
+    return body
+
+
+def _divination_card(r: dict[str, Any]) -> str:
+    from . import charts as C
+
+    if r.get("error"):
+        return (f'<div class="glass card" style="margin-bottom:20px">'
+                f'<div class="banner err">「{esc(r.get("system_cn"))}」起卦失败：'
+                f'{esc(r.get("error"))}</div></div>')
+
+    sysname = r.get("system_cn", r.get("system", ""))
+    interp = r.get("interpretation") or ""
+    interp_key = r.get("interp_key") or ""
+    summary = r.get("摘要") or ""
+    chart_html = ""
+    body = ""
+    basis = ""
+
+    conf, conf_label, conf_why = _divine_confidence(r)
+
+    if r.get("system") == "bagua":
+        b = r.get("本卦", {}) or {}
+        c = r.get("变卦", {}) or {}
+        chart_html = C.hexagram(b.get("上卦", ""), b.get("下卦", ""),
+                                int(_num(r.get("moving_yao"))),
+                                (c.get("上卦") or "") + (c.get("下卦") or ""),
+                                "卦象（动爻已朱标）")
+        body = f"""
+<div class="grid cols3" style="margin-bottom:14px">
+  <div class="cardpos"><div class="ph">本卦</div><div class="pn">{esc(b.get("name"))}</div>
+    <div class="pm">上{esc(b.get("上卦"))}{esc(b.get("上卦象"))} · 下{esc(b.get("下卦"))}{esc(b.get("下卦象"))}</div>
+    <div class="pk"><span class="pill">上 {esc(b.get("上卦五行"))}</span>
+      <span class="pill">下 {esc(b.get("下卦五行"))}</span>
+      <span class="pill ink">{esc(b.get("先天卦"))}</span></div>
+    <div class="pm" style="margin-top:8px">卦辞：{esc(b.get("卦辞"))}</div></div>
+  <div class="cardpos"><div class="ph">互卦 / 变卦</div>
+    <div class="pn">{esc(r.get("互卦"))} → {esc(c.get("name"))}</div>
+    <div class="pm">动爻：{esc(r.get("moving_yao_name"))}</div>
+    <div class="pk"><span class="pill ink">{esc(r.get("卦宫"))}</span></div>
+    <div class="pm" style="margin-top:8px">本卦五行：{esc((r.get("五行生克") or {}).get("本卦"))}<br>
+      变卦五行：{esc((r.get("五行生克") or {}).get("变卦"))}</div></div>
+  <div class="cardpos"><div class="ph">起卦</div><div class="pn">{esc(r.get("method"))}</div>
+    <div class="pm">数字 {esc(r.get("numbers"))}</div>
+    <div class="pm" style="margin-top:8px">上卦数 {esc(b.get("上卦数"))} ·
+      下卦数 {esc(b.get("下卦数"))} · 动爻 {esc(r.get("moving_yao"))}</div></div>
+</div>
+<div class="yaoline">
+  {"".join(f'<div class="yao"><span class="sym {"yang" if x == "阳" else "yin"}">{"━" if x == "阳" else "╋"}</span><span class="pos">第 {i + 1} 爻</span><span class="txt">{"◀ 动爻" if (i + 1) == int(_num(r.get("moving_yao"))) else ""}</span></div>' for i, x in enumerate(b.get("六爻", []) or []))}
+</div>
+<div class="note good"><h4>象辞</h4>{esc(b.get("象辞"))}</div>
+<div class="note"><h4>建议</h4>{esc(b.get("建议"))}</div>
+"""
+        basis = (f'断卦依据：本卦「{esc(b.get("name"))}」{esc(b.get("卦辞"))}；'
+                 f'动{esc(r.get("moving_yao_name"))}，变{esc(c.get("name"))}；'
+                 f'{esc((r.get("五行生克") or {}).get("本卦"))}，'
+                 f'{esc((r.get("五行生克") or {}).get("变卦"))}。')
+
+    elif r.get("system") == "yijing":
+        up, low = _trigram_of_hex(r.get("本卦", ""))
+        cup, clow = _trigram_of_hex(r.get("变卦", ""))
+        chart_html = C.hexagram(up, low, _moving_index(r.get("动爻", "")),
+                                cup + clow, "卦象（动爻已朱标）")
+        body = f"""
+<div class="grid cols3" style="margin-bottom:14px">
+  <div class="cardpos"><div class="ph">本卦</div><div class="pn">{esc(r.get("本卦"))}</div>
+    <div class="pm">上{esc(r.get("上卦"))} · 下{esc(r.get("下卦"))}</div>
+    <div class="pk"><span class="pill">{esc(r.get("卦宫"))}</span>
+      <span class="pill ink">第 {esc(r.get("卦序"))} 卦</span></div>
+    <div class="pm" style="margin-top:8px">卦辞：{esc(r.get("卦辞"))}</div></div>
+  <div class="cardpos"><div class="ph">动爻 / 变卦</div>
+    <div class="pn">{esc(r.get("动爻"))} 动 → {esc(r.get("变卦"))}</div>
+    <div class="pm">变卦卦辞：{esc(r.get("变卦卦辞"))}</div></div>
+  <div class="cardpos"><div class="ph">起卦</div><div class="pn">数字 {esc(r.get("numbers"))}</div>
+    <div class="pm">动爻按两数之和取六余，余零作六</div></div>
+</div>
+<div class="yaoline">
+  {"".join(f'<div class="yao"><span class="sym {"yang" if y["阴阳"] == "阳" else "yin"}">{"━" if y["阴阳"] == "阳" else "╋"}</span><span class="pos">{esc(y["位"])}</span><span class="txt">{"◀ 动" if y.get("动") else ""}</span></div>' for y in (r.get("六爻") or []))}
+</div>
+<div class="note good"><h4>大象</h4>{esc(r.get("象辞"))}</div>
+"""
+        basis = (f'断卦依据：本卦「{esc(r.get("本卦"))}」{esc(r.get("卦辞"))}，'
+                 f'{esc(r.get("动爻"))}动变「{esc(r.get("变卦"))}」；'
+                 f'大象「{esc(r.get("大象"))}」。')
+
+    elif r.get("system") == "liuren":
+        sg = r.get("三宫", {}) or {}
+        tr = r.get("三传", []) or []
+        body = f"""
+<div class="grid cols2" style="margin-bottom:14px">
+  <div class="cardpos"><div class="ph">起课</div>
+    <div class="pn">{esc(r.get("节气"))} · {esc(r.get("日干支"))}日 {esc(r.get("时干支"))}时</div>
+    <div class="pm">农历{esc(r.get("农历月"))} · 课体
+      {"、".join(r.get("格局", []) or []) or "不显"} · 日马 {esc(r.get("日马") or "—")}</div>
+    {"".join(f'<div class="kv" style="margin-top:8px"><span class="k">{esc(k)}</span><span>{esc(v.get("干支"))} · {esc(v.get("天将"))} · {esc(v.get("六亲"))}</span></div>' for k, v in sg.items())}</div>
+  <div class="cardpos"><div class="ph">三传</div>
+    {"".join(f'<div class="kv"><span class="k">{esc(t.get("位"))}</span><span>{esc(t.get("地支"))} · {esc(t.get("天将"))} · {esc(t.get("六亲"))}</span></div><div class="tiny" style="margin:-3px 0 8px 76px">{esc(t.get("含义"))}</div>' for t in tr)}</div>
+</div>
+<div class="note good"><h4>小六壬简断</h4>{esc(r.get("小六壬简断"))}</div>
+"""
+        basis = (f'断课依据：{esc(r.get("日干支"))}日{esc(r.get("时干支"))}时起课，'
+                 f'课体 {"、".join(r.get("格局", []) or []) or "不显"}，'
+                 f'三传 {esc(" → ".join(str(t.get("地支")) for t in tr))}。')
+
+    elif r.get("system") == "meihua":
+        ti = r.get("体用生克", {}) or {}
+        body_el = (r.get("体卦") or {}).get("五行", "")
+        use_el = (r.get("用卦") or {}).get("五行", "")
+        good = ti.get("吉凶") != "凶"
+        chart_html = C.ti_yong_graph(
+            (r.get("体卦") or {}).get("卦", ""), (r.get("用卦") or {}).get("卦", ""),
+            body_el, use_el, ti.get("关系", ""), good, "体用生克关系图")
+        body = f"""
+<div class="grid cols3" style="margin-bottom:14px">
+  <div class="cardpos"><div class="ph">本卦 / 互卦</div>
+    <div class="pn">{esc(r.get("本卦"))}</div>
+    <div class="pm">互卦 {esc(r.get("互卦"))} · 变卦 {esc(r.get("变卦"))}</div>
+    <div class="pk"><span class="pill">动爻 {esc(r.get("动爻"))}</span></div></div>
+  <div class="cardpos"><div class="ph">体卦 · 自身</div>
+    <div class="pn">{esc((r.get("体卦") or {}).get("卦"))}（{esc(body_el)}）</div>
+    <div class="pm">体为不动之卦，代表自己这一方</div></div>
+  <div class="cardpos"><div class="ph">用卦 · 所问</div>
+    <div class="pn">{esc((r.get("用卦") or {}).get("卦"))}（{esc(use_el)}）</div>
+    <div class="pm">用为动之卦，代表所问之事</div></div>
+</div>
+<div class="note {'good' if ti.get('吉凶') == '吉' else ('warn' if ti.get('吉凶') == '凶' else '')}">
+  <h4>体用生克 · {esc(ti.get("关系"))} · {esc(ti.get("吉凶"))}</h4>
+  {esc(ti.get("结论"))}<br>{esc(ti.get("释义"))}</div>
+<div class="tiny">起卦：{esc(r.get("起卦"))}</div>
+"""
+        basis = (f'断卦依据：体{esc(body_el)}、用{esc(use_el)}，'
+                 f'{esc(ti.get("关系"))}（{esc(ti.get("吉凶"))}）。')
+
+    elif r.get("system") == "tarot":
+        chart_html = C.tarot_spread(r.get("牌位", []) or [], "牌阵分布")
+        body = f"""
+<div class="grid cols3" style="margin-bottom:14px">
+  {"".join(f'<div class="cardpos"><div class="ph">{esc(p.get("位置"))}</div><div class="pn">{esc(p.get("牌"))}</div><div class="tiny">{esc(p.get("正逆位"))} · {esc(p.get("花色"))}</div><div class="pk">{"".join(f"<span class=pill ink>{esc(k)}</span>" for k in (p.get("关键词") or [])[:4])}</div><div class="pm" style="margin-top:8px">{esc(p.get("提示"))}</div></div>' for p in (r.get("牌位") or []))}
+</div>
+<div class="kv"><span class="k">牌阵</span><span>{esc(r.get("牌阵"))} · 主导元素
+  {esc(r.get("主导元素"))} · 逆位 {esc(r.get("逆位数"))} 张</span></div>
+<div class="tiny">抽牌种子：{esc(r.get("抽牌种子"))}（同种子同牌，可复现）</div>
+"""
+        basis = (f'断牌依据：{esc("；".join(str(p.get("位置")) + "·" + str(p.get("牌")) + str(p.get("正逆位")) for p in (r.get("牌位") or [])))}。')
+
+    elif r.get("system") == "astro":
+        body = f"""
+<div class="grid cols3" style="margin-bottom:14px">
+  <div class="cardpos"><div class="ph">太阳星座</div>
+    <div class="pn">{esc((r.get("太阳星座") or {}).get("name"))}</div>
+    <div class="pm">{esc((r.get("太阳星座") or {}).get("element"))}象 ·
+      {esc((r.get("太阳星座") or {}).get("ruler"))}守护</div>
+    <div class="pk">{"".join(f"<span class=pill ink>{esc(k)}</span>" for k in ((r.get("太阳星座") or {}).get("keywords") or []))}</div></div>
+  <div class="cardpos"><div class="ph">上升 / 天顶</div>
+    <div class="pn">{esc((r.get("上升星座") or {}).get("name"))} · {esc((r.get("天顶星座") or {}).get("name"))}</div>
+    <div class="pm">上升看外在表现，天顶看事业方向</div></div>
+  <div class="cardpos"><div class="ph">五行强弱</div>
+    <div class="pn">{" · ".join(f"{k}{v}" for k, v in (r.get("五行强弱") or {}).items())}</div>
+    <div class="pm">本命{esc((r.get("太阳星座") or {}).get("element"))}象为主调</div></div>
+</div>
+<div class="grid cols2">
+  <div class="cardpos"><div class="ph">日月五星</div>
+    {"".join(f'<div class="kv"><span class="k">{esc(p.get("行星"))}</span><span>{esc(p.get("落座"))} · {esc(p.get("解读"))}</span></div>' for p in (r.get("日月五星") or []))}</div>
+  <div class="cardpos"><div class="ph">十二宫</div>
+    <table><tbody>{"".join(f'<tr><td>{esc(h.get("宫"))}</td><td>{esc(h.get("宫主星"))}</td><td class="muted">{esc(h.get("领域"))}</td></tr>' for h in (r.get("宫位") or []))}</tbody></table></div>
+</div>
+"""
+        basis = f'断象依据：太阳{esc((r.get("太阳星座") or {}).get("name"))}、上升{esc((r.get("上升星座") or {}).get("name"))}。'
+
+    interp_html = (interp_panel(interp_key, "/api/interpretation", "AI 详细解读", interp)
+                   if (interp or interp_key) else "")
+
+    return f"""
+<div class="hero hero-divine">
+  <div>
+    <div class="eyebrow">{esc(sysname)} · {esc(r.get("date"))} · {esc(r.get("method") or r.get("牌阵") or r.get("起卦") or "")}</div>
+    <div class="fate-head">
+      <span class="fate-grade">{esc(r.get("定档") or "中平")}</span>
+      <span class="fate-line" style="margin:0">{esc(r.get("断语") or summary or "（本次无摘要）")}</span>
+    </div>
+    <p class="verdict-sub">{basis}</p>
+    <div class="hero-chips">
+      <span class="pill">所问：{esc(r.get("question") or "未指定")}</span>
+      <span class="pill ink">确定性算法 · 同输入同结果</span>
+    </div>
+  </div>
+  <div class="hero-right">{C.confidence_meter(conf, conf_label, conf_why)}</div>
+</div>
+<div class="grid cols2" style="margin-bottom:20px;align-items:start">
+  <div class="glass card"><div class="card-h"><h2>象</h2>
+    <span class="tag">图上每一个标都能对上文字</span></div>
+    {chart_html or '<div class="empty">这个体系没有图形</div>'}</div>
+  <div class="glass card"><div class="card-h"><h2>断</h2>
+    <span class="tag">逐项拆开</span></div>{body}</div>
+</div>
+{interp_html}
+<div style="height:20px"></div>
+"""
+
+
+def _trigram_of_hex(hex_name: str) -> tuple[str, str]:
+    """从六十四卦名反推 (上卦, 下卦)。
+
+    卦名首字 = 上卦之象，次字 = 下卦之象；纯卦是「X为Y」。
+    """
+    from .divinations import BAGUA_NATURE, _HEX_INDEX
+    inv_nature = {v: k for k, v in BAGUA_NATURE.items()}
+    name = str(hex_name or "").replace("卦", "")
+    if not name:
+        return "", ""
+    if len(name) == 3 and name[1] == "为":
+        tri = name[0]
+        return tri, tri
+    if len(name) >= 2:
+        up = inv_nature.get(name[0])
+        low = inv_nature.get(name[1])
+        if up and low:
+            return up, low
+    for (u, lo), nm in _HEX_INDEX.items():
+        if nm == name:
+            return u, lo
+    return "", ""
+
+
+def _moving_index(yao_name: str) -> int:
+    """爻名（初爻 / 上爻…）→ 序号（1–6）。"""
+    m = {"初": 1, "二": 2, "三": 3, "四": 4, "五": 5, "上": 6}
+    s = str(yao_name or "")
+    for k, v in m.items():
+        if k in s:
+            return v
+    return 0
+
+
+# ---------------------------------------------------------------- 八字档案页
+
+def _shishen_counts(pillars: dict[str, str], dayun: dict[str, Any] | None,
+                    liunian: list[dict[str, Any]], year_now: int) -> dict[str, float]:
+    """十神力量：本命四柱（干 1.0 / 支藏 0.6）+ 当前大运 + 近 3 年流年。"""
+    dm = (pillars.get("day") or "")[:1]
+    out: dict[str, float] = {}
+
+    def add(name: str, w: float) -> None:
+        if not name:
+            return
+        out[name] = round(out.get(name, 0.0) + w, 2)
+
+    for pos in ("year", "month", "hour"):
+        p = str(pillars.get(pos) or "")
+        if len(p) >= 2:
+            add(E.shishen_of(dm, p[0]), 1.0)
+            for h in E.ZHI_HIDE.get(p[1], []):
+                add(E.shishen_of(dm, h), 0.6)
+    dp = str(pillars.get("day") or "")
+    if len(dp) >= 2:
+        for h in E.ZHI_HIDE.get(dp[1], []):
+            add(E.shishen_of(dm, h), 0.8)
+    for item in (dayun or {}).get("list", []) or []:
+        s, e = item.get("start"), item.get("end")
+        if s and e and year_now and s <= year_now <= e:
+            add(E.shishen_of(dm, str(item.get("ganzhi") or "")[:1]), 2.0)
+    for x in liunian:
+        if year_now and abs(_num(x.get("year")) - year_now) <= 2 and dm:
+            add(str(x.get("shishen") or ""), 0.5)
+    return out
+
+
+def bazi_view(profile: dict[str, Any], bazi: dict[str, Any] | None,
+              profiles: list[dict[str, Any]] | None = None,
+              recompute: dict[str, Any] | None = None,
+              new_profile: bool = False) -> str:
+    from . import charts as C
+
+    profiles = profiles or []
+    profile = profile or {}
+
+    # ---- 命主切换 ----
+    chips = []
+    for p in profiles:
+        on = " on" if (not new_profile and profile and p.get("id") == profile.get("id")) else ""
+        star = " ★" if p.get("is_default") else ""
+        chips.append(f'<div class="chip{on}" data-pid="{p.get("id")}">'
+                     f'{esc(p.get("name"))}{esc(star)}</div>')
+    chips.append('<div class="chip new" id="newp">＋ 新建命主</div>')
+    switcher = f'<div class="chips">{"".join(chips)}</div>'
+
+    if not profile and not new_profile:
+        return switcher + ('<div class="glass card"><div class="empty">'
+                           '还没有命主档案。<br>点「＋ 新建命主」，'
+                           '或在下面填生辰建第一条。<br><br>'
+                           '<button onclick="location.href=\'/bazi?new=1\'">新建命主</button>'
+                           '</div></div>')
+
+    pillars = (bazi or {}).get("pillars", {}) or {}
+    wx = (bazi or {}).get("wuxing", {}) or {}
+    rank = (bazi or {}).get("wuxing_rank", []) or []
+    dayun = (bazi or {}).get("dayun", {}) or {}
+    liunian = (bazi or {}).get("liunian", []) or []
+    shishen = (bazi or {}).get("shishen", {}) or {}
+    detail = (bazi or {}).get("wuxing_detail", {}) or {}
+    if not detail and pillars.get("day"):
+        # fortune_bazi 表没有 wuxing_detail 列 → 按本命四柱现算一份（确定性、很快）
+        try:
+            _wx0 = wx or E.pillar_wuxing(pillars)
+            _de0 = ((bazi or {}).get("day_element")
+                    or profile.get("day_element")
+                    or E.GAN_WX.get(str(pillars.get("day") or "")[:1], ""))
+            detail = E.wuxing_strength(_wx0, _de0, pillars).get("detail") or {}
+        except Exception:       # noqa: BLE001
+            detail = {}
+    strength = (bazi or {}).get("strength", "") or profile.get("strength", "")
+    dm = (bazi or {}).get("day_master", "") or profile.get("day_master", "")
+    de = (bazi or {}).get("day_element", "") or profile.get("day_element", "")
+    xi_s = profile.get("xi") or ""
+    ji_s = profile.get("ji") or ""
+    pid = profile.get("id") or 0
+    this_year = int(__import__("datetime").date.today().year)
+
+    # ---- hero：四柱 + 日主 ----
+    if pillars:
+        pillar_html = "".join(
+            f'<div class="pillar"><div class="pos">{"年柱月柱日柱時柱"[("year","month","day","hour").index(k) * 2:("year","month","day","hour").index(k) * 2 + 2]}</div>'
+            f'<div class="gz"><span class="g">{esc(v[0])}</span>{esc(v[1:])}</div>'
+            f'<div class="wx">{esc(E.GAN_WX.get(v[0], ""))} · {esc(E.ZHI_WX.get(v[1:], ""))}</div>'
+            f'<div class="ss">{esc(shishen.get({"year": "年干", "month": "月干", "hour": "时干"}.get(k, ""), "") if k != "day" else "日主")}</div>'
+            f'<div class="hide">{esc("、".join(E.ZHI_HIDE.get(v[1:], []) or []))}</div></div>'
+            for k, v in pillars.items() if v)
+
+        # ★ 2026-11-30：hero 的结论改成**定性判断**，不是复述命盘。
+        #   原来只有「乙木 日主 · 身弱 · 月令胎」—— 这是描述，不是结论。
+        #   现在给出四段：定档 / 一句话定性 / 该走的路 / 该躲的，
+        #   并且把喜忌神直接写进行动建议里。
+        cur_dy_hero = ""
+        _dy0 = dayun.get("list") or []
+        if isinstance(_dy0, list):
+            for _d in _dy0:
+                if int(_d.get("age") or 0) >= 0 and int(_d.get("year") or 0) <= this_year:
+                    cur_dy_hero = str(_d.get("ganzhi") or "")
+                    break
+            if not cur_dy_hero and _dy0:
+                cur_dy_hero = str(_dy0[0].get("ganzhi") or "")
+        v_name, v_line, v_road, v_avoid = fate_verdict(
+            dm, de, strength, xi_s, ji_s, shishen, cur_dy_hero)
+
+        hero = f"""
+<div class="hero hero-bazi">
+  <div>
+    <div class="eyebrow">本命命盘 · {esc(profile.get("name") or "命主")} ·
+      {esc(profile.get("gender") or "")}命</div>
+    <div class="fate-head">
+      <span class="fate-grade">{esc(v_name)}</span>
+      <span class="fate-dm">{esc(dm)}{esc(de)}日主</span>
+      <span class="fate-tag">{esc(strength or "旺衰待定")}</span>
+      <span class="fate-tag">月令{esc((bazi or {}).get("season") or "—")}</span>
+    </div>
+    <p class="fate-line">{esc(v_line)}</p>
+    <div class="fate-acts">
+      <div class="fate-act do">
+        <span class="act-k">宜</span>
+        <span class="act-v">{esc(v_road)}</span>
+      </div>
+      <div class="fate-act dont">
+        <span class="act-k">忌</span>
+        <span class="act-v">{esc(v_avoid)}</span>
+      </div>
+    </div>
+    <div class="grid cols4" style="gap:10px">{pillar_html}</div>
+  </div>
+  <div class="hero-right" style="gap:10px">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+      <span class="pill good">喜 {esc(xi_s.replace(",", "、") or "—")}</span>
+      <span class="pill bad">忌 {esc(ji_s.replace(",", " ") or "—")}</span>
+    </div>
+    <div class="tiny" style="text-align:center;line-height:1.8">
+      最旺 <b>{esc("、".join(rank[:2])) or "—"}</b><br>
+      起运 {esc(dayun.get("start_age") or "—")} 岁 ·
+      {esc(dayun.get("direction") or "")}<br>
+      {esc(profile.get("birth_lunar") or "（未填生辰）")}
+    </div>
+  </div>
+</div>"""
+
+    # ---- 录入表单（JS 用占位符替换，避免 f-string 大括号地狱）----
+    ts_sel = "1" if (profile.get("true_solar") or True) else "0"
+    manual_checked = " checked" if (pillars and not profile.get("birth_date")) else ""
+    form_tpl = """
+<div class="glass formbox editbar" id="formbox" style="margin-bottom:18px">
+  <div class="banner ok" id="savedbanner" style="display:none">
+    ✓ 已保存并重算：四柱 / 五行旺衰 / 喜用忌神 / 大运 / 流年 都按新填的生辰更新了。
+  </div>
+  <div class="banner err" id="errbanner" style="display:none"></div>
+  <details class="formbox" __OPEN__ open>
+    <summary>八字信息录入 <span class="summary-hint">
+      · 填生辰 → 保存 → 自动重算四柱 / 大运 / 流年</span>
+      <span class="edit-badge">修改档案</span></summary>
+    <div class="body">
+      <div class="formrow">
+        <label style="flex:0 0 44px">姓名</label>
+        <input id="p_name" value="__NAME__" style="width:120px">
+        <label style="flex:0 0 44px">性别</label>
+        <select id="p_gender" style="width:78px">
+          <option value="男"__SEL_M__>男</option>
+          <option value="女"__SEL_F__>女</option>
+        </select>
+        <label style="flex:0 0 60px">默认命主</label>
+        <input id="p_def" type="checkbox"__DEF__>
+        <span class="tiny">（多命主时可指定默认）</span>
+      </div>
+      <div class="formrow">
+        <label style="flex:0 0 44px">阳历</label>
+        <input id="p_bd" type="date" value="__BD__" style="width:158px">
+        <label style="flex:0 0 44px">时辰</label>
+        <input id="p_bt" type="time" value="__BT__" style="width:112px">
+        <label style="flex:0 0 52px">出生地</label>
+        <input id="p_bp" value="__BP__" placeholder="如：浙江省杭州市，或直接填经度 120.15"
+          style="flex:1;min-width:240px">
+        <label style="flex:0 0 66px">真太阳时</label>
+        <select id="p_ts" style="width:88px">
+          <option value="1"__TS1__>校正</option>
+          <option value="0"__TS0__>不校正</option>
+        </select>
+      </div>
+      <div class="formrow">
+        <label style="flex:0 0 44px">农历</label>
+        <input id="p_bl" value="__BL__" placeholder="填阳历后自动生成" style="width:210px">
+        <label style="flex:0 0 44px">备注</label>
+        <input id="p_note" value="__NOTE__" style="flex:1;min-width:160px">
+      </div>
+      <div class="formrow">
+        <label style="flex:0 0 44px">四柱</label>
+        <input id="p_by" value="__BY__" placeholder="年柱" style="width:78px">
+        <input id="p_bm" value="__BM__" placeholder="月柱" style="width:78px">
+        <input id="p_bd2" value="__BD2__" placeholder="日柱" style="width:78px">
+        <input id="p_bh" value="__BH__" placeholder="时柱" style="width:78px">
+        <label style="flex:0 0 auto;display:flex;align-items:center;gap:7px;cursor:pointer">
+          <input id="p_manual" type="checkbox"__MANUAL__>
+          <span class="tiny">以手工四柱为准（不按生辰重推）</span></label>
+      </div>
+      <div class="formrow save-row">
+        <button id="save">保存并重算</button>
+        <button id="preview" class="ghost">先试算（不保存）</button>
+        <span class="tiny" id="saveresult"></span>
+      </div>
+      <div class="hint">
+        · 填<b>阳历出生日期 + 时辰 + 出生地</b> → 按<b>节气换月</b>推四柱，
+          并做<b>真太阳时校正</b>（经度时差 + 均时差）定时辰；<br>
+        · 保存后<b>自动重算</b>四柱 / 五行旺衰 / 喜用忌神 / 大运（起运岁数 + 顺逆排）/ 流年，
+          并按原档案大运做<b>逐项对照</b>；<br>
+        · 想保留手工录的四柱不被生辰覆盖，勾上「以手工四柱为准」；<br>
+        · 多命主（自己、家人）用上方标签切换。
+      </div>
+      <div id="pv" style="margin-top:10px"></div>
+    </div>
+  </details>
+</div>
+<script>
+(function(){
+  var PID = __PID__;
+  function v(id){ var e = document.getElementById(id); return e ? e.value : ''; }
+  function ck(id){ var e = document.getElementById(id); return e ? e.checked : false; }
+  function collect(){
+    return {
+      profile_id: PID,
+      name: v('p_name') || '命主',
+      gender: v('p_gender'),
+      is_default: ck('p_def') ? 1 : 0,
+      birth_date: v('p_bd'),
+      birth_time: v('p_bt'),
+      birth_place: v('p_bp'),
+      birth_lunar: v('p_bl'),
+      true_solar: v('p_ts') === '1',
+      manual_pillars: ck('p_manual') ? 1 : 0,
+      bazi_year: v('p_by'),
+      bazi_month: v('p_bm'),
+      bazi_day: v('p_bd2'),
+      bazi_hour: v('p_bh'),
+      note: v('p_note')
+    };
+  }
+  function showErr(msg){
+    var b = document.getElementById('errbanner');
+    b.style.display = 'flex'; b.textContent = '✗ ' + msg;
+  }
+  var btn = document.getElementById('save');
+  btn.addEventListener('click', function(){
+    var data = collect();
+    if (!data.birth_date && !data.bazi_day) {
+      showErr('请至少填阳历出生日期，或手工填日柱');
+      return;
+    }
+    btn.disabled = true;
+    var old = btn.textContent;
+    btn.textContent = '保存中…';
+    document.getElementById('saveresult').textContent = '正在保存并重算四柱 / 大运 / 流年…';
+    fetch('/api/profile', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(data)})
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        btn.disabled = false; btn.textContent = old;
+        if (!j.ok) {
+          document.getElementById('saveresult').textContent = '';
+          showErr(j.error || '保存失败');
+          return;
+        }
+        document.getElementById('saveresult').textContent = '保存成功，正在刷新…';
+        var q = '?pid=' + (j.profile_id || PID) + '&saved=1';
+        location.href = '/bazi' + q;
+      })
+      .catch(function(e){
+        btn.disabled = false; btn.textContent = old;
+        document.getElementById('saveresult').textContent = '';
+        showErr('网络错误：' + e);
+      });
+  });
+  document.getElementById('preview').addEventListener('click', function(){
+    var data = collect();
+    if (!data.birth_date) { showErr('试算需要先填阳历出生日期'); return; }
+    var el = document.getElementById('pv');
+    el.innerHTML = '<div class="interp pending"><span class="spin"></span>' +
+      '<span>正在试算…</span></div>';
+    fetch('/api/recompute', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(data)})
+      .then(function(r){ return r.json(); })
+      .then(function(j){
+        if (!j.ok) {
+          el.innerHTML = '<div class="banner err">试算失败：' + (j.error || '') + '</div>';
+          return;
+        }
+        var d = j.recompute || {};
+        var c = d['对照'] || {};
+        var p4 = d['四柱'] || {};
+        var ok = c['一致'];
+        var dif = (c['差异'] || []).map(function(x){ return '<li>' + x + '</li>'; }).join('');
+        el.innerHTML = '<div class="interp"><h4>试算结果 · ' +
+          (ok ? '<span class="pill good">与原档案大运一致</span>'
+              : '<span class="pill bad">与原档案有差异</span>') +
+          '</h4><div class="body">' +
+          '<p>四柱：' + ['year','month','day','hour'].map(function(k){
+              return p4[k] ? '<b>' + p4[k] + '</b>' : ''; }).filter(Boolean).join(' ') + '</p>' +
+          '<p>旺衰：' + (d['旺衰'] || '') + ' · 月令 ' + (d['月令'] || '') +
+          ' · 喜 ' + (d['喜用'] || []).join('、') + ' · 忌 ' + (d['忌神'] || []).join('、') + '</p>' +
+          '<p>真太阳时：' + ((d['真太阳时'] || {})['真太阳时'] || '—') +
+          ' · 农历 ' + (d['农历'] || '—') + ' · 时辰 ' + (d['时辰'] || '—') + '</p>' +
+          '<p>大运：' + ((d['大运'] || {})['direction'] || '') + ' · 起运 ' +
+          ((d['大运'] || {})['start_age']) + ' 岁 · 参考节 ' +
+          ((d['大运'] || {})['jieqi_ref'] || '—') + '</p>' +
+          (ok ? '<p>✓ 四柱、五行、喜忌、大运逐项与原档案一致，算法相符。</p>'
+              : '<ul style="margin:4px 0 0 16px">' + dif + '</ul>') +
+          '</div></div>';
+      })
+      .catch(function(e){
+        el.innerHTML = '<div class="banner err">试算失败：' + e + '</div>';
+      });
+  });
+  document.querySelectorAll('[data-pid]').forEach(function(t){
+    t.addEventListener('click', function(){ location.href = '/bazi?pid=' + t.dataset.pid; });
+  });
+  var np = document.getElementById('newp');
+  if (np) np.addEventListener('click', function(){ location.href = '/bazi?new=1'; });
+  if (/(^|[?&])saved=1/.test(location.search)) {
+    var b = document.getElementById('savedbanner');
+    if (b) b.style.display = 'flex';
+  }
+})();
+</script>
+"""
+    have_birth = bool(profile.get("birth_date") or new_profile)
+    form = (form_tpl
+            .replace("__OPEN__", "open")
+            .replace("__PID__", str(pid))
+            .replace("__NAME__", esc(profile.get("name") or "命主"))
+            .replace("__SEL_M__", " selected" if (profile.get("gender") or "男") == "男" else "")
+            .replace("__SEL_F__", " selected" if profile.get("gender") == "女" else "")
+            .replace("__DEF__", " checked" if profile.get("is_default") or new_profile else "")
+            .replace("__BD__", esc(profile.get("birth_date") or ""))
+            .replace("__BT__", esc(profile.get("birth_time") or ""))
+            .replace("__BP__", esc(profile.get("birth_place") or ""))
+            .replace("__BL__", esc(profile.get("birth_lunar") or ""))
+            .replace("__NOTE__", esc(profile.get("note") or ""))
+            .replace("__TS1__", " selected" if profile.get("true_solar") or not profile.get("id") else "")
+            .replace("__TS0__", " selected" if profile.get("id") and not profile.get("true_solar") else "")
+            .replace("__BY__", esc(profile.get("bazi_year") or pillars.get("year") or ""))
+            .replace("__BM__", esc(profile.get("bazi_month") or pillars.get("month") or ""))
+            .replace("__BD2__", esc(profile.get("bazi_day") or pillars.get("day") or ""))
+            .replace("__BH__", esc(profile.get("bazi_hour") or pillars.get("hour") or ""))
+            .replace("__MANUAL__", manual_checked))
+
+    if not pillars:
+        return switcher + form + (
+            '<div class="glass card"><div class="card-h"><h2>还没有命盘</h2>'
+            '<span class="tag">填了生辰并保存，这里就会出现四柱 / 五行 / 大运 / 流年</span>'
+            '</div><div class="empty">示例：阳历 1991-12-24 22:30，出生地「江苏南京」，'
+            '保存后自动推出四柱并画出 16 张图里的八字部分。</div></div>')
+
+    # ---- 重算对照 ----
+    recompute_html = ""
+    if recompute:
+        cmpx = recompute.get("对照", {}) or {}
+        ts = recompute.get("真太阳时", {}) or {}
+        ok = cmpx.get("一致")
+        badge = ('<span class="pill good">与原档案大运一致</span>' if ok
+                 else '<span class="pill bad">与原档案有差异</span>')
+        p4 = recompute.get("四柱") or {}
+        diff_html = (f'<div class="tiny">四柱、五行旺衰、喜用忌神、大运（干支序列 + 起运岁数 + '
+                     f'起止年份）逐项核对一致，说明算法与原档案相符。</div>' if ok else
+                     f'<ul class="tiny" style="margin:6px 0 0 18px">'
+                     + "".join(f'<li>{esc(x)}</li>' for x in (cmpx.get("差异") or []))
+                     + '</ul>')
+        recompute_html = f"""
+<div class="glass card" style="margin-bottom:18px">
+  <div class="card-h"><h2>按生辰重算的对照</h2>{badge}</div>
+  <div class="grid cols4" style="gap:10px;margin-bottom:14px">
+    {"".join(f'<div class="pillar"><div class="pos">{esc(k)}柱</div><div class="gz"><span class="g">{esc(str(v)[0])}</span>{esc(str(v)[1:])}</div></div>' for k, v in p4.items())}
+  </div>
+  <div class="kv"><span class="k">旺衰</span><span>{esc(recompute.get("旺衰"))} · 月令
+    {esc(recompute.get("月令"))} · 喜 {"、".join(recompute.get("喜用") or []) or "—"} ·
+    忌 {"、".join(recompute.get("忌神") or []) or "—"}</span></div>
+  <div class="kv"><span class="k">真太阳时</span><span>{esc(ts.get("真太阳时") or "—")}
+    <span class="muted">（{esc(ts.get("说明") or "")}）</span></span></div>
+  <div class="kv"><span class="k">农历</span><span>{esc(recompute.get("农历") or "—")} ·
+    时辰 {esc(recompute.get("时辰") or "—")}</span></div>
+  <div class="kv"><span class="k">大运</span><span>
+    {esc((recompute.get("大运") or {}).get("direction"))} · 起运
+    {esc((recompute.get("大运") or {}).get("start_age"))} 岁
+    （参考节 {esc((recompute.get("大运") or {}).get("jieqi_ref") or "—")}）</span></div>
+  {diff_html}
+</div>"""
+
+    # ---- 五行三图 ----
+    donut = C.wuxing_donut(wx, xi_s, ji_s, "本命五行分布") if wx else ""
+    bars = C.wuxing_bars(wx, xi_s, ji_s, "五行强弱（喜用 / 忌神）") if wx else ""
+    cycle = C.wuxing_cycle(wx, xi_s, ji_s, de,
+                           "五行生克关系（谁生我、我克谁）") if wx else ""
+    wx_html = "".join(
+        f'<div class="dimrow"><span class="nm">{esc(k)}</span>'
+        f'<span class="bar"><i style="width:{max(3, wx.get(k, 0) * 100 * 2.2):.0f}%"></i></span>'
+        f'<span class="sc">{wx.get(k, 0) * 100:.1f}%</span></div>'
+        for k in ["木", "火", "土", "金", "水"])
+
+    wuxing_section = _section(
+        "五行 · 旺衰 · 喜忌",
+        f'帮身 {_pct(detail.get("帮身"))} · 耗身 {_pct(detail.get("耗身"))}',
+        f'<div class="grid cols2" style="margin-bottom:16px">'
+        f'<div class="glass card">{donut}</div>'
+        f'<div class="glass card">{bars}</div></div>'
+        # ★ v4：生克循环图与十神力量图并排，不再各占一整行
+        f'<div class="grid cols2" style="margin-bottom:16px">'
+        f'<div class="glass card">{cycle}</div>'
+        f'<div class="glass card"><div class="card-h"><h2>旺衰明细</h2>'
+        f'<span class="tag">十神分类</span></div>'
+        f'<div style="max-width:560px">{wx_html}</div>'
+        f'<div class="divider"></div>'
+        f'<div class="grid cols4" style="gap:10px">'
+        f'<div class="kpi" style="padding:10px"><div class="v" style="font-size:19px">'
+        f'{_pct(detail.get("同类(比劫)"))}</div><div class="k">比劫</div></div>'
+        f'<div class="kpi" style="padding:10px"><div class="v" style="font-size:19px">'
+        f'{_pct(detail.get("印"))}</div><div class="k">印</div></div>'
+        f'<div class="kpi" style="padding:10px"><div class="v" style="font-size:19px">'
+        f'{_pct(detail.get("食伤"))}</div><div class="k">食伤</div></div>'
+        f'<div class="kpi" style="padding:10px"><div class="v" style="font-size:19px">'
+        f'{_pct(detail.get("官杀"))}</div><div class="k">官杀</div></div>'
+        f'</div></div></div>')
+
+    # ---- 十神 ----
+    # （十神图放到「十神」那一节渲染，但要等 gz_bars 算出来才能并排，
+    #   所以这里只先算 counts，section 挪到 gz_bars 之后。）
+    counts = _shishen_counts(pillars, dayun, liunian, this_year)
+    ss_chart = C.shishen_bars(counts, "十神力量分布（本命 + 当前大运 + 近 3 年流年）") if counts else ""
+
+    # ---- 大运 / 流年 ----
+    near = _near_years(liunian, this_year, span=7)
+    favor = C.liunian_favor(liunian, xi_s, ji_s, de)
+    try:
+        birth_year = (int(str(profile.get("birth_date"))[:4]) if profile.get("birth_date")
+                      else int(dayun.get("start_year") or 0) - int(dayun.get("start_age") or 0))
+    except Exception:       # noqa: BLE001
+        birth_year = 0
+
+    def _favor_at(age: int):
+        return favor.get(birth_year + int(age)) if birth_year else None
+
+    dy_curve = C.dayun_curve(dayun.get("list") or [], this_year, _favor_at)
+    dual = C.dayun_liunian_dual(dayun.get("list") or [], near, this_year, xi_s, ji_s, de)
+    gz_bars = C.gan_zhi_bars(near, xi_s, ji_s, f"流年干支力量（近 {len(near)} 年）") if near else ""
+
+    shishen_section = _section(
+        "十神",
+        f'年{esc(shishen.get("年干"))} · 月{esc(shishen.get("月干"))} · '
+        f'时{esc(shishen.get("时干"))} · 日支藏干{"、".join(shishen.get("日支藏干") or []) or "—"}',
+        # ★ v4：十神图与流年干支图并排 → 少一屏、图不再孤零零
+        f'<div class="grid cols2">'
+        f'<div class="glass card">{ss_chart}</div>'
+        f'<div class="glass card">{gz_bars}</div></div>')
+
+    dy_rows = "".join(
+        f'<tr{" style=\"color:#B23A2E;font-weight:700\"" if (x.get("start") and x.get("end") and x["start"] <= this_year <= x["end"]) else ""}>'
+        f'<td>{esc(x.get("ganzhi"))}</td><td>{esc(x.get("start"))}–{esc(x.get("end"))}</td>'
+        f'<td>{esc(x.get("age_start"))}–{esc(x.get("age_end"))}</td>'
+        f'<td>{esc(x.get("shishen") or "—")}</td>'
+        f'<td>{"◀ 当前" if (x.get("start") and x.get("end") and x["start"] <= this_year <= x["end"]) else ""}</td></tr>'
+        for x in (dayun.get("list") or []))
+
+    ln_rows = "".join(
+        f'<tr{" style=\"color:#B23A2E;font-weight:700\"" if x.get("year") == this_year else ""}>'
+        f'<td>{esc(x.get("year"))}</td><td>{esc(x.get("ganzhi"))}</td>'
+        f'<td>{esc(x.get("shishen"))}</td>'
+        f'<td>{esc(x.get("stem_wx"))} / {esc(x.get("branch_wx"))}</td></tr>'
+        for x in near)
+
+    dayun_section = _section(
+        "大运 · 流年",
+        f'{esc(dayun.get("direction"))} · 起运 {esc(dayun.get("start_age"))} 岁',
+        # ★ v4：曲线图两两并排，不再一张一张单独占满通栏
+        #   （原来每张图独占一整行 → 页面极长、图在中间空着）。
+        f'<div class="grid cols2" style="margin-bottom:16px">'
+        f'<div class="glass card">{dy_curve}</div>'
+        f'<div class="glass card">{dual}</div></div>'
+        + f'<div class="grid cols2">'
+        f'<div class="glass card"><div class="card-h"><h2>大运（后天）</h2>'
+        f'<span class="tag">{esc(dayun.get("direction"))} · 起运 {esc(dayun.get("start_age"))} 岁'
+        f'</span></div><div class="tbl-wrap"><table><thead><tr><th>大运</th><th>年份</th><th>年龄</th>'
+        f'<th>十神</th><th></th></tr></thead><tbody>{dy_rows}</tbody></table></div></div>'
+        f'<div class="glass card"><div class="card-h"><h2>流年</h2>'
+        f'<span class="tag">近 {len(near)} 年</span></div>'
+        f'<div class="tbl-wrap"><table><thead><tr><th>年份</th><th>干支</th><th>十神</th><th>干/支五行</th>'
+        f'</tr></thead><tbody>{ln_rows}</tbody></table></div></div></div>')
+
+    head = hero if pillars else ""
+    return (switcher + head + form + recompute_html + wuxing_section + shishen_section
+            + dayun_section)
+
+
+# ---------------------------------------------------------------- 历史页
+
+def history_view(rows: list[dict[str, Any]], cycles: list[dict[str, Any]],
+                 current: str) -> str:
+    from . import charts as C
+
+    tabs = '<div class="tabs">' + "".join(
+        f'<div class="tab{" on" if c["key"] == current else ""}" '
+        f'onclick="location.href=\'/history?cycle={c["key"]}\'">'
+        f'{esc(c["label"])}</div>' for c in cycles) + "</div>"
+
+    if not rows:
+        return tabs + ('<div class="glass card"><div class="empty">'
+                       '这个周期还没有历史记录。<br>先去「运势推演」算几次。</div></div>')
+
+    series = [{"date": str(r.get("anchor_date") or ""),
+               "total": _num(r.get("total_score"))} for r in rows][::-1]
+    curve = C.daily_curve(series, f"{E.CYCLE_CN.get(current, current)}运历史走势")
+    body = []
+    for r in rows:
+        total = r.get("total_score")
+        band = E.band_of(_num(total))
+        cls, word, _ = _band(band)
+        body.append(
+            f'<tr><td>{esc(r.get("anchor_date"))}</td>'
+            f'<td class="{cls}" style="font-weight:800;font-variant-numeric:tabular-nums">'
+            f'{total if total is not None else "—"}</td>'
+            f'<td><span class="pill ink">{esc(band)}</span></td>'
+            f'<td>{esc(r.get("strongest") or "—")}</td>'
+            f'<td>{esc(r.get("weakest") or "—")}</td>'
+            f'<td class="muted">{esc(r.get("period_label") or "")}</td>'
+            f'<td class="muted">{esc(r.get("source"))}</td></tr>')
+
+    return tabs + f"""
+<div class="glass card" style="margin-bottom:16px">{curve}</div>
+<div class="glass card">
+  <div class="card-h"><h2>历史推演</h2>
+    <span class="tag">共 {len(rows)} 条记录</span></div>
+  <div class="tbl-wrap"><table><thead><tr><th>日期</th><th>综合</th><th>档</th><th>最强</th><th>最弱</th>
+    <th>周期</th><th>来源</th></tr></thead>
+  <tbody>{"".join(body)}</tbody></table></div>
+</div>
+"""

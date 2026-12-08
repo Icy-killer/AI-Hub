@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="travel" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>出行游玩</title>
+<!-- ★ v5 统一令牌（配色唯一真源）-->
+<link rel="stylesheet" href="/v5-tokens.css?v=8">
+<link rel="stylesheet" href="/v5-themes.css?v=8">
+<link rel="stylesheet" href="/v5-core.css?v=8">
+<link rel="stylesheet" href="/v5-chart.css?v=8">
+<!-- ★ v5 统一流式 AI 组件 -->
+<link rel="stylesheet" href="/v5-ai.css?v=8">
+<link rel="stylesheet" href="/style.css?v=7">
+</head>
+<body data-module="travel" data-theme="light">
+<!-- ★ v5 主题切换（暗/亮）-->
+<button class="v5-theme-btn" data-v5-theme-btn title="切换明暗" aria-label="切换明暗">🌗</button>
+
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <div class="brand-logo">游</div>
+      <div>
+        <div class="brand-name">出行游玩</div>
+        <div class="brand-sub">选人 · 选目标 · 出方案</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-i on" data-view="plan"><span class="ni">✦</span>生成方案</button>
+      <button class="nav-i" data-view="people"><span class="ni">☺</span>同行人</button>
+      <button class="nav-i" data-view="vehicle"><span class="ni">🚗</span>出行工具</button>
+      <button class="nav-i" data-view="target"><span class="ni">◎</span>游玩目标</button>
+      <button class="nav-i" data-view="history"><span class="ni">☰</span>历史方案</button>
+      <button class="nav-i" data-view="wish"><span class="ni">★</span>收藏</button>
+    </nav>
+
+    <div class="side-foot">
+      <button class="btn primary block" id="btnGen">✦ 出方案</button>
+      <button class="btn block" id="btnCollect">⇣ 采集地点</button>
+      <div class="side-note" id="sideNote">佛山 · 顺德 · 北滘</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <div class="top-l">
+        <h1 id="topTitle">生成方案</h1>
+        <div class="top-sub" id="topSub">选人 → 选目标 → 出方案</div>
+      </div>
+      <div class="top-r">
+        <div class="v5-search" style="width:min(260px,26vw)">
+          <span class="vs-icon">⌕</span>
+          <input id="searchInput" placeholder="搜地点…（真实搜索）" autocomplete="off">
+          <button class="vs-clear" id="searchClear" hidden title="清空">✕</button>
+        </div>
+        <button class="btn" id="btnSearch">搜索</button>
+        <input class="input" id="askInput" placeholder="问 AI：今晚去哪玩？">
+        <button class="btn" id="btnAsk">问 AI</button>
+      </div>
+    </header>
+
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-bg" data-close="1"></div>
+  <div class="modal-box">
+    <div class="modal-head">
+      <div class="modal-title" id="modalTitle">标题</div>
+      <button class="icon-btn" id="modalClose">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="/vendor/echarts.min.js"></script>
+<script src="/v5-chart.js"></script>
+<script src="/v5-ai.js"></script>
+<script src="/v5-travel.js"></script>
+<script src="/v5-runtime.js?v=7"></script>
+<script src="/app.js?v=7"></script>
+<script src="/v5-theme.js?v=7"></script>
+</body>
+</html>

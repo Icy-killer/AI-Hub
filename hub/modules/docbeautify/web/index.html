@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="docbeautify" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>文档美化</title>
+<!-- ★ v5 统一令牌（配色唯一真源，本模块不改这些文件）-->
+<link rel="stylesheet" href="/v5/v5-tokens.css?v=77">
+<link rel="stylesheet" href="/v5/v5-themes.css?v=77">
+<link rel="stylesheet" href="/v5/v5-core.css?v=77">
+<link rel="stylesheet" href="/style.css?v=22">
+<link rel="stylesheet" href="/v5/v5-flat.css?v=77">
+<!-- ★ 2026-12-05 统一交互动效层 —— 必须在 v5-flat.css 之后：
+     扁平覆盖层会重置 transform/transition，先加载会被打回 -->
+<link rel="stylesheet" href="/v5/v5-motion.css?v=77"></head>
+<body data-module="docbeautify" data-theme="light">
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+
+<div class="app db-app">
+  <aside class="side db-side">
+    <div class="brand">
+      <div class="brand-logo">美</div>
+      <div>
+        <div class="brand-name">文档美化</div>
+        <div class="brand-sub">上传 · 风格 · 对象 · 检验</div>
+      </div>
+    </div>
+
+    <nav class="nav db-nav">
+      <!-- ★ v14（2026-12-02）流程改成三步向导。
+           原来 7 个平铺标签，用户不知道「现在该点哪个」，
+           而且「生成结果 / AI 检验 / 反 AI 味」其实是同一个产物的三个侧面。
+           现在：
+             ① 准备（上传 + 风格 + 汇报对象，同一页）
+             ② 生成结果（带检验与反AI评分）
+             ③ 历史
+           检验与反AI仍保留独立入口（在结果页里直接跳）。 -->
+      <button class="nav-i on" data-view="upload"><span class="ni">①</span>准备材料</button>
+      <button class="nav-i" data-view="result"><span class="ni">②</span>生成结果</button>
+      <button class="nav-i" data-view="inspect"><span class="ni" data-icon="search"></span>AI 检验</button>
+      <button class="nav-i" data-view="anti"><span class="ni" data-icon="scissors"></span>反 AI 味</button>
+      <button class="nav-i" data-view="history"><span class="ni" data-icon="history"></span>历史</button>
+    </nav>
+
+    <div class="side-foot">
+      <div class="db-env" id="envBox">环境探测中…</div>
+    </div>
+  </aside>
+
+  <main class="main db-main">
+    <header class="top db-top">
+      <div class="top-l">
+        <h1 id="topTitle">上传材料</h1>
+        <div class="top-sub" id="topSub">PPT / Word / Excel / 文字 → 更美观的成品</div>
+      </div>
+      <div class="top-r">
+        <span data-v5-appearance="docbeautify"></span>
+      </div>
+    </header>
+
+    <div class="content db-content" id="content"></div>
+  </main>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-bg" data-close="1"></div>
+  <div class="modal-box">
+    <div class="modal-head">
+      <div class="modal-title" id="modalTitle">标题</div>
+      <button class="icon-btn" id="modalClose" data-icon="x" data-icon-size="14" title="关闭" aria-label="关闭"></button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<!-- ★ 2026-12-04：扁平单色图标库（替掉 emoji 的 Apple 立体渲染），必须在 v5-theme.js 之前 -->
+<script src="/v5/v5-icons.js?v=77"></script>
+<!-- ★ 2026-12-07 页面粒子背景引擎（8 种效果 + 关闭）：单 canvas 固定层，rAF + 时间增量，尊重 prefers-reduced-motion -->
+<script src="/v5/v5-particles.js?v=1"></script>
+<script src="/v5/v5-theme.js"></script>
+<script src="/app.js?v=20"></script>
+<!-- ★ 2026-12-05 统一交互动效层（window.V5Motion）—— 按钮按下涟漪 / 进度条纹 / 状态脉冲 / 交错进场 -->
+<script src="/v5/v5-motion.js?v=1"></script>
+<!-- ★ 2026-12-05 列表进场接线（全站共用一份，把各模块列表接上 v5-rise 交错淡入） -->
+<script src="/v5/v5-motion-boot.js?v=1"></script>
+</body>
+</html>

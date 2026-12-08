@@ -1,0 +1,1948 @@
+/* ============================================================
+   贾虎 AI 工作台 · 前端逻辑 v2
+   原生 JS，零依赖，零构建。全中文。
+   ============================================================ */
+
+const State = {
+  registry: null,
+  status: null,
+  view: 'today',
+  detailApp: null,
+  events: [],
+  backups: [],
+  aiHealth: [],
+  aiConfig: null,
+  aiTypes: {},
+  settings: null,
+  busy: new Set(),
+  collapsed: new Set(['all']),   // 默认折叠「全部应用」，避免和「正在运行」重复
+  pollTimer: null,
+  stageApp: null,
+  aiTab: 'engines',
+  loading: false,
+};
+
+/* ---------------- 工具 ---------------- */
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const ct = res.headers.get('content-type') || '';
+  const data = ct.includes('json') ? await res.json() : await res.text();
+  if (!res.ok) {
+    const msg = (data && data.detail) ? data.detail
+              : (data && data.error) ? data.error : `HTTP ${res.status}`;
+    throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+  }
+  return data;
+}
+
+function toast(msg, kind = '') {
+  const el = document.createElement('div');
+  el.className = 'toast' + (kind ? ' ' + kind : '');
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => {
+    el.style.transition = 'opacity .28s, transform .28s';
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(-10px)';
+    setTimeout(() => el.remove(), 300);
+  }, kind === 'err' ? 4800 : 2800);
+}
+
+function fmtSize(n) {
+  if (n === null || n === undefined) return '—';
+  if (!n) return '0 B';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  if (n < 1024 ** 3) return (n / 1024 / 1024).toFixed(1) + ' MB';
+  return (n / 1024 ** 3).toFixed(2) + ' GB';
+}
+
+function fmtTime(ts) {
+  if (!ts) return '—';
+  return String(ts).slice(5, 16);
+}
+
+const STATE_TEXT = {
+  running: '运行中', stopped: '未运行', failed: '启动失败',
+  degraded: '降级运行', unknown: '未知',
+};
+const KIND_TEXT = {
+  service: '本地服务', page: '网页', native: '桌面应用', module: '内置模块',
+};
+const CATEGORY_TEXT = {
+  today: '今天', work: '工作', life: '生活', invest: '投资',
+  creation: '创作', media: '影音', system: '系统',
+};
+
+/* ---------------- 图标 ---------------- */
+
+function iconHtml(appId, fallbackEmoji, cls) {
+  const ic = (State.registry?.icons || {})[appId];
+  if (ic && ic.type === 'file') {
+    return `<img src="${esc(ic.value)}" alt="" class="${cls || ''}" loading="lazy">`;
+  }
+  return `<span class="fallback ${cls || ''}">${esc(fallbackEmoji || '📦')}</span>`;
+}
+
+function bannerHtml(appId) {
+  const b = (State.registry?.banners || {})[appId];
+  return b ? `<img class="app-poster-img" src="${esc(b)}" alt="" loading="lazy">` : '';
+}
+
+/* ============================================================
+   v5 · 模块海报图
+   —— 每个模块一张高清氛围图，作为卡片的底层视觉
+   —— 放 /assets/bg/<module>.jpg，由 install_bg.py 生成
+   ============================================================ */
+const MODULE_POSTER = {
+  plant: 'plant', trader: 'trading', trading: 'trading',
+  health: 'health', schedule: 'schedule', finance: 'finance',
+  travel: 'travel', fortune: 'fortune', news: 'news',
+  meeting: 'meeting', imagegen: 'imagegen', manju: 'manju',
+  handwriting: 'handwriting', lottery: 'lottery',
+};
+
+/** 工作台自己的背景图（抽象智能中枢） */
+const HUB_BG = '/assets/bg/hub.jpg';
+
+function posterHtml(appId) {
+  const key = MODULE_POSTER[appId];
+  if (!key) return '';
+  return `<img class="app-poster-img" src="/assets/bg/${key}.jpg"
+    alt="" loading="lazy" onerror="this.remove()">`;
+}
+
+/* ---------------- 数据加载 ---------------- */
+
+async function loadRegistry() {
+  State.registry = await api('/api/registry');
+  $('#hubVersion').textContent = 'v' + (State.registry.version || '1');
+}
+async function loadStatus() { State.status = await api('/api/status'); }
+async function loadEvents() {
+  const d = await api('/api/events?limit=40');
+  State.events = d.events || [];
+}
+async function loadBackups() {
+  const d = await api('/api/backup/list');
+  State.backups = d.backups || [];
+}
+async function loadAI() {
+  try {
+    const [h, c] = await Promise.all([
+      api('/api/ai/health'),
+      api('/api/ai/config'),
+    ]);
+    State.aiHealth = h.providers || [];
+    State.aiConfig = c;
+    State.aiTypes = c.types || {};
+  } catch (e) {
+    State.aiHealth = [];
+  }
+}
+async function loadSettings() {
+  try {
+    State.settings = await api('/api/settings/schema');
+  } catch (e) {
+    State.settings = null;
+  }
+}
+
+function statusOf(id) {
+  if (!State.status) return null;
+  return (State.status.apps || []).find(a => a.id === id) || null;
+}
+
+/* ---------------- 导航 ---------------- */
+
+function renderNav() {
+  const groups = State.registry?.groups || [];
+  let html = `<div class="nav-group">
+    <div class="nav-item ${State.view === 'today' ? 'active' : ''}" data-nav="today">
+      <span class="nav-icon">☀️</span><span class="nav-label">今天</span>
+    </div></div>`;
+
+  for (const g of groups) {
+    const running = g.apps.filter(a => statusOf(a.id)?.state === 'running').length;
+    html += `<div class="nav-group">
+      <div class="nav-item ${State.view === g.category ? 'active' : ''}" data-nav="${esc(g.category)}">
+        <span class="nav-icon">${g.icon}</span>
+        <span class="nav-label">${esc(CATEGORY_TEXT[g.category] || g.category)}</span>
+        ${running ? `<span class="nav-badge">${running}</span>` : ''}
+      </div></div>`;
+  }
+  box_set('#navList', html);
+  bindNav();
+}
+
+function box_set(sel, html) {
+  const el = $(sel);
+  el.innerHTML = html;
+}
+
+function bindNav() {
+  $$('[data-nav]').forEach(el => {
+    el.onclick = () => switchView(el.dataset.nav);
+  });
+}
+
+/* ---------------- 骨架屏 ---------------- */
+
+function skeletonCards(n = 6) {
+  let h = '<div class="grid">';
+  for (let i = 0; i < n; i++) {
+    h += `<div class="sk-card">
+      <div class="sk-banner skeleton"></div>
+      <div class="sk-body">
+        <div class="skeleton sk-line w60" style="height:15px"></div>
+        <div class="skeleton sk-line w85"></div>
+        <div class="skeleton sk-line w40"></div>
+      </div>
+    </div>`;
+  }
+  return h + '</div>';
+}
+
+/* ---------------- 应用海报卡 ---------------- */
+
+function appCard(a) {
+  const st = a.state || 'unknown';
+  const busy = State.busy.has(a.id);
+  const isService = a.kind === 'service';
+  const spec = (State.registry?.apps || []).find(x => x.id === a.id) || {};
+  const emoji = spec.icon || '📦';
+  const theme = a.theme || spec.theme || {};
+  const devDate = a.dev_date || spec.dev_date || '';
+  const version = a.version || spec.version || '';
+
+  // 卡片专属配色 —— 注入 --app-c（应用色），不再覆盖全局 --accent
+  const style = theme.bg1
+    ? `style="--app-c:${esc(theme.accent || '#0E9F5B')};` +
+      `--app-bg1:${esc(theme.bg1)};--app-bg2:${esc(theme.bg2 || theme.bg1)}"`
+    : '';
+
+  let actions = '';
+  if (isService && st !== 'running') {
+    // ★ 停了的服务也要能「全屏打开」——
+    //   舞台本来就会自动启动服务（走 /launch），所以按钮必须一直在。
+    //   之前只在 running 时显示 ⛶，导致停了的服务没法直接打开。
+    /* ★ 卡片上的「▶ 启动」= 启动并打开。
+       用户点它就是想「进这个 app」，不是想在后台悄悄起个进程。
+       data-open="1" → startApp 启动成功后自动开舞台。 */
+    actions += `<button class="btn sm primary" data-act="start" data-id="${esc(a.id)}"
+      data-open="1" title="启动并打开" ${busy ? 'disabled' : ''}>
+      ${busy ? '启动中' : '▶ 启动'}</button>`;
+    actions += `<button class="btn sm" data-act="stage" data-id="${esc(a.id)}" title="打开（会自动启动）">⛶</button>`;
+  }
+  if (isService && st === 'running') {
+    actions += `<button class="btn sm" data-act="stage" data-id="${esc(a.id)}" title="全屏打开">⛶</button>`;
+    actions += `<button class="btn sm danger" data-act="stop" data-id="${esc(a.id)}" ${busy ? 'disabled' : ''}>
+      ${busy ? '停止中' : '■ 停止'}</button>`;
+  }
+  if (a.url && !isService) {
+    actions += `<button class="btn sm" data-act="open" data-id="${esc(a.id)}">↗ 打开</button>`;
+  }
+  // 「移除」：次要样式，不抢眼，但始终可点（别做成「一点就没」）
+  actions += `<button class="btn sm subtle" data-act="remove" data-id="${esc(a.id)}"
+      title="从工作台移除（磁盘文件保留）">✕ 移除</button>`;
+
+  return `<div class="app-card ${esc(st)} ${busy ? 'busy' : ''}" data-app="${esc(a.id)}" ${style}>
+    <div class="app-poster">
+      ${bannerHtml(a.id)}
+      ${!((State.registry?.banners || {})[a.id]) ? posterHtml(a.id) : ''}
+    </div>
+    <div class="app-badge">
+      <span class="dot ${esc(st)}"></span>
+      ${esc(STATE_TEXT[st] || st)}
+    </div>
+    <div class="app-hero">
+      ${iconHtml(a.id, emoji)}
+    </div>
+    <div class="app-info">
+      <div class="app-title-row">
+        <span class="app-name">${esc(a.name)}</span>
+        ${version ? `<span class="app-version">${esc(version)}</span>` : ''}
+      </div>
+      <div class="app-desc">${esc(a.purpose || a.desc || '')}</div>
+      <div class="app-meta-row">
+        ${devDate ? `<span class="app-date">◷ ${esc(devDate)}</span>` : ''}
+        ${a.port ? `<span class="app-port">⚯ ${a.port}</span>` : ''}
+        <div class="app-actions">${actions}</div>
+      </div>
+    </div>
+    ${busy ? '<div class="startup-bar"></div>' : ''}
+  </div>`;
+}
+
+/* ---------------- 折叠分区 ---------------- */
+
+function foldBlock(id, icon, title, desc, bodyHtml, countText, actions = '') {
+  const collapsed = State.collapsed.has(id);
+  return `<div class="fold ${collapsed ? 'collapsed' : ''}" data-fold="${esc(id)}">
+    <div class="fold-head" data-act="toggle-fold" data-fold="${esc(id)}">
+      <span class="fold-chevron">▼</span>
+      <span class="fold-icon">${icon}</span>
+      <span class="fold-title">${esc(title)}</span>
+      <span class="fold-desc">${esc(desc)}</span>
+      <div class="fold-count">
+        ${countText ? `<span class="tag">${esc(countText)}</span>` : ''}
+        <div class="fold-actions">${actions}</div>
+      </div>
+    </div>
+    <div class="fold-body">${bodyHtml}</div>
+  </div>`;
+}
+
+/* ---------------- 今天 ---------------- */
+
+function renderToday() {
+  const s = State.status?.summary || {};
+  const apps = State.status?.apps || [];
+  const running = apps.filter(a => a.state === 'running');
+  const bad = apps.filter(a => a.state === 'failed' || a.state === 'degraded');
+  const stopped = apps.filter(a => a.state === 'stopped');
+  const aiOk = State.aiHealth.filter(p => p.healthy).length;
+
+  let html = `<div class="stat-row">
+    <div class="stat">
+      <div class="stat-label">应用总数</div>
+      <div class="stat-value">${s.total ?? 0}</div>
+      <div class="stat-sub">已登记在注册表</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">运行中</div>
+      <div class="stat-value green">${s.running ?? 0}</div>
+      <div class="stat-sub">${running.length ? running.slice(0, 2).map(a => esc(a.name)).join('、') : '都没启动'}</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">异常</div>
+      <div class="stat-value ${bad.length ? 'red' : ''}">${bad.length}</div>
+      <div class="stat-sub">${bad.length ? bad.map(a => esc(a.name)).slice(0, 2).join('、') : '一切正常'}</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label">AI 引擎</div>
+      <div class="stat-value">${State.aiHealth.length ? aiOk + '/' + State.aiHealth.length : '—'}</div>
+      <div class="stat-sub">${State.aiHealth.find(p => p.healthy)?.label || '无可用引擎'}</div>
+    </div>
+  </div>`;
+
+  // 正在运行
+  if (running.length) {
+    let body = '';
+    for (const a of running) body += appCard(a);
+    html += foldBlock('running', '🟢', '正在运行', '在线的服务',
+      body, `${running.length} 个`,
+      `<button class="btn sm" data-act="stop-all">■ 全部停止</button>`);
+  }
+
+  // 需要处理
+  if (bad.length) {
+    let body = '';
+    for (const a of bad) body += appCard(a);
+    html += foldBlock('bad', '⚠️', '需要处理', '启动失败或降级运行',
+      body, `${bad.length} 个`);
+  }
+
+  // 未运行
+  if (stopped.length) {
+    let body = '';
+    for (const a of stopped) body += appCard(a);
+    html += foldBlock('stopped', '⚪', '未运行', '点启动即可拉起',
+      body, `${stopped.length} 个`,
+      `<button class="btn sm primary" data-act="start-all">▶ 全部启动</button>
+       <button class="btn sm warn" data-act="repair-all">🛠 全部修复</button>`);
+  }
+
+  // 全部应用（含全部，折叠着）
+  {
+    let body = '';
+    for (const a of apps) body += appCard(a);
+    html += foldBlock('all', '📦', '全部应用', '注册表里的每一个',
+      body, `${apps.length} 个`,
+      `<button class="btn sm" data-act="start-all">▶ 全部启动</button>
+       <button class="btn sm danger" data-act="stop-all">■ 全部停止</button>`);
+  }
+
+  // 事件流水
+  html += `<div class="section">
+    <span class="section-icon">📜</span>
+    <span class="section-title">最近事件</span>
+    <span class="section-desc">操作留痕</span>
+  </div><div class="card">`;
+  if (!State.events.length) {
+    html += `<div class="empty"><div class="empty-text">还没有事件记录</div></div>`;
+  } else {
+    for (const e of State.events.slice(0, 12)) {
+      html += `<div class="event event-level-${esc(e.level)}">
+        <span class="event-time">${fmtTime(e.ts)}</span>
+        <span class="event-msg">${esc(e.message)}</span>
+      </div>`;
+    }
+  }
+  html += `</div>`;
+
+  return html;
+}
+
+/* ---------------- 分类页 ---------------- */
+
+function renderCategory(cat) {
+  const group = (State.registry?.groups || []).find(g => g.category === cat);
+  if (!group) {
+    return `<div class="empty"><div class="empty-icon">📂</div>
+      <div class="empty-text">这个分类还没有内容</div></div>`;
+  }
+  const running = group.apps.filter(a => statusOf(a.id)?.state === 'running').length;
+
+  let html = `<div class="stat-row">
+    <div class="stat"><div class="stat-label">本组应用</div>
+      <div class="stat-value">${group.apps.length}</div></div>
+    <div class="stat"><div class="stat-label">运行中</div>
+      <div class="stat-value green">${running}</div></div>
+  </div>`;
+
+  let body = '';
+  for (const ga of group.apps) {
+    const st = statusOf(ga.id);
+    if (st) { body += appCard(st); continue; }
+    const theme = ga.theme || {};
+    const style = theme.bg1
+      ? `style="--app-c:${esc(theme.accent || '#0E9F5B')};` +
+        `--app-bg1:${esc(theme.bg1)};--app-bg2:${esc(theme.bg2 || theme.bg1)}"`
+      : '';
+    body += `<div class="app-card" data-app="${esc(ga.id)}" ${style}>
+      <div class="app-poster"></div>
+      <div class="app-badge"><span class="dot unknown"></span>未探测</div>
+      <div class="app-hero">${iconHtml(ga.id, ga.icon)}</div>
+      <div class="app-info">
+        <div class="app-title-row">
+          <span class="app-name">${esc(ga.name)}</span>
+          ${ga.version ? `<span class="app-version">${esc(ga.version)}</span>` : ''}
+        </div>
+        <div class="app-desc">${esc(ga.purpose || '')}</div>
+        <div class="app-meta-row">
+          ${ga.dev_date ? `<span class="app-date">◷ ${esc(ga.dev_date)}</span>` : ''}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  html += foldBlock('cat-' + cat, group.icon,
+    CATEGORY_TEXT[cat] || cat, group.desc || '',
+    body, `${group.apps.length} 个`,
+    `<button class="btn sm" data-act="start-group" data-cat="${esc(cat)}">▶ 启动本组</button>`);
+
+  return html;
+}
+
+/* ---------------- AI 引擎维护 ---------------- */
+
+function renderAIEngines() {
+  const cfg = State.aiConfig || {};
+  const providers = cfg.providers || [];
+  const route = cfg.route || 'local';
+  const healthMap = {};
+  for (const h of State.aiHealth) healthMap[h.id] = h;
+
+  let html = `<div class="section">
+    <span class="section-icon">🧠</span>
+    <span class="section-title">AI 引擎</span>
+    <span class="section-desc">所有模块共用这一层，不直接连模型</span>
+    <div class="section-action">
+      <button class="btn sm primary" data-act="ai-add">＋ 新增引擎</button>
+    </div>
+  </div>`;
+
+  if (!providers.length) {
+    html += `<div class="card"><div class="empty">
+      <div class="empty-icon">🧠</div>
+      <div class="empty-text">还没有配置 AI 引擎</div>
+      <div class="empty-sub">点右上角「新增引擎」添加一个</div>
+    </div></div>`;
+    return html;
+  }
+
+  html += `<div class="card">`;
+  for (const p of providers) {
+    const h = healthMap[p.id] || {};
+    const isDefault = route === p.id;
+    const models = p.__models || null;
+    html += `<div class="engine-card" data-engine="${esc(p.id)}">
+      <div class="engine-head">
+        <span class="dot ${h.healthy ? 'running' : 'failed'}"></span>
+        <span class="engine-name">${esc(p.label || p.id)}</span>
+        <span class="tag">${esc(State.aiTypes[p.type] || p.type)}</span>
+        ${isDefault ? '<span class="tag green">默认</span>' : ''}
+        <div class="engine-actions">
+          ${!isDefault ? `<button class="btn xs" data-act="ai-default" data-id="${esc(p.id)}">设为默认</button>` : ''}
+          <button class="btn xs" data-act="ai-models" data-id="${esc(p.id)}">选择模型</button>
+          <button class="btn xs" data-act="ai-edit" data-id="${esc(p.id)}">编辑</button>
+          ${providers.length > 1 ? `<button class="btn xs danger" data-act="ai-del" data-id="${esc(p.id)}">删除</button>` : ''}
+        </div>
+      </div>
+      <div class="row" style="border:none;padding:5px 0">
+        <span class="row-label">接口地址</span>
+        <span class="row-value mono">${esc(p.base_url || '—')}</span>
+      </div>
+      <div class="row" style="border:none;padding:5px 0">
+        <span class="row-label">默认模型</span>
+        <span class="row-value mono">${esc(p.model || '（未指定）')}</span>
+      </div>
+      <div class="row" style="border:none;padding:5px 0">
+        <span class="row-label">密钥变量</span>
+        <span class="row-value mono">${esc(p.api_key_env || '（不需要）')}</span>
+        ${h.has_key ? '<span class="tag green">已就绪</span>' : (p.api_key_env ? '<span class="tag orange">未设置</span>' : '')}
+      </div>
+      <div class="row" style="border:none;padding:5px 0">
+        <span class="row-label">状态</span>
+        <span class="row-value" style="color:var(--text-3)">${esc(h.message || '未探测')}</span>
+        ${h.healthy ? `<button class="btn xs" data-act="ai-test" data-id="${esc(p.id)}">测试对话</button>` : ''}
+      </div>
+      ${models ? `<div class="row" style="border:none;padding:5px 0">
+        <span class="row-label">可选模型</span>
+        <span class="row-value">
+          <select class="select sm" data-act="ai-set-model" data-id="${esc(p.id)}">
+            <option value="">— 选择大模型 —</option>
+            ${models.map(m => `<option value="${esc(m.id)}" ${m.id === p.model ? 'selected' : ''}>${esc(m.id)}</option>`).join('')}
+          </select>
+        </span>
+      </div>` : ''}
+    </div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+function renderAIDialog() {
+  return `<div class="section">
+    <span class="section-icon">💬</span>
+    <span class="section-title">对话测试</span>
+    <span class="section-desc">实测引擎能不能正常回答</span>
+  </div><div class="card">
+    <div class="field">
+      <label class="field-label">测试问题</label>
+      <textarea class="textarea" id="aiTestPrompt" placeholder="例如：用一句话说明你是谁">用一句话介绍你自己</textarea>
+    </div>
+    <div class="field">
+      <label class="field-label">使用引擎</label>
+      <select class="select sm" id="aiTestProvider">
+        ${(State.aiConfig?.providers || []).map(p =>
+          `<option value="${esc(p.id)}">${esc(p.label || p.id)}</option>`).join('')}
+      </select>
+    </div>
+    <button class="btn primary" data-act="ai-send">发送测试</button>
+    <div id="aiTestResult" style="margin-top:14px"></div>
+  </div>`;
+}
+
+function renderAI() {
+  const tabs = [['engines', '引擎管理'], ['test', '对话测试']];
+  let html = `<div style="display:flex;align-items:center;gap:12px;margin-bottom:4px">
+    <div class="segment">`;
+  for (const [id, label] of tabs) {
+    html += `<button class="${State.aiTab === id ? 'on' : ''}" data-act="ai-tab" data-tab="${id}">${label}</button>`;
+  }
+  html += `</div></div>`;
+
+  if (State.aiTab === 'test') return html + renderAIDialog();
+  return html + renderAIEngines();
+}
+
+/* ---------------- 设置页 ---------------- */
+
+function renderSettings() {
+  const S = State.settings;
+  const tabs = [['ai', 'AI 引擎'], ['paths', '资料位置'], ['general', '通用'],
+                ['backup', '备份还原'], ['registry', '注册表'], ['about', '关于']];
+  let html = `<div style="margin-bottom:18px"><div class="segment">`;
+  for (const [id, label] of tabs) {
+    html += `<button class="${State.settingsTab === id ? 'on' : ''}" data-act="set-tab" data-tab="${id}">${label}</button>`;
+  }
+  html += `</div></div>`;
+
+  const tab = State.settingsTab || 'ai';
+
+  if (tab === 'ai') return html + renderAI();
+
+  if (tab === 'paths') {
+    html += `<div class="section">
+      <span class="section-icon">📁</span>
+      <span class="section-title">资料保存位置</span>
+      <span class="section-desc">数据、日志、备份分别存在哪里，可以改</span>
+    </div><div class="card">`;
+    if (!S) {
+      html += `<div class="empty"><span class="loading"></span></div>`;
+    } else {
+      for (const p of S.paths) {
+        html += `<div class="path-card">
+          <div class="path-title">
+            <span>${esc(p.icon)}</span>${esc(p.label)}
+            <span class="tag ${p.exists ? 'green' : 'orange'}" style="margin-left:auto">
+              ${p.exists ? '已就绪' : '未创建'}</span>
+          </div>
+          <div class="path-value">${esc(p.path)}</div>
+          <div class="path-meta">${esc(p.desc)} · ${p.file_count} 个文件 · ${fmtSize(p.size_bytes)}</div>
+          <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+            <button class="btn xs" data-act="reveal" data-path="${esc(p.path)}">在访达中显示</button>
+            <button class="btn xs" data-act="path-edit" data-key="${esc(p.key)}" data-path="${esc(p.path)}">更改位置</button>
+          </div>
+        </div>`;
+      }
+    }
+    return html + `</div>`;
+  }
+
+  if (tab === 'general') {
+    html += `<div class="section">
+      <span class="section-icon">⚙️</span>
+      <span class="section-title">通用设置</span>
+      <span class="section-desc">外观、监控、备份策略</span>
+    </div><div class="card">`;
+    if (S) {
+      for (const s of S.schema) {
+        const val = S.values[s.key];
+        let ctrl = '';
+        if (s.type === 'bool') {
+          ctrl = `<div class="switch ${val ? 'on' : ''}" data-act="set-bool"
+            data-key="${esc(s.key)}" data-value="${val ? 'false' : 'true'}"></div>`;
+        } else if (s.type === 'select') {
+          ctrl = `<select class="select sm" data-act="set-select" data-key="${esc(s.key)}">` +
+            s.options.map(o => `<option value="${esc(o.value)}" ${o.value === val ? 'selected' : ''}>${esc(o.label)}</option>`).join('') +
+            `</select>`;
+        } else if (s.type === 'number') {
+          ctrl = `<select class="select sm" data-act="set-select" data-key="${esc(s.key)}">` +
+            s.options.map(o => `<option value="${o}" ${o === val ? 'selected' : ''}>${o} ${esc(s.unit || '')}</option>`).join('') +
+            `</select>`;
+        }
+        html += `<div class="row">
+          <span class="row-label" style="width:150px">${esc(s.label)}</span>
+          <span class="row-value" style="color:var(--text-3);font-size:12px">${esc(s.desc)}</span>
+          ${ctrl}
+        </div>`;
+      }
+    }
+    /* ★ 氛围切换 —— 只改 L2 品牌色/底色，L1 语义层自动跟随 */
+    html += `<div class="row">
+      <span class="row-label" style="width:150px">氛围</span>
+      <span class="row-value" style="color:var(--text-3);font-size:12px">整体色调：标准 / 暖调 / 冷调 / 霓虹</span>
+      <div class="segment">
+        <button data-act="atmos" data-atmos="std" class="${(document.documentElement.dataset.atmos || 'std') === 'std' ? 'on' : ''}">标准</button>
+        <button data-act="atmos" data-atmos="warm" class="${document.documentElement.dataset.atmos === 'warm' ? 'on' : ''}">暖调</button>
+        <button data-act="atmos" data-atmos="cool" class="${document.documentElement.dataset.atmos === 'cool' ? 'on' : ''}">冷调</button>
+        <button data-act="atmos" data-atmos="neon" class="${document.documentElement.dataset.atmos === 'neon' ? 'on' : ''}">霓虹</button>
+      </div>
+    </div>`;
+    return html + `</div>`;
+  }
+
+  if (tab === 'backup') {
+    html += `<div class="section">
+      <span class="section-icon">💾</span>
+      <span class="section-title">备份与还原</span>
+      <span class="section-desc">注册表 + 数据库 + 配置 + 模块源码</span>
+      <div class="section-action">
+        <button class="btn sm primary" data-act="backup-now">立即备份</button>
+      </div>
+    </div><div class="card">`;
+    if (!State.backups.length) {
+      html += `<div class="empty"><div class="empty-text">还没有备份</div></div>`;
+    } else {
+      for (const b of State.backups.slice(0, 12)) {
+        html += `<div class="backup-item">
+          <span class="backup-name">${esc(b.filename)}</span>
+          <span class="backup-meta">${fmtTime(b.ts)} · ${fmtSize(b.size_bytes)}${b.note ? ' · ' + esc(b.note) : ''}</span>
+          <button class="btn sm" data-act="restore" data-file="${esc(b.filename)}">还原</button>
+          <button class="btn sm danger" data-act="delbackup" data-file="${esc(b.filename)}">删除</button>
+        </div>`;
+      }
+    }
+    return html + `</div>`;
+  }
+
+  if (tab === 'registry') {
+    const reg = State.registry || {};
+    const apps = reg.apps || [];
+    const warnings = reg.warnings || [];
+
+    // ---- 顶部：这个页面是干啥的 ----
+    html += `<div class="section">
+      <span class="section-icon">📋</span>
+      <span class="section-title">应用注册表</span>
+      <span class="section-desc">工作台的「应用清单」</span>
+      <div class="section-action">
+        <button class="btn sm" data-act="reload-reg">重新加载</button>
+        <button class="btn sm" data-act="validate-reg">校验</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="reg-what">
+        <div class="reg-what-title">这一页是什么？</div>
+        <p class="reg-what-p">
+          <b>注册表</b>是工作台的「应用清单」——一份写在
+          <code class="mono">registry.yaml</code> 里的名单，
+          记录了<b>工作台认识哪些应用</b>、每个应用叫什么、在哪个分类、
+          用哪个端口、怎么启动它。
+        </p>
+        <p class="reg-what-p">
+          你在左边看到的每一个应用，都来自这份名单。
+          工作台靠它来决定：<b>卡片怎么排、点开去哪、启停时跑什么命令</b>。
+        </p>
+        <p class="reg-what-p" style="margin-bottom:0">
+          <b>一般不需要你动它。</b>
+          改坏了会影响所有应用的启停 —— 除非你要自己加一个新应用，
+          否则看看下面「有没有问题」就够了。
+        </p>
+      </div>
+      <div class="reg-facts">
+        <div class="reg-fact">
+          <span class="reg-fact-k">清单文件</span>
+          <span class="reg-fact-v mono">${esc(reg.source || 'registry.yaml')}</span>
+        </div>
+        <div class="reg-fact">
+          <span class="reg-fact-k">应用总数</span>
+          <span class="reg-fact-v">${apps.length} 个</span>
+        </div>
+        <div class="reg-fact">
+          <span class="reg-fact-k">清单版本</span>
+          <span class="reg-fact-v">v${esc(reg.version || '1')}</span>
+        </div>
+        <div class="reg-fact">
+          <span class="reg-fact-k">健康状况</span>
+          <span class="reg-fact-v">
+            ${warnings.length
+              ? `<span class="tag orange">${warnings.length} 条警告</span>`
+              : '<span class="tag green">正常</span>'}
+          </span>
+        </div>
+      </div>
+    </div>`;
+
+    // ---- 有没有问题（这是用户真正要看的）----
+    if (warnings.length) {
+      html += `<div class="section">
+        <span class="section-icon">⚠️</span>
+        <span class="section-title">清单里的问题</span>
+        <span class="section-desc">这些会导致应用起不来或显示不对</span>
+      </div><div class="card" style="margin-bottom:16px">`;
+      for (const w of warnings) {
+        html += `<div class="row">
+          <span class="tag orange">警告</span>
+          <span class="row-value">${esc(w)}</span>
+        </div>`;
+      }
+      html += `</div>`;
+    }
+
+    // ---- 按分类看（比一列长名单好读）----
+    const cats = reg.categories || [];
+    const groups = reg.groups || [];
+    for (const g of groups) {
+      const gApps = g.apps || [];
+      if (!gApps.length) continue;
+      const catMeta = cats.find(c => c.id === g.category);
+      html += `<div class="section">
+        <span class="section-icon">${esc(catMeta?.icon || g.icon || '📦')}</span>
+        <span class="section-title">${esc(g.desc || catMeta?.desc || g.category)}</span>
+        <span class="section-desc">${gApps.length} 个应用</span>
+      </div><div class="card" style="margin-bottom:14px">`;
+      for (const a of gApps) {
+        const st = statusOf(a.id);
+        const stateText = {
+          running: '在跑', stopped: '已停', failed: '起不来',
+          degraded: '不响应', unknown: '未知',
+        }[st?.state] || '';
+        const stateCls = st?.state === 'running' ? 'green'
+          : (st?.state === 'failed' || st?.state === 'degraded') ? 'orange' : '';
+        html += `<div class="row reg-row">
+          ${iconHtml(a.id, a.icon)}
+          <span class="reg-row-name">${esc(a.name)}</span>
+          <span class="reg-row-purpose">${esc(a.purpose || a.desc || '')}</span>
+          ${a.port ? `<span class="tag mono">端口 ${a.port}</span>` : '<span class="tag">内置</span>'}
+          ${stateText ? `<span class="tag ${stateCls}">${esc(stateText)}</span>` : ''}
+          <button class="btn sm subtle" data-act="open-detail" data-id="${esc(a.id)}">详情</button>
+        </div>`;
+      }
+      html += `</div>`;
+    }
+
+    // ---- 折叠：想看技术细节的人 ----
+    html += `<details class="reg-raw">
+      <summary>展开技术细节（ID / 类型 / 分类）</summary>
+      <div class="card" style="margin-top:12px">`;
+    for (const a of apps) {
+      const st = statusOf(a.id);
+      html += `<div class="row">
+        ${iconHtml(a.id, a.icon)}
+        <span style="width:132px;flex-shrink:0;font-weight:500">${esc(a.name)}</span>
+        <span class="tag">${esc(KIND_TEXT[a.kind] || a.kind)}</span>
+        <span class="tag">${esc(CATEGORY_TEXT[a.category] || a.category)}</span>
+        ${a.port ? `<span class="row-value mono">端口 ${a.port}</span>` : '<span class="row-value mono">—</span>'}
+        <span class="row-value mono" style="color:var(--text-4);flex-shrink:0">${esc(a.id)}</span>
+        ${st ? `<span class="dot ${esc(st.state)}"></span>` : ''}
+      </div>`;
+    }
+    html += `</div></details>`;
+    return html;
+  }
+
+  // about
+  html += `<div class="section">
+    <span class="section-icon">💻</span>
+    <span class="section-title">系统信息</span>
+  </div><div class="card">`;
+  if (S?.system) {
+    for (const [k, v] of Object.entries(S.system)) {
+      html += `<div class="row"><span class="row-label">${esc(k)}</span>
+        <span class="row-value mono">${esc(v)}</span></div>`;
+    }
+  }
+  if (S?.disk) {
+    for (const [k, v] of Object.entries(S.disk)) {
+      html += `<div class="row"><span class="row-label">磁盘${esc(k)}</span>
+        <span class="row-value mono">${esc(v)}</span></div>`;
+    }
+  }
+  html += `<div class="row"><span class="row-label">界面外观</span><span class="row-value">
+    <div class="segment">
+      <button data-act="theme" data-theme="auto" class="${document.documentElement.dataset.theme === 'auto' ? 'on' : ''}">跟随系统</button>
+      <button data-act="theme" data-theme="light" class="${document.documentElement.dataset.theme === 'light' ? 'on' : ''}">浅色</button>
+      <button data-act="theme" data-theme="dark" class="${document.documentElement.dataset.theme === 'dark' ? 'on' : ''}">深色</button>
+    </div></span></div>`;
+  html += `<div class="row"><span class="row-label">主题色</span><span class="row-value">
+    <div class="segment">
+      <button data-act="accent" data-accent="green" class="${document.documentElement.dataset.accent === 'green' ? 'on' : ''}">微信绿</button>
+      <button data-act="accent" data-accent="cyan" class="${document.documentElement.dataset.accent === 'cyan' ? 'on' : ''}">科技青</button>
+      <button data-act="accent" data-accent="violet" class="${document.documentElement.dataset.accent === 'violet' ? 'on' : ''}">星云紫</button>
+    </div></span></div>`;
+  return html + `</div>`;
+}
+
+/* ---------------- 渲染 ---------------- */
+
+function render() {
+  renderNav();
+  const content = $('#content');
+
+  if (State.loading && !State.status) {
+    $('#viewTitle').textContent = '正在加载';
+    $('#viewDesc').textContent = '';
+    content.innerHTML = skeletonCards(8);
+    return;
+  }
+
+  if (State.view === 'today') {
+    $('#viewTitle').textContent = '今天';
+    $('#viewDesc').textContent = '全部应用一眼看完';
+    content.innerHTML = renderToday();
+  } else if (State.view === 'settings') {
+    $('#viewTitle').textContent = '设置';
+    $('#viewDesc').textContent = 'AI 引擎 · 资料位置 · 备份 · 注册表';
+    content.innerHTML = renderSettings();
+  } else {
+    const g = (State.registry?.groups || []).find(x => x.category === State.view);
+    $('#viewTitle').textContent = CATEGORY_TEXT[State.view] || State.view;
+    $('#viewDesc').textContent = g?.desc || '';
+    content.innerHTML = renderCategory(State.view);
+  }
+
+  $('#navSettings').classList.toggle('active', State.view === 'settings');
+  bindContentEvents();
+  enhanceCards(content);
+}
+
+/* ---------------- 详情浮层 ---------------- */
+
+async function openDetail(appId) {
+  const spec = (State.registry?.apps || []).find(a => a.id === appId);
+  if (!spec) return;
+  State.detailApp = appId;
+
+  $('#detailIcon').innerHTML = iconHtml(spec.id, spec.icon);
+  $('#detailTitle').textContent = spec.name;
+  // 详情面板头部带上这个应用的专属色（用 --app-c，不污染全局 --accent）
+  const th = spec.theme || {};
+  $('#detail').style.setProperty('--app-c', th.accent || '#0E9F5B');
+  $('#detail').style.setProperty('--app-bg1', th.bg1 || 'transparent');
+  $('#detail').style.setProperty('--app-bg2', th.bg2 || 'transparent');
+  $('#detailBody').innerHTML = `<div class="card"><div class="skeleton sk-line w60" style="height:14px"></div>
+    <div class="skeleton sk-line w85" style="margin-top:10px"></div>
+    <div class="skeleton sk-line w40" style="margin-top:10px"></div></div>`;
+  $('#detail').classList.add('open');
+  $('#mask').classList.add('open');
+
+  let st = statusOf(appId);
+  try {
+    st = await api(`/api/status/${encodeURIComponent(appId)}?with_log=true`);
+  } catch (e) { /* 用已有的 */ }
+
+  let log = '';
+  if (st?.kind === 'service') {
+    try {
+      const d = await api(`/api/log/${encodeURIComponent(appId)}?lines=120`);
+      log = d.log || '';
+    } catch (e) { /* 无日志 */ }
+  }
+
+  let html = `<div class="section" style="margin-top:0">
+    <span class="section-icon">📊</span><span class="section-title">运行状态</span>
+  </div><div class="card">
+    <div class="row"><span class="row-label">状态</span><span class="row-value">
+      <span class="dot ${esc(st?.state || 'unknown')}"></span> ${esc(STATE_TEXT[st?.state] || '未知')}
+    </span></div>
+    ${st?.port ? `<div class="row"><span class="row-label">端口</span><span class="row-value mono">${st.port} · ${st.port_state === 'used' ? '占用中' : '空闲'}</span></div>` : ''}
+    ${st?.http_status ? `<div class="row"><span class="row-label">HTTP</span><span class="row-value mono">${st.http_status} · ${st.latency_ms ?? '—'} ms</span></div>` : ''}
+    ${st?.pid ? `<div class="row"><span class="row-label">进程号</span><span class="row-value mono">${st.pid}</span></div>` : ''}
+    ${st?.since ? `<div class="row"><span class="row-label">已运行</span><span class="row-value">${esc(st.since)}</span></div>` : ''}
+    ${st?.message ? `<div class="row"><span class="row-label">提示</span><span class="row-value">${esc(st.message)}</span></div>` : ''}
+  </div>`;
+
+  html += `<div class="section">
+    <span class="section-icon">ℹ️</span><span class="section-title">应用信息</span>
+  </div><div class="card">
+    <div class="row"><span class="row-label">用途</span><span class="row-value">${esc(spec.purpose || '—')}</span></div>
+    <div class="row"><span class="row-label">说明</span><span class="row-value">${esc(spec.desc || '—')}</span></div>
+    <div class="row"><span class="row-label">类型</span><span class="row-value">${esc(KIND_TEXT[spec.kind] || spec.kind)} · ${esc(CATEGORY_TEXT[spec.category] || spec.category)}</span></div>
+    ${spec.version ? `<div class="row"><span class="row-label">版本</span><span class="row-value mono">${esc(spec.version)}</span></div>` : ''}
+    ${spec.dev_date ? `<div class="row"><span class="row-label">开发时间</span><span class="row-value mono">${esc(spec.dev_date)}</span></div>` : ''}
+    <div class="row"><span class="row-label">地址</span><span class="row-value mono">${esc(spec.url || '—')}</span></div>
+    ${spec.stop_hint ? `<div class="row"><span class="row-label">停止方式</span><span class="row-value">${esc(spec.stop_hint)}</span></div>` : ''}
+  </div>`;
+
+  html += `<div class="section">
+    <span class="section-icon">🎛️</span><span class="section-title">操作</span>
+  </div><div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap">
+    ${spec.managed && spec.kind === 'service' ? `
+      <button class="btn primary" data-act="start" data-id="${esc(spec.id)}" data-open="1">▶ 启动并打开</button>
+      <button class="btn danger" data-act="stop" data-id="${esc(spec.id)}">■ 停止</button>
+      <button class="btn" data-act="restart" data-id="${esc(spec.id)}">↻ 重启</button>
+      <button class="btn warn" data-act="repair" data-id="${esc(spec.id)}">🛠 修复</button>
+      <button class="btn subtle" data-act="diagnose" data-id="${esc(spec.id)}">🔍 诊断</button>` : ''}
+    ${spec.url ? `<button class="btn" data-act="stage" data-id="${esc(spec.id)}">⛶ 全屏打开</button>` : ''}
+    ${spec.url ? `<button class="btn" data-act="open" data-id="${esc(spec.id)}">↗ 独立窗口</button>` : ''}
+    <button class="btn subtle" data-act="remove" data-id="${esc(spec.id)}">✕ 从工作台移除</button>
+  </div>
+  <div class="row-hint" style="margin-top:10px;font-size:12px;color:var(--text-3);line-height:1.7">
+    「修复」= 自愈：端口没人就启动；端口在听但不响应就重起；
+    端口被别的程序占着就先清掉再起；一切正常则不动。
+  </div></div>`;
+
+  if (log) {
+    html += `<div class="section">
+      <span class="section-icon">📋</span><span class="section-title">运行日志</span>
+    </div><div class="log-box">${esc(log)}</div>`;
+  }
+
+  $('#detailBody').innerHTML = html;
+  bindContentEvents($('#detailBody'));
+}
+
+function closeDetail() {
+  $('#detail').classList.remove('open');
+  $('#mask').classList.remove('open');
+  State.detailApp = null;
+}
+
+/* ---------------- 服务舞台 ---------------- */
+
+let stageTimer = null;
+let stageLaunchToken = 0;
+
+async function openStage(appId) {
+  const spec = (State.registry?.apps || []).find(a => a.id === appId);
+  if (!spec) return;
+
+  const frame = $('#stageFrame');
+  const loading = $('#stageLoading');
+  const token = ++stageLaunchToken;
+
+  // 舞台立刻打开（不等服务起来）——先给用户反馈
+  $('#stageTitle').textContent = spec.name;
+  $('#stageUrl').textContent = spec.url || '';
+  $('#stageLoadText').textContent = spec.kind === 'service' ? '正在启动服务…' : '正在载入…';
+  $('#stageLoadSub').textContent = spec.url || '';
+  loading.classList.remove('hide');
+  $('#stage').classList.add('open');
+
+  const b = (State.registry?.banners || {})[appId];
+  $('#stageBanner').innerHTML = b ? `<img src="${esc(b)}" alt="">` : '';
+
+  // 先把已知的地址填上，服务已经在跑的话立刻就有画面
+  if (spec.kind !== 'service' && spec.url) {
+    State.stageApp = appId;
+    frame.onload = () => {
+      setTimeout(() => loading.classList.add('hide'), 180);
+      setTimeout(broadcastStageModeNow, 120);
+    };
+    frame.src = spec.url;
+  }
+
+  // 启动服务（可能耗时，不阻塞界面）
+  if (spec.kind === 'service') {
+    try {
+      const r = await api(`/api/apps/${encodeURIComponent(appId)}/launch`, {
+        method: 'POST', body: { timeout: 50 },
+      });
+      if (token !== stageLaunchToken) return;   // 用户已经切走了
+      if (!r.ok) {
+        $('#stageLoadText').textContent = '服务启动失败';
+        $('#stageLoadSub').textContent = r.message || r.state || '';
+        toast(`${spec.name} 启动失败`, 'err');
+        return;
+      }
+      State.stageApp = appId;
+      $('#stageUrl').textContent = r.url || spec.url;
+      frame.onload = () => {
+        setTimeout(() => loading.classList.add('hide'), 180);
+        // 模块加载完成后同步一次舞台模式（主题可能在加载期间变过）
+        setTimeout(broadcastStageModeNow, 120);
+      };
+      frame.src = r.url || spec.url;
+    } catch (e) {
+      if (token !== stageLaunchToken) return;
+      $('#stageLoadText').textContent = '启动出错';
+      $('#stageLoadSub').textContent = e.message;
+      toast('启动失败：' + e.message, 'err');
+      return;
+    }
+  }
+
+  // 兜底：8 秒后无论如何撤掉遮罩
+  if (stageTimer) clearTimeout(stageTimer);
+  stageTimer = setTimeout(() => loading.classList.add('hide'), 8000);
+}
+
+function closeStage() {
+  stageLaunchToken++;            // 让在途的启动请求作废
+  $('#stage').classList.remove('open');
+  $('#stageFrame').src = 'about:blank';
+  $('#stageLoading').classList.add('hide');
+  State.stageApp = null;
+}
+
+function reloadStage() {
+  const url = $('#stageUrl').textContent;
+  if (!url || url === '—') return;
+  const loading = $('#stageLoading');
+  loading.classList.remove('hide');
+  $('#stageLoadText').textContent = '正在重新加载…';
+  $('#stageFrame').src = 'about:blank';
+  setTimeout(() => { $('#stageFrame').src = url; }, 150);
+}
+
+/* ---------------- 动作 ---------------- */
+
+/* ★ 启动后可选择「顺便打开」。
+   用户点「启动」的预期是「我要用这个 app」，
+   只在后台起进程、界面毫无变化 → 体验上等于「点了没反应」。
+   openAfter=true 时：启动成功 → 直接开舞台。 */
+async function startApp(id, openAfter = false) {
+  State.busy.add(id); render();
+  try {
+    const r = await api(`/api/apps/${encodeURIComponent(id)}/start`, { method: 'POST', body: { timeout: 50 } });
+    if (r.state === 'running') toast(`${r.name} 已启动`, 'ok');
+    else if (r.state === 'failed') toast(`${r.name} 启动失败：${r.message || '看详情里的日志'}`, 'err');
+    else toast(`${r.name}：${r.message || r.state}`);
+  } catch (e) {
+    toast('启动失败：' + e.message, 'err');
+  } finally {
+    State.busy.delete(id);
+    await refresh();
+    if (State.detailApp === id) openDetail(id);
+    // ★ 启动成功 → 关掉详情面板、打开舞台（用户就想进去用）
+    if (openAfter) {
+      // ★ 用 appStatus() 取状态（State.apps 不存在，状态在 State.status.apps）
+      const st = appStatus(id);
+      if (st && st.state === 'running') {
+        closeDetail();
+        await openStage(id);
+      }
+    }
+  }
+}
+
+async function stopApp(id) {
+  State.busy.add(id); render();
+  try {
+    const r = await api(`/api/apps/${encodeURIComponent(id)}/stop`, { method: 'POST' });
+    if (r.state === 'running') toast(`${r.name} 未停止——${r.message || '可能不是工作台启动的'}`, 'err');
+    else toast(`${r.name} 已停止`, 'ok');
+  } catch (e) {
+    toast('停止失败：' + e.message, 'err');
+  } finally {
+    State.busy.delete(id);
+    await refresh();
+    if (State.detailApp === id) openDetail(id);
+  }
+}
+
+async function restartApp(id) {
+  State.busy.add(id); render();
+  try {
+    const r = await api(`/api/apps/${encodeURIComponent(id)}/restart`, { method: 'POST', body: { timeout: 50 } });
+    toast(r.state === 'running' ? `${r.name} 已重启` : `${r.name}：${r.message || r.state}`,
+      r.state === 'running' ? 'ok' : 'err');
+  } catch (e) {
+    toast('重启失败：' + e.message, 'err');
+  } finally {
+    State.busy.delete(id);
+    await refresh();
+    if (State.detailApp === id) openDetail(id);
+  }
+}
+
+/* 修复：自愈。端口没人就启动；端口在听但不响应就重起；
+   端口被别的程序占着就清掉再起；一切正常则不动。 */
+async function repairApp(id) {
+  State.busy.add(id); render();
+  try {
+    const r = await api(`/api/apps/${encodeURIComponent(id)}/repair`, { method: 'POST', body: { timeout: 50 } });
+    if (r.state === 'running') {
+      const note = r.message && r.message !== '已修复' ? `（${r.message}）` : '';
+      toast(`${r.name} 修复完成${note}`, 'ok');
+    } else {
+      toast(`${r.name} 修复未成功：${r.message || r.state}`, 'err');
+    }
+  } catch (e) {
+    toast('修复失败：' + e.message, 'err');
+  } finally {
+    State.busy.delete(id);
+    await refresh();
+    if (State.detailApp === id) openDetail(id);
+  }
+}
+
+/* 诊断：把「为什么起不来」摊开成可执行的下一步。 */
+async function diagnoseApp(id) {
+  State.busy.add(id); render();
+  try {
+    const d = await api(`/api/apps/${encodeURIComponent(id)}/diagnose`);
+    const lines = [];
+    const st = d.app || {};
+    lines.push(`状态：${st.state || '—'}${st.message ? ' · ' + st.message : ''}`);
+    if (d.port) lines.push(`端口：${d.port}（${st.port_state === 'used' ? '已被占用' : '空闲'}）`);
+    if (d.command && d.command.length) lines.push('启动命令：' + d.command.join(' '));
+    for (const b of (d.blockers || [])) {
+      lines.push(`占用进程 pid ${b.pid}：${b.cmd || '（未知）'}`);
+      lines.push(`  → ${b.action}`);
+    }
+    for (const s of (d.steps || [])) lines.push('⚠ ' + s);
+    const log = (d.log_tail || '').trim();
+    if (log) lines.push('—— 日志尾部 ——\n' + log.split('\n').slice(-12).join('\n'));
+
+    const html = `
+      <div class="section"><span class="section-icon">🔍</span><span class="section-title">诊断结果</span></div>
+      <div class="card"><div class="log-box" style="white-space:pre-wrap">${esc(lines.join('\n') || '没有可报告的问题')}</div></div>`;
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    const body = $('#detailBody');
+    body.insertBefore(box, body.firstChild);
+    toast('诊断完成', 'ok');
+  } catch (e) {
+    toast('诊断失败：' + e.message, 'err');
+  } finally {
+    State.busy.delete(id);
+    render();
+  }
+}
+
+async function openApp(id) {
+  try {
+    await api(`/api/apps/${encodeURIComponent(id)}/open`, { method: 'POST' });
+  } catch (e) {
+    const spec = (State.registry?.apps || []).find(a => a.id === id);
+    if (spec?.url) window.open(spec.url, '_blank');
+    else toast('打不开：' + e.message, 'err');
+  }
+}
+
+async function startAll() {
+  const btn = $('#btnStartAll');
+  btn.disabled = true;
+  btn.innerHTML = '启动中…';
+  try {
+    const r = await api('/api/apps/start-all', { method: 'POST', body: { timeout: 50 } });
+    const ok = r.apps.filter(a => a.state === 'running').length;
+    const bad = r.apps.filter(a => a.state === 'failed');
+    if (bad.length) {
+      toast(`${ok} 个启动成功，${bad.length} 个失败：${bad.map(b => b.name).join('、')}`, 'err');
+    } else {
+      toast(`${ok} 个服务已启动`, 'ok');
+    }
+  } catch (e) {
+    toast('启动失败：' + e.message, 'err');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '▶ 一键全启';
+    await refresh();
+  }
+}
+
+async function stopAll() {
+  try {
+    await api('/api/apps/stop-all', { method: 'POST' });
+    toast('已全部停止', 'ok');
+  } catch (e) {
+    toast('停止失败：' + e.message, 'err');
+  }
+  await refresh();
+}
+
+/* 一键修复：所有服务并发自愈。
+   覆盖：没起→起；半死不活→重起；端口被别人占→清掉再起；正常→不动。 */async function repairAll() {
+  toast('正在修复所有服务…');
+  try {
+    const r = await api('/api/apps/repair-all', { method: 'POST', body: { timeout: 50 } });
+    const apps = r.apps || [];
+    const ok = apps.filter(a => a.state === 'running').length;
+    const bad = apps.filter(a => a.state !== 'running');
+    if (bad.length) {
+      toast(`${ok} 个正常，${bad.length} 个仍有问题：${bad.map(b => b.name + '（' + (b.message || b.state) + '）').join('、')}`, 'err');
+    } else {
+      toast(`${ok} 个服务全部正常`, 'ok');
+    }
+  } catch (e) {
+    toast('修复失败：' + e.message, 'err');
+  }
+  await refresh();
+}
+
+async function startGroup(cat) {
+  const group = (State.registry?.groups || []).find(g => g.category === cat);
+  if (!group) return;
+  const ids = group.apps.filter(a => a.kind === 'service' && a.managed).map(a => a.id);
+  if (!ids.length) { toast('本组没有可启动的服务'); return; }
+  toast(`正在启动 ${ids.length} 个服务…`);
+  for (const id of ids) {
+    State.busy.add(id);
+    render();
+    await startApp(id);
+  }
+}
+
+/* 校验注册表：检查清单文件本身有没有语法/字段问题。 */
+async function validateRegistry() {
+  try {
+    const r = await api('/api/registry/validate', { method: 'POST' });
+    if (r.ok) {
+      const w = (r.warnings || []).length;
+      toast(w ? `校验通过，但有 ${w} 条警告` : `校验通过：${r.apps} 个应用都正常`, w ? 'warn' : 'ok');
+    } else {
+      toast('校验未通过：' + (r.error || '未知问题'), 'err');
+    }
+  } catch (e) {
+    toast('校验失败：' + e.message, 'err');
+  }
+  await refresh();
+}
+
+/* 重新加载注册表：从 registry.yaml 重新读一遍，丢弃内存里的旧版本。 */
+async function reloadRegistry() {
+  try {
+    const r = await api('/api/registry/reload', { method: 'POST' });
+    if (r.ok !== false) {
+      // 后端返回的是**数量**（apps: 8），不是数组
+      const n = Array.isArray(r.apps) ? r.apps.length : (r.apps || 0);
+      toast(`已重新加载：${n} 个应用`, 'ok');
+      State.registry = await api('/api/registry');
+      render();
+    } else {
+      toast('重新加载失败：' + (r.error || '未知问题'), 'err');
+    }
+  } catch (e) {
+    toast('重新加载失败：' + e.message, 'err');
+  }
+  await refresh();
+}
+
+async function doBackup() {
+  try {
+    const r = await api('/api/backup/create', { method: 'POST', body: { note: '手动备份' } });
+    toast(`备份完成：${r.filename}（${fmtSize(r.size_bytes)}）`, 'ok');
+    await loadBackups();
+    render();
+  } catch (e) {
+    toast('备份失败：' + e.message, 'err');
+  }
+}
+
+async function doRestore(filename) {
+  if (!confirm(`确定用 ${filename} 还原？\n当前状态会先自动存一份回滚快照。`)) return;
+  try {
+    const r = await api(`/api/backup/${encodeURIComponent(filename)}/restore`, { method: 'POST' });
+    toast(`已还原：${r.restored.join('、')}`, 'ok');
+    await refreshAll();
+  } catch (e) {
+    toast('还原失败：' + e.message, 'err');
+  }
+}
+
+async function doDeleteBackup(filename) {
+  if (!confirm(`删除备份 ${filename}？`)) return;
+  try {
+    await api(`/api/backup/${encodeURIComponent(filename)}`, { method: 'DELETE' });
+    toast('已删除');
+    await loadBackups();
+    render();
+  } catch (e) {
+    toast('删除失败：' + e.message, 'err');
+  }
+}
+
+async function setSetting(key, value) {
+  try {
+    await api('/api/settings', { method: 'PUT', body: { key, value } });
+    if (key === 'appearance.theme') setTheme(value, true);
+    if (key === 'appearance.accent') setAccent(value, true);
+    if (key === 'monitor.interval') restartPolling();
+    toast('已保存');
+  } catch (e) {
+    toast('保存失败：' + e.message, 'err');
+  }
+  await loadSettings();
+  render();
+}
+
+async function editPath(key, current) {
+  const v = prompt('输入新的保存位置（可留空用默认值）：', current);
+  if (v === null) return;
+  try {
+    await api('/api/paths', { method: 'PUT', body: { key, value: v.trim() } });
+    toast('位置已更改');
+    await loadSettings();
+    render();
+  } catch (e) {
+    toast('更改失败：' + e.message, 'err');
+  }
+}
+
+function setTheme(mode, silent) {
+  document.documentElement.dataset.theme = mode;
+  try { localStorage.setItem('aihub-theme', mode); } catch (e) { /* 无痕 */ }
+  applyHubBackdropTheme();          // ★ 背景要跟着主题走
+  document.dispatchEvent(new CustomEvent('themechange'));
+  if (!silent) { toast('外观已切换'); render(); }
+}
+
+function setAccent(color, silent) {
+  document.documentElement.dataset.accent = color;
+  try { localStorage.setItem('aihub-accent', color); } catch (e) { /* 无痕 */ }
+  document.dispatchEvent(new CustomEvent('themechange'));
+  if (!silent) { toast('主题色已切换'); render(); }
+}
+
+/* ---------------- AI 引擎维护动作 ---------------- */
+
+function engineDialog(title, p, fields) {
+  // 用一个轻量浮层做表单
+  const id = document.createElement('div');
+  id.id = 'engineDialog';
+  id.style.cssText = `position:fixed;inset:0;z-index:400;display:none;
+    align-items:center;justify-content:center;background:rgba(10,14,20,.45);
+    backdrop-filter:blur(6px)`;
+  id.innerHTML = `
+    <div style="width:460px;max-width:92vw;max-height:86vh;overflow:auto;
+      background:var(--glass-3);backdrop-filter:var(--blur);
+      border:1px solid var(--glass-border);border-radius:var(--radius-lg);
+      box-shadow:var(--shadow-4);padding:24px">
+      <div style="font-size:15px;font-weight:680;margin-bottom:18px">${esc(title)}</div>
+      ${fields}
+      <div style="display:flex;gap:9px;justify-content:flex-end;margin-top:20px">
+        <button class="btn" data-dlg="cancel">取消</button>
+        <button class="btn primary" data-dlg="ok">确定</button>
+      </div>
+    </div>`;
+  document.body.appendChild(id);
+  id.style.display = 'flex';
+  id.querySelector('[data-dlg="cancel"]').onclick = () => id.remove();
+  id.querySelector('[data-dlg="ok"]').onclick = () => {
+    const out = {};
+    id.querySelectorAll('[data-f]').forEach(el => {
+      out[el.dataset.f] = el.type === 'number' ? Number(el.value) : el.value;
+    });
+    id.remove();
+    onDialogOK(out);
+  };
+  return id;
+}
+
+async function aiAddDialog() {
+  const types = Object.entries(State.aiTypes || {});
+  const id = engineDialog('新增 AI 引擎', null, `
+    <div class="field"><label class="field-label">引擎标识（英文，唯一）</label>
+      <input class="input" data-f="id" placeholder="例如 my-engine"></div>
+    <div class="field"><label class="field-label">显示名</label>
+      <input class="input" data-f="label" placeholder="例如 我的引擎"></div>
+    <div class="field"><label class="field-label">类型</label>
+      <select class="select" data-f="type">
+        ${types.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}
+      </select></div>
+    <div class="field"><label class="field-label">接口地址</label>
+      <input class="input" data-f="base_url" placeholder="http://127.0.0.1:1235/v1"></div>
+    <div class="field"><label class="field-label">默认模型（可留空）</label>
+      <input class="input" data-f="model" placeholder="例如 qwen3.5-9b"></div>
+    <div class="field"><label class="field-label">密钥环境变量名（可留空）</label>
+      <input class="input" data-f="api_key_env" placeholder="例如 MINIMAX_API_KEY">
+      <div class="field-hint">只填变量名，不填密钥本身。填了就从环境变量读。</div></div>
+    <div class="field"><label class="field-label">优先级（小的先用）</label>
+      <input class="input" type="number" data-f="priority" value="10"></div>
+  `);
+  id.onDialogOK = async (out) => {
+    try {
+      await api('/api/ai/providers', { method: 'POST', body: out });
+      toast('引擎已添加', 'ok');
+      await loadAI(); render();
+    } catch (e) { toast('添加失败：' + e.message, 'err'); }
+  };
+}
+
+async function aiEditDialog(pid) {
+  const p = (State.aiConfig?.providers || []).find(x => x.id === pid);
+  if (!p) return;
+  const types = Object.entries(State.aiTypes || {});
+  const id = engineDialog(`编辑 ${p.label || p.id}`, p, `
+    <div class="field"><label class="field-label">显示名</label>
+      <input class="input" data-f="label" value="${esc(p.label || '')}"></div>
+    <div class="field"><label class="field-label">类型</label>
+      <select class="select" data-f="type">
+        ${types.map(([v, l]) => `<option value="${esc(v)}" ${v === p.type ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+      </select></div>
+    <div class="field"><label class="field-label">接口地址</label>
+      <input class="input" data-f="base_url" value="${esc(p.base_url || '')}"></div>
+    <div class="field"><label class="field-label">默认模型</label>
+      <input class="input" data-f="model" value="${esc(p.model || '')}"></div>
+    <div class="field"><label class="field-label">密钥环境变量名</label>
+      <input class="input" data-f="api_key_env" value="${esc(p.api_key_env || '')}"></div>
+    <div class="field"><label class="field-label">优先级</label>
+      <input class="input" type="number" data-f="priority" value="${esc(p.priority)}"></div>
+    <div class="field"><label class="field-label">超时（秒）</label>
+      <input class="input" type="number" data-f="timeout" value="${esc(p.timeout || 120)}"></div>
+  `);
+  id.onDialogOK = async (out) => {
+    try {
+      await api(`/api/ai/providers/${encodeURIComponent(pid)}`, { method: 'PATCH', body: out });
+      toast('已保存', 'ok');
+      await loadAI(); render();
+    } catch (e) { toast('保存失败：' + e.message, 'err'); }
+  };
+}
+
+async function aiDelete(pid) {
+  if (!confirm(`确定删除引擎「${pid}」？`)) return;
+  try {
+    await api(`/api/ai/providers/${encodeURIComponent(pid)}`, { method: 'DELETE' });
+    toast('已删除', 'ok');
+    await loadAI(); render();
+  } catch (e) { toast('删除失败：' + e.message, 'err'); }
+}
+
+/* ---------------- 移除应用 / 撤销 ---------------- */
+
+/** 最近一次可撤销的移除（内存态，刷新页面就没了 —— 后端仍有备份档） */
+let lastRemoved = null;
+let undoTimer = null;
+
+/**
+ * 移除确认框。
+ * 两个选项：
+ *   - 仅从工作台移除（推荐）：注册表里摘掉，磁盘文件留着
+ *   - 同时删除磁盘文件（危险）：真删文件，要二次确认
+ */
+function removeDialog(appId, detail) {
+  const name = detail?.name || appId;
+  const path = detail?.path || '';
+  const hasPath = !!(detail && detail.path_exists && path);
+  const running = detail?.state === 'running';
+
+  const dlg = document.createElement('div');
+  dlg.id = 'removeDialog';
+  dlg.className = 'rm-dlg-mask';
+  dlg.innerHTML = `
+    <div class="rm-dlg" role="dialog" aria-modal="true" aria-label="移除应用">
+      <div class="rm-dlg-head">
+        <span class="rm-dlg-icon">🗑️</span>
+        <div>
+          <div class="rm-dlg-title">移除「${esc(name)}」</div>
+          <div class="rm-dlg-sub">从工作台清单里拿掉这个应用</div>
+        </div>
+      </div>
+
+      <div class="rm-dlg-body">
+        <div class="rm-dlg-note">
+          ${running ? '这个应用现在正在运行，会先把它停掉。' : '这个应用现在没有在运行。'}
+          ${hasPath ? `磁盘上的文件会保留在 <code>${esc(path)}</code>。` : ''}
+        </div>
+
+        <label class="rm-opt rm-opt-safe">
+          <input type="radio" name="rm-mode" value="keep" checked>
+          <div class="rm-opt-main">
+            <div class="rm-opt-title">仅从工作台移除<span class="rm-tag">推荐</span></div>
+            <div class="rm-opt-desc">
+              ${hasPath ? `文件保留在 ${esc(path)}，以后想用再放回来。` : '以后想用再放回来。'}
+            </div>
+          </div>
+        </label>
+
+        <label class="rm-opt rm-opt-danger">
+          <input type="radio" name="rm-mode" value="purge">
+          <div class="rm-opt-main">
+            <div class="rm-opt-title">同时删除磁盘文件</div>
+            <div class="rm-opt-desc">
+              ${hasPath
+                ? `<code>${esc(path)}</code> 会被<b>永久删除</b>，找不回来。`
+                : '磁盘上已经没有这个文件了。'}
+            </div>
+          </div>
+        </label>
+
+        <div class="rm-dlg-warn" hidden>
+          ⚠️ 再确认一次：下面这个文件夹会被<b>永久删除</b>，无法撤销。
+          <div class="rm-warn-path">${esc(path)}</div>
+        </div>
+      </div>
+
+      <div class="rm-dlg-foot">
+        <button class="btn" data-rm="cancel">取消</button>
+        <button class="btn danger" data-rm="ok">移除</button>
+      </div>
+    </div>`;
+  document.body.appendChild(dlg);
+  dlg.style.display = 'flex';
+
+  const warn = dlg.querySelector('.rm-dlg-warn');
+  const okBtn = dlg.querySelector('[data-rm="ok"]');
+
+  // 选了「删除磁盘文件」→ 露出二次确认条，并把按钮变成危险措辞
+  dlg.querySelectorAll('input[name="rm-mode"]').forEach(radio => {
+    radio.onchange = () => {
+      const purge = radio.value === 'purge' && radio.checked;
+      warn.hidden = !purge;
+      okBtn.textContent = purge ? '永久删除并移除' : '移除';
+      okBtn.classList.toggle('danger', true);
+    };
+  });
+
+  dlg.querySelector('[data-rm="cancel"]').onclick = () => dlg.remove();
+
+  // 点遮罩空白处也关掉
+  dlg.onclick = (ev) => { if (ev.target === dlg) dlg.remove(); };
+
+  dlg.querySelector('[data-rm="ok"]').onclick = async () => {
+    const purge = dlg.querySelector('input[name="rm-mode"]:checked')?.value === 'purge';
+    okBtn.disabled = true;
+    okBtn.textContent = '处理中…';
+    dlg.remove();
+    await doRemove(appId, purge);
+  };
+
+  return dlg;
+}
+
+/** 真正执行移除：调后端 → 刷新列表 → 弹撤销条 */
+async function doRemove(appId, purge) {
+  try {
+    const r = await api(`/api/apps/${encodeURIComponent(appId)}/remove${purge ? '?purge=true' : ''}`,
+      { method: 'POST' });
+    lastRemoved = { id: appId, name: r.name, path: r.path, purged: !!r.purged };
+    await Promise.all([loadRegistry(), loadStatus(), loadEvents()]);
+    render();
+    showUndo(r);
+  } catch (e) {
+    toast('移除失败：' + e.message, 'err');
+  }
+}
+
+/** 底部撤销条：10 秒内可以把应用放回去 */
+function showUndo(r) {
+  if (undoTimer) clearTimeout(undoTimer);
+  const old = document.getElementById('undoBar');
+  if (old) old.remove();
+
+  const bar = document.createElement('div');
+  bar.id = 'undoBar';
+  bar.className = 'undo-bar';
+
+  const canUndo = !r.purged;   // 删了磁盘文件就没法「原样」撤销了
+  bar.innerHTML = `
+    <span class="undo-text">
+      <b>已移除 ${esc(r.name)}</b>
+      <span class="undo-sub">${r.purged
+        ? '磁盘文件也已删除'
+        : `文件保留在 ${esc(r.path || '—')}`}</span>
+    </span>
+    ${canUndo ? '<button class="btn sm undo-btn" data-undo="yes">撤销</button>' : ''}
+    <button class="btn sm ghost undo-close" data-undo="no">知道了</button>`;
+  document.body.appendChild(bar);
+  requestAnimationFrame(() => bar.classList.add('show'));
+
+  bar.querySelector('[data-undo="yes"]')?.addEventListener('click', async () => {
+    bar.remove();
+    if (undoTimer) clearTimeout(undoTimer);
+    try {
+      await api(`/api/apps/${encodeURIComponent(r.id)}/restore`, { method: 'POST' });
+      await Promise.all([loadRegistry(), loadStatus(), loadEvents()]);
+      render();
+      toast(`已把「${r.name}」放回工作台`, 'ok');
+    } catch (e) {
+      toast('撤销失败：' + e.message, 'err');
+    }
+  });
+  bar.querySelector('[data-undo="no"]').addEventListener('click', () => {
+    bar.classList.remove('show');
+    setTimeout(() => bar.remove(), 300);
+  });
+
+  undoTimer = setTimeout(() => {
+    bar.classList.remove('show');
+    setTimeout(() => bar.remove(), 300);
+  }, 10000);
+}
+
+/** 点卡片上的「移除」 */
+async function removeApp(appId) {
+  let detail = null;
+  try {
+    detail = await api(`/api/apps/${encodeURIComponent(appId)}`);
+  } catch (e) {
+    detail = null;
+  }
+  const spec = (State.registry?.apps || []).find(x => x.id === appId);
+  removeDialog(appId, {
+    name: detail?.app?.name || spec?.name || appId,
+    path: detail?.path || spec?.path || '',
+    path_exists: detail ? detail.path_exists : true,
+    state: detail?.state || statusOf(appId)?.state || 'unknown',
+  });
+}
+
+async function aiSetDefault(pid) {
+  try {
+    await api(`/api/ai/providers/${encodeURIComponent(pid)}/route`, { method: 'POST' });
+    toast('已设为默认引擎', 'ok');
+    await loadAI(); render();
+  } catch (e) { toast('设置失败：' + e.message, 'err'); }
+}
+
+async function aiLoadModels(pid) {
+  toast('正在获取模型列表…');
+  try {
+    const d = await api(`/api/ai/models/${encodeURIComponent(pid)}`);
+    const models = d.models || [];
+    if (!models.length) { toast('这个引擎没有可用模型', 'err'); return; }
+    // 把列表挂到内存里，重渲染时展开
+    const cfg = State.aiConfig;
+    const p = (cfg.providers || []).find(x => x.id === pid);
+    if (p) p.__models = models;
+    render();
+    toast(`找到 ${models.length} 个模型`, 'ok');
+  } catch (e) {
+    toast('获取失败：' + e.message, 'err');
+  }
+}
+
+async function aiSetModel(pid, model) {
+  if (!model) return;
+  try {
+    await api(`/api/ai/providers/${encodeURIComponent(pid)}/model`, {
+      method: 'POST', body: { model },
+    });
+    toast(`默认模型改为 ${model}`, 'ok');
+    await loadAI(); render();
+  } catch (e) { toast('设置失败：' + e.message, 'err'); }
+}
+
+async function aiTestChat() {
+  const prompt = $('#aiTestPrompt')?.value?.trim();
+  const pid = $('#aiTestProvider')?.value;
+  if (!prompt) { toast('先写个问题', 'err'); return; }
+  const box = $('#aiTestResult');
+  box.innerHTML = `<div class="skeleton sk-line w85" style="height:14px"></div>
+    <div class="skeleton sk-line w60" style="margin-top:10px"></div>`;
+  try {
+    const r = await api('/api/ai/chat', {
+      method: 'POST',
+      body: { messages: [{ role: 'user', content: prompt }], provider_id: pid || null },
+    });
+    box.innerHTML = `<div class="log-box" style="max-height:320px">${esc(r.text)}</div>
+      <div style="font-size:11px;color:var(--text-4);margin-top:8px;font-family:var(--mono)">
+        ${esc(r.provider)} / ${esc(r.model)} · ${r.latency_ms} ms${r.degraded ? ' · 已降级' : ''}</div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="log-box" style="color:var(--red)">${esc(e.message)}</div>`;
+  }
+}
+
+/* ---------------- 事件绑定 ---------------- */
+
+function bindContentEvents(root = document) {
+  $$('[data-act]', root).forEach(el => {
+    el.onclick = (ev) => {
+      ev.stopPropagation();
+      const act = el.dataset.act;
+      const id = el.dataset.id;
+      const file = el.dataset.file;
+      const path = el.dataset.path;
+      switch (act) {
+        case 'start': startApp(id, el.dataset.open === '1'); break;
+        case 'stop': stopApp(id); break;
+        case 'remove': removeApp(id); break;
+        case 'open-detail': openDetail(id); break;
+        case 'toggle-fold':
+          if (State.collapsed.has(el.dataset.fold)) State.collapsed.delete(el.dataset.fold);
+          else State.collapsed.add(el.dataset.fold);
+          render();
+          break;
+        case 'restart': restartApp(id); break;
+        case 'repair': repairApp(id); break;
+        case 'diagnose': diagnoseApp(id); break;
+        case 'open': openApp(id); break;
+        case 'stage': openStage(id); break;
+        case 'start-all': startAll(); break;
+        case 'stop-all': stopAll(); break;
+        case 'repair-all': repairAll(); break;
+        case 'start-group': startGroup(el.dataset.cat); break;
+        case 'restore': doRestore(file); break;
+        case 'delbackup': doDeleteBackup(file); break;
+        case 'backup-now': doBackup(); break;
+        case 'validate-reg': validateRegistry(); break;
+        case 'reload-reg': reloadRegistry(); break;
+        case 'theme': setTheme(el.dataset.theme); break;
+        case 'atmos':
+          if (window.V5Theme && window.V5Theme.setAtmos) {
+            window.V5Theme.setAtmos(el.dataset.atmos);
+            toast('氛围已切换');
+            render();
+          }
+          break;
+        case 'accent': setAccent(el.dataset.accent); break;
+        case 'set-bool': setSetting(el.dataset.key, el.dataset.value === 'true'); break;
+        case 'path-edit': editPath(el.dataset.key, path); break;
+        case 'reveal':
+          api('/api/paths/reveal', { method: 'POST', body: { path } })
+            .then(() => toast('已在访达中显示'))
+            .catch(e => toast('打不开：' + e.message, 'err'));
+          break;
+        case 'set-tab': State.settingsTab = el.dataset.tab; render(); break;
+        case 'ai-tab': State.aiTab = el.dataset.tab; render(); break;
+        case 'ai-add': aiAddDialog(); break;
+        case 'ai-edit': aiEditDialog(id); break;
+        case 'ai-del': aiDelete(id); break;
+        case 'ai-default': aiSetDefault(id); break;
+        case 'ai-models': aiLoadModels(id); break;
+        case 'ai-test': aiTestChat(); break;
+        case 'ai-send': aiTestChat(); break;
+      }
+    };
+  });
+
+  $$('select[data-act="set-select"]', root).forEach(el => {
+    el.onchange = () => {
+      const raw = el.value;
+      const num = Number(raw);
+      setSetting(el.dataset.key, isNaN(num) ? raw : num);
+    };
+  });
+
+  $$('select[data-act="ai-set-model"]', root).forEach(el => {
+    el.onchange = () => aiSetModel(el.dataset.id, el.value);
+  });
+
+  $$('.app-card[data-app]', root).forEach(el => {
+    el.onclick = (ev) => {
+      if (ev.target.closest('button')) return;
+      openDetail(el.dataset.app);
+    };
+  });
+}
+
+function switchView(v) {
+  State.view = v;
+  if (v === 'settings' && !State.settingsTab) State.settingsTab = 'ai';
+  render();
+  if (v === 'settings') {
+    Promise.all([loadBackups(), loadAI(), loadSettings()]).then(render);
+  }
+}
+
+/* ---------------- 刷新 ---------------- */
+
+async function refreshAll() {
+  await Promise.all([loadRegistry(), loadStatus(), loadEvents()]);
+  render();
+}
+
+async function refresh() {
+  try {
+    await Promise.all([loadStatus(), loadEvents()]);
+    render();
+  } catch (e) { /* 静默 */ }
+}
+
+function restartPolling() {
+  if (State.pollTimer) clearInterval(State.pollTimer);
+  const iv = Number(State.settings?.values?.['monitor.interval'] || 8);
+  if (State.settings?.values?.['monitor.auto'] === false) return;
+  State.pollTimer = setInterval(refresh, Math.max(3, iv) * 1000);
+}
+
+/* ---------------- 启动 ---------------- */
+
+function initTheme() {
+  let t = 'auto', a = 'green';
+  try {
+    // ★ 默认 dark —— 工作台是「背景大图 + 毛玻璃」体系，为暗色设计。
+    //   'auto' 跟随系统，macOS 默认浅色会把大图洗白。
+    t = localStorage.getItem('aihub-theme') || 'dark';
+    a = localStorage.getItem('aihub-accent') || 'green';
+  } catch (e) { /* 无痕 */ }
+  document.documentElement.dataset.theme = t;
+  document.documentElement.dataset.accent = a;
+
+  // ★ v5 有高清背景大图 —— 浅色主题会把毛玻璃洗白，图也几乎看不见。
+  //   背景图存在时强制暗色；用户手动选了 light 也不强行改主题变量，
+  //   只把 .v5-backdrop 的压暗层切到适合暗色的方案。
+  if (document.querySelector('.v5-backdrop')) {
+    document.documentElement.dataset.v5bg = '1';
+  }
+}
+
+/* ============================================================
+   v5 · 主程序高清背景
+   —— 一张抽象的「智能工作台」氛围图，叠在所有内容之下
+   —— 卡片、粒子、玻璃都浮在它上面，产生纵深
+   ============================================================ */
+/* ============================================================
+   v5 · 主程序背景（主题感知）
+   —— 暗色：图压得暗，让玻璃和文字浮起来
+   —— 亮色：图要「退到纸后面」—— 提亮 + 加白纱 + 降饱和，
+            否则深色大图配浅色玻璃 = 灰蒙蒙一片
+   ============================================================ */
+function applyHubBackdropTheme() {
+  const bd = document.getElementById('hubBackdrop');
+  if (!bd) return;
+  const t = document.documentElement.dataset.theme;
+  const light = t === 'light' ||
+    (t === 'auto' && window.matchMedia('(prefers-color-scheme: light)').matches);
+  if (light) {
+    bd.style.setProperty('--v5-bright', '1.28');
+    bd.style.setProperty('--v5-sat', '0.34');
+    bd.style.setProperty('--v5-scrim', '0.10');
+  } else {
+    bd.style.setProperty('--v5-bright', '0.80');
+    bd.style.setProperty('--v5-sat', '0.68');
+    bd.style.setProperty('--v5-scrim', '0.46');
+  }
+  broadcastStageMode(light);
+}
+
+/* ============================================================
+   ★ 舞台模式广播（方案 A）
+   —— 工作台亮色时，iframe 里的模块不去大图、改纯深底 + 卡片玻璃。
+   —— 浅色玻璃 + 深色大图 = 灰蒙蒙，所以宁可去大图也不硬凑浅色。
+   ============================================================ */
+function broadcastStageMode(plain) {
+  const frame = document.getElementById('stageFrame');
+  if (!frame || !frame.contentWindow) return;
+  try {
+    frame.contentWindow.postMessage(
+      { type: 'aihub:stage', plain: !!plain }, '*');
+  } catch (e) { /* 跨域或尚未加载 */ }
+}
+
+/** 按当前主题判断并广播舞台模式 */
+function broadcastStageModeNow() {
+  const t = document.documentElement.dataset.theme;
+  const light = t === 'light' ||
+    (t === 'auto' && window.matchMedia('(prefers-color-scheme: light)').matches);
+  broadcastStageMode(light);
+}
+
+function initHubBackdrop() {
+  const bd = document.getElementById('hubBackdrop');
+  if (!bd) return;
+  bd.style.setProperty('--v5-bg', `url("${HUB_BG}")`);
+  document.body.classList.add('v5-on');
+  applyHubBackdropTheme();
+  const img = new Image();
+  img.onload = () => bd.classList.add('v5-bg-ready');
+  img.onerror = () => { bd.classList.add('v5-bg-ready'); };
+  img.src = HUB_BG;
+}
+
+/** 给卡片加入场动画 + 指针光晕 */
+function enhanceCards(root) {
+  const scope = root || document;
+  const cards = scope.querySelectorAll('.app-card');
+  cards.forEach((el, i) => {
+    el.classList.add('v5-rise');
+    el.style.animationDelay = Math.min(i * 42, 520) + 'ms';
+    if (el.dataset.v5Bound) return;
+    el.dataset.v5Bound = '1';
+    el.addEventListener('pointermove', (e) => {
+      const r = el.getBoundingClientRect();
+      el.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+      el.style.setProperty('--my', (e.clientY - r.top) + 'px');
+    });
+  });
+}
+
+function init() {
+  initTheme();
+  initHubBackdrop();
+  State.settingsTab = 'ai';
+  State.aiTab = 'engines';
+
+  $('#btnRefresh').onclick = async () => {
+    const b = $('#btnRefresh');
+    b.style.opacity = '.5';
+    await refreshAll();
+    b.style.opacity = '1';
+  };
+  $('#btnStartAll').onclick = startAll;
+  $('#btnRepairAll').onclick = repairAll;
+  $('#detailClose').onclick = closeDetail;
+  $('#mask').onclick = closeDetail;
+
+  $('#stageBack').onclick = closeStage;
+  $('#stageReload').onclick = reloadStage;
+  $('#stageMin').onclick = closeStage;
+  $('#stagePop').onclick = () => {
+    const url = $('#stageUrl').textContent;
+    if (url && url !== '—') window.open(url, '_blank');
+  };
+
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if ($('#stage').classList.contains('open')) { closeStage(); return; }
+    closeDetail();
+  });
+
+  State.loading = true;
+  render();
+
+  refreshAll().then(async () => {
+    await Promise.all([loadAI(), loadSettings()]);
+    State.loading = false;
+    render();
+    restartPolling();
+  }).catch(e => {
+    State.loading = false;
+    $('#content').innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div>
+      <div class="empty-text">加载失败</div><div class="empty-sub">${esc(e.message)}</div></div>`;
+  });
+}
+
+document.addEventListener('DOMContentLoaded', init);

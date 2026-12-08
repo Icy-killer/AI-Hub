@@ -1,0 +1,454 @@
+"""出行游玩 · v2 报告生成器。
+
+**v2 的产品逻辑**（2026-12-02 用户要求）：
+> 「选择时间、人物、区域、娱乐方式…然后 AI 出详细的旅行报告，
+>  涉及到的饭店、酒店、景点等信息要精准」
+
+报告结构（按时间轴组织，每一站都有据可依）：
+  报告头：标题 / 一句话结论 / 天气 / 人数 / 总预算
+  逐日：每天一个主题 + 完整时间轴（几点到几点、在哪、为什么、现场提示、费用）
+  住宿建议：过夜时的酒店（含真实名称/地址/人均价）
+  预算明细：按项拆开
+  打包清单：按同行人特征给
+  提醒：踩坑提醒
+  备选：下雨/太累/想省钱时的替换方案
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime as _dt
+import json
+import re
+from typing import Any
+
+from . import knowledge_v2 as K
+from . import poi_search as P
+
+# ================================================================
+# 1. System prompt —— 强调「精准」与「不许编」
+# ================================================================
+REPORT_SYSTEM = """你是一位珠三角出行规划师，为一个家庭/朋友小团体做**详细到可以直接照着走**的旅行报告。
+
+我会给你：
+- 时间：出发日期、结束日期、每天几点开始到几点结束
+- 人物：每个人的关系、年龄段、偏好、忌口、早睡时间、体力上限
+- 区域：城市 + 具体区/商圈
+- 娱乐方式：你勾选了几种（如美食、沐足、按摩、唱歌、爬山…）
+- 逐日天气
+- **候选地点清单**（每个都有：真实名称、经纬度、OSM 类别、所属街道）
+
+请输出一份完整的旅行报告，结构化 JSON，不要 markdown 代码块外的解释：
+
+{
+  "title": "标题（具体，如「顺德大良一日：早茶·清晖园·沐足」而不是「周末出游」）",
+  "headline": "一句话结论：这趟怎么玩、核心体验是什么",
+  "days": [
+    {
+      "date": "2026-12-12",
+      "weekday": "周六",
+      "weather": "多云 18~24°C 降水 10%",
+      "theme": "这一天的主题",
+      "timeline": [
+        {
+          "time": "09:30", "end_time": "11:00",
+          "place": "地点名（**必须逐字取自候选清单**）",
+          "category": "景点/餐饮/沐足/按摩/KTV/咖啡/住宿/亲子/购物",
+          "why": "为什么去这里、为什么是这个点（结合天气/营业时间/同行人特征/动线，要具体，至少 25 字）",
+          "stay": "90分钟",
+          "cost": "人均 120 元",
+          "drive": "车程 25 分钟",
+          "address": "地址（清单里有的就写，没有就留空）",
+          "tip": "现场提示（停车/预约/排队/带娃注意/几点人少/消费提醒，至少 20 字，要真的有用）",
+          "meal": "早餐/午餐/晚餐/加餐"
+        }
+      ],
+      "day_cost": "人均约 480 元"
+    }
+  ],
+  "hotels": [
+    {"name": "酒店名（**必须逐字取自候选清单**）", "address": "地址",
+     "price": "约 400 元/晚", "why": "为什么推荐它（位置/性价比/适合谁）"}
+  ],
+  "budget": {"total": "人均约 520 元", "breakdown": ["餐饮 320 元", "门票 100 元", "停车油费 60 元"]},
+  "packing": ["具体到人：给孩子的备用衣物", "充电宝"],
+  "tips": ["踩坑提醒，具体到地点或时段"],
+  "alternatives": [
+    {"name": "替换方案名", "why": "什么情况下改用它（下雨/体力不支/想省钱）"}
+  ]
+}
+
+★ 硬要求（违反就是不合格）：
+1. **地点必须逐字取自候选清单**。不许改写、不许编造店名/地址/评分/电话。
+   清单里没有的地点，**宁可少排一站也不要编**。
+2. 每站的 **why 至少 25 字**，写清"为什么是这里 + 为什么是这个点 + 和谁有关"。
+3. 每站的 **tip 至少 20 字**，要真的能帮上忙，不能是"注意安全"这种废话。
+4. **必须覆盖用户勾选的每一种娱乐方式** —— 勾了沐足就得有沐足。
+5. 动线要顺：同区连着走，不要来回横跳。跨区要写清车程。
+6. 时间要装得下：每天不超过 6 站，体力上限/早睡时间要尊重。
+7. 天气不好要主动把户外项目换成室内。
+8. 费用按**人均**给，列清构成。
+9. 每一项建议都要**引用候选清单里的具体信息**（名称/类别/地址/营业时间），不要泛泛而谈。
+10. ★ **不要写「清单未提供…出发前请核对」这种话** ——
+    清单里有的信息（地址、营业时间、人均）就直接用；
+    只有清单里真没有的（比如电话、是否要预约）才提「建议出发前确认」。
+11. tip 里要给出**具体可执行的建议**（几点人少/怎么停车/带什么/怎么点单），
+    不要只是「注意安全」。
+"""
+
+_WEEKDAY_CN = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+
+
+def _extract_json_obj(text: str) -> dict[str, Any]:
+    """从模型输出里抠出 JSON 对象。"""
+    import re
+    t = (text or "").strip()
+    if t.startswith("```"):
+        t = re.sub(r"^```(?:json)?\s*", "", t)
+        t = re.sub(r"\s*```$", "", t)
+    try:
+        return json.loads(t)
+    except Exception:       # noqa: BLE001
+        pass
+    for op, cl in (("{", "}"), ("[", "]")):
+        start = t.find(op)
+        if start < 0:
+            continue
+        depth = 0
+        in_str = False
+        esc = False
+        for i in range(start, len(t)):
+            ch = t[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch == op:
+                depth += 1
+            elif ch == cl:
+                depth -= 1
+                if depth == 0:
+                    try:
+                        return json.loads(t[start:i + 1])
+                    except Exception:       # noqa: BLE001
+                        break
+    return {}
+
+
+# ================================================================
+# 2. 候选地点收集
+# ================================================================
+async def collect_places(city: str, area: str, activities: list[str],
+                         per_activity: int = 6,
+                         total: int = 36) -> list[dict[str, Any]]:
+    """并发按活动搜 POI，合并去重。"""
+    if not activities:
+        activities = ["food", "sight"]
+    tasks = [asyncio.to_thread(P.search_activity, city, area, a, per_activity)
+             for a in activities]
+    groups = await asyncio.gather(*tasks, return_exceptions=True)
+
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for g in groups:
+        if isinstance(g, Exception):
+            continue
+        for r in g:
+            key = f"{r['name']}@{r['lat']:.4f},{r['lng']:.4f}"
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(r)
+            if len(out) >= total:
+                return out
+    return out
+
+
+def _place_brief(r: dict[str, Any]) -> dict[str, Any]:
+    """给模型看的地点卡。
+
+    ★ 2026-12-02 补：**地址、营业时间、人均价必须带上**。
+      之前只给了名称和坐标，模型在 tip 里写
+      「清单未提供具体门店、地址和营业时间，出发前应核对」——
+      这不是模型不行，是我没给。
+    """
+    return {
+        "name": r.get("name"),
+        "kind": r.get("osm_value") or r.get("osm_tag") or "",
+        "district": r.get("district") or "",
+        "address": r.get("address") or r.get("street") or "",
+        "open": (f"{r.get('open_from')}-{r.get('open_to')}"
+                 if r.get("open_from") else ""),
+        "avg_cost": r.get("avg_cost"),
+        "phone": r.get("phone") or "",
+        "lat": round(float(r.get("lat") or 0), 5),
+        "lng": round(float(r.get("lng") or 0), 5),
+        "activity": r.get("activity_name") or "",
+        "distance_km": r.get("distance_km"),
+        "source": r.get("source") or "",
+    }
+
+
+# ================================================================
+# 3. 兜底：模型输出不可用时的规则版报告
+# ================================================================
+def _fallback_report(city: str, area: str, acts: list[str],
+                      days: list[_dt.date], places: list[dict[str, Any]],
+                      companions: list[dict[str, Any]],
+                      weather: list[dict[str, Any]] | None,
+                      start_hour: float, end_hour: float,
+                      reason: str) -> dict[str, Any]:
+    """★ 2026-12-02：模型返回的 JSON 不可用时，**不要让整个端点 502**。
+
+    实测：模型偶尔返回 JSON 数组、截断的 JSON、或带散文尾巴的 JSON
+    —— 旧代码直接 ``data["ok"] = True`` → TypeError → 502「生成失败」，
+    用户什么都拿不到。
+
+    这里用**已经查好的真实候选地点**拼一份规则版报告：
+      · 地点 100% 来自检索清单（不编造）
+      · 时间线按营业时段排（真实开闭时间来自清单）
+      · 天气用真实天气
+    → 拿不到 AI 文采，但用户至少有一份能照着走的行程。
+    """
+    slots = [("09:30", "早餐 / 早茶", 90), ("12:00", "午餐", 90),
+             ("14:00", "下午场", 120), ("18:00", "晚餐", 90)]
+    w_by_day = {str((w or {}).get("date") or ""): w for w in (weather or [])}
+
+    out_days: list[dict[str, Any]] = []
+    pool = list(places)
+    per_day = max(3, min(6, len(pool) // max(1, len(days))))
+
+    for di, d in enumerate(days):
+        picks = pool[di * per_day:(di + 1) * per_day] or pool[:per_day]
+        timeline: list[dict[str, Any]] = []
+        for si, (hhmm, meal, mins) in enumerate(slots):
+            if si >= len(picks):
+                break
+            p = picks[si]
+            st = str(p.get("open_from") or "").strip()
+            et = str(p.get("open_to") or "").strip()
+            start = st[:5] if st else hhmm
+            end = st[:5] if st else hhmm
+            if st:
+                try:
+                    h0 = int(st.split(":")[0]) + mins // 60
+                    m0 = int(st.split(":")[1]) + mins % 60
+                    end = f"{h0:02d}:{m0:02d}"
+                except Exception:       # noqa: BLE001
+                    end = hhmm
+            addr = str(p.get("address") or p.get("street") or "")
+            src = str(p.get("source") or "")
+            timeline.append({
+                "time": start,
+                "end_time": end,
+                "place": p.get("name") or "",
+                "category": p.get("activity_name") or p.get("osm_value") or "",
+                "why": (f"{p.get('activity_name') or '这个品类'}里检索到的真实地点"
+                        + (f"，{p.get('district')}一带" if p.get("district") else "")
+                        + "。模型这次没给出理由，先按清单信息和营业时间排上。"),
+                "stay": f"{mins}分钟",
+                "cost": (f"人均 {int(p['avg_cost'])} 元"
+                         if p.get("avg_cost") else "原文未提及"),
+                "address": addr,
+                "tip": (f"营业时间 {st}-{et}，出发前建议确认当天是否营业。"
+                        if st else "清单未提供营业时间，建议出发前确认。"),
+                "meal": meal,
+                "_in_list": True,
+            })
+
+        w = w_by_day.get(d.isoformat()) or {}
+        out_days.append({
+            "date": d.isoformat(),
+            "weekday": _WEEKDAY_CN[d.weekday()],
+            "weather": (f"{w.get('weather', '')} {w.get('t_min', '')}~{w.get('t_max', '')}°C"
+                        .strip() if w else "原文未提及"),
+            "theme": f"{city}{('·' + area) if area else ''} 第 {di + 1} 天",
+            "timeline": timeline,
+            "day_cost": "原文未提及",
+        })
+
+    comp_names = "、".join(str(c.get("name") or "") for c in companions) or "同行人"
+    return {
+        "ok": True,
+        "title": f"{city}{area or ''} {len(days)} 日行程（模型未返回可用结果，用真实地点排的）",
+        "headline": (f"按你和{comp_names}的档案，从真实检索清单里排了一条线。"
+                     "这次模型没给出可用结果，所以只排了地点和时间 —— "
+                     "名称、地址、营业时间都来自检索清单，不是编的。"),
+        "days": out_days,
+        "hotels": [],
+        "budget": {"total": "原文未提及",
+                   "breakdown": ["模型未返回预算明细，地点的人均价见每一站"]},
+        "packing": ["雨具（按当天天气）", "充电宝", "常用药"],
+        "tips": [f"本次是兜底排程：{reason}"],
+        "alternatives": [],
+        "ai_used": False,
+        "fallback_reason": reason,
+        "places": places,
+        "city": city,
+        "area": area,
+        "activities": acts,
+    }
+
+
+# ================================================================
+# 4. 主生成
+# ================================================================
+async def generate_report(city: str, area: str, activities: list[str],
+                          companions: list[dict[str, Any]],
+                          date_from: str, date_to: str,
+                          start_hour: float = 9.0, end_hour: float = 21.0,
+                          weather: list[dict[str, Any]] | None = None,
+                          needs_hotel: bool = False,
+                          chat_fn=None) -> dict[str, Any]:
+    """生成完整旅行报告。``chat_fn`` 是 (system, user, temperature) → dict 的协程。"""
+    # ---- 日期 ----
+    days: list[_dt.date] = []
+    try:
+        d0 = _dt.date.fromisoformat(str(date_from)[:10])
+        d1 = _dt.date.fromisoformat(str(date_to)[:10]) if date_to else d0
+        if d1 < d0:
+            d1 = d0
+        n = min((d1 - d0).days + 1, 7)
+        days = [d0 + _dt.timedelta(days=i) for i in range(n)]
+    except Exception:       # noqa: BLE001
+        today = _dt.date.today()
+        days = [today]
+
+    # ---- 候选地点 ----
+    acts = list(activities) or ["food", "sight"]
+    if needs_hotel and "hotel" not in acts:
+        acts.append("hotel")
+    places = await collect_places(city, area, acts,
+                                  per_activity=6, total=36)
+
+    ctx = {
+        "city": city, "area": area,
+        "date_from": days[0].isoformat() if days else "",
+        "date_to": days[-1].isoformat() if days else "",
+        "daily_window": f"{start_hour:.0f}:00 - {end_hour:.0f}:00",
+        "activities_wanted": [K.activity_label(a) for a in acts],
+        "companions": companions,
+        "weather": weather or [],
+        "candidate_places": [_place_brief(p) for p in places],
+    }
+
+    user = "请规划这趟旅行报告：\n" + json.dumps(ctx, ensure_ascii=False, indent=1)
+    # ★ 2026-12-02：max_tokens 按天数放大 —— 报告越长越容易被截断，
+    #   截断 = JSON 残缺 = 解析失败（详见 ai_helper.chat_report 的说明）。
+    #   实测：单日 ~3500 token，两日 ~7000，三日以上更多。
+    _max_tokens = min(32000, 6000 + 3500 * len(days))
+    try:
+        res = await chat_fn(REPORT_SYSTEM, user, 0.65, _max_tokens)
+    except TypeError:
+        # 旧的 chat_fn 签名只接 3 个参数 → 退回默认预算
+        try:
+            res = await chat_fn(REPORT_SYSTEM, user, 0.65)
+        except Exception as e:      # noqa: BLE001
+            return _fallback_report(city, area, acts, days, places, companions,
+                                    weather, start_hour, end_hour,
+                                    f"AI 调用失败：{e}")
+    except Exception as e:      # noqa: BLE001
+        # ★ 模型调用本身失败 → 也要有报告，不能 502
+        return _fallback_report(city, area, acts, days, places, companions,
+                                weather, start_hour, end_hour,
+                                f"AI 调用失败：{e}")
+    text = str(res.get("text") or "")
+    data = _extract_json_obj(text)
+    # ★ 2026-12-02 修：模型偶尔返回 JSON **数组**（[...])而不是对象，
+    #   或截断的 JSON。旧代码直接 `data["ok"] = True`
+    #   → TypeError: list indices must be integers or slices, not str
+    #   → 整个端点 502（用户只看到「生成失败」，什么都拿不到）。
+    #   现在改成：**兜底排一份用真实地点的规则版报告**，
+    #   并且明确标出「模型没给出可用结果」—— 不假装是 AI 写的。
+    if not isinstance(data, dict) or not data:
+        reason = ("模型返回的不是报告对象（JSON 结构不对）"
+                  if not isinstance(data, dict)
+                  else "模型没返回可解析的 JSON")
+        out = _fallback_report(city, area, acts, days, places, companions,
+                                weather, start_hour, end_hour, reason)
+        out["raw"] = text[:400]
+        return out
+
+    data["ok"] = True
+    data["ai_used"] = bool(res.get("ai_used"))
+    if not res.get("ai_used"):
+        data["fallback_reason"] = res.get("fallback_reason") or "模型不可用"
+    data["places"] = places
+    data["city"] = city
+    data["area"] = area
+    data["activities"] = acts
+    _postprocess(data, days)
+    return data
+
+
+def _postprocess(data: dict[str, Any],
+                  days: list[_dt.date]) -> None:
+    """★ 后处理：不指望模型自己算对。
+
+    实测两个问题（2026-12-02）：
+      1. 同一地点重复出现
+      2. 星期几算错（2026-12-12 是周六，模型写"周四"）
+    """
+    valid = {str(p.get("name")) for p in (data.get("places") or [])}
+
+    for i, dy in enumerate(data.get("days") or []):
+        # 星期校正
+        d = str(dy.get("date") or "")[:10]
+        try:
+            day = _dt.date.fromisoformat(d)
+        except Exception:       # noqa: BLE001
+            day = days[i] if i < len(days) else None
+        if day is not None:
+            dy["date"] = day.isoformat()
+            dy["weekday"] = _WEEKDAY_CN[day.weekday()]
+
+        # 同地点去重（合并相邻的同地点段）
+        tl = dy.get("timeline") or []
+        merged: list[dict[str, Any]] = []
+        by_place: dict[str, dict[str, Any]] = {}
+        for it in tl:
+            key = str(it.get("place") or "").strip()
+            if not key:
+                merged.append(it)
+                continue
+            if key in by_place:
+                prev = by_place[key]
+                if it.get("end_time"):
+                    prev["end_time"] = it["end_time"]
+                if it.get("stay"):
+                    prev["stay"] = it.get("stay")
+                if it.get("why"):
+                    prev["why"] = (str(prev.get("why") or "").rstrip("。")
+                                   + "；" + str(it.get("why")).lstrip("。")).strip("；")
+                if it.get("tip"):
+                    prev["tip"] = (str(prev.get("tip") or "").rstrip("。")
+                                   + " " + str(it.get("tip"))).strip()
+                prev["_merged"] = int(prev.get("_merged") or 1) + 1
+                continue
+            it = dict(it)
+            it["_merged"] = 1
+            by_place[key] = it
+            merged.append(it)
+
+        # 标注是否来自候选清单（模型编了就打标）
+        for it in merged:
+            it["_in_list"] = (str(it.get("place")) in valid) if valid else True
+            # ★ 清掉模型爱说的「清单未提供…出发前请核对」——
+            #   清单里的地址/营业时间已经给了，这种话只会让用户白操心。
+            for fld in ("why", "tip"):
+                txt = str(it.get(fld) or "")
+                for pat in (
+                    r"[；;，,]?\s*清单未(提供|列)[^。；]*[。；]?",
+                    r"[；;，,]?\s*清单里(没有|未)[^。；]*[。；]?",
+                    r"[；;，,]?\s*出发前(应|需)(核对|确认)[^。；]*[。；]?",
+                    r"[；;，,]?\s*因清单未[^。；]*[。；]?",
+                ):
+                    txt = re.sub(pat, "", txt)
+                it[fld] = txt.strip("；;，,。 ")
+        dy["timeline"] = merged
+    data["days"] = data.get("days") or []

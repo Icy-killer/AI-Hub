@@ -1,0 +1,57 @@
+# ★ ★ ★ 打包产物（★ ★ 绝不入库，★ ★ 每个都几百 MB）★★★
+dist/
+backups/
+logs/
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.log
+
+# ★ ★ 大模型与产出（★ ★ 不入库）★★
+data/outputs/
+data/news/
+data/meeting/
+data/travel/
+assets/models/
+assets/fonts/handwriting/*.ttf
+assets/fonts/handwriting/*.otf
+hub/modules/*/data/
+hub/modules/*.bak-*/
+hub/modules/fortune.bak-*/
+
+# ★ ★ 密钥（★ ★ 绝不入库）★★
+.env
+*.key
+*.pem
+config/local.json
+
+# ★ 系统
+.DS_Store
+*.swp
+
+# ★ ★ ★ CI 只需要**代码**（★ ★ 大资源与数据在打包阶段生成/下载）★★★
+# ★ 数据库：★ ★ ★ 打包时用 --with-data 才带，★ ★ CI 默认不带 ★ ★ ★
+data/hub.db
+data/hub.db-wal
+data/hub.db-shm
+data/*.db
+data/*.db.bak-*
+
+# ★ ★ 纸张背景图（★ ★ 18MB 一张，★ ★ CI 上重新生成或单独下载）★★
+hub/modules/handwriting/assets/papers/
+hub/modules/handwriting/assets/fonts/
+
+# ★ ★ 大字体（★ ★ 打包时按需下载或从本地 assets 带）★★
+assets/fonts/handwriting/*.ttf
+assets/fonts/handwriting/*.otf
+
+# ★ ★ SFace 模型（★ ★ 37MB，★ ★ CI 上从 release 下载）★★
+assets/face_models/*.onnx
+
+# ★ ★ 打包中间产物 ★ ★
+dist/_stage/
+dist/_pyi/
+dist/backend/
+dist/mac*/

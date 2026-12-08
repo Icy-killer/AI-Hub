@@ -1,0 +1,202 @@
+/* ============================================================
+   老虎炒股 · v5 视觉层适配
+   —— 只调「壳」的材质，不动业务样式
+   —— 目的：让浅色业务面板浮在氛围大图上，而不是被生硬切断
+   ============================================================ */
+
+/* 内容区不再是「透明悬空」，而是一整块半透明玻璃面，
+   背景大图在边缘透出来，正文区保持可读。
+   密的地方（KPI/表格）靠卡片自身的白底保证可读，
+   所以这层只要「压得住」就行，别把大图全糊掉。 */
+body.v5-on .wrap {
+  position: relative;
+  z-index: 3;
+  /* ★ v6：蒙板从 .58 降到 .40 —— 「不能这么暗了」。
+     可读性改由卡片自身的白底/深底玻璃保证，不是靠盖黑。 */
+  background: linear-gradient(180deg,
+      rgba(7, 12, 11, .40) 0%,
+      rgba(7, 12, 11, .30) 24%,
+      rgba(7, 12, 11, .12) 58%,
+      rgba(7, 12, 11, .03) 100%);
+  backdrop-filter: saturate(150%) blur(4px);
+  -webkit-backdrop-filter: saturate(150%) blur(4px);
+  min-height: calc(100vh - 101px);
+  max-width: none;
+  padding-bottom: var(--sp-8);
+  border-bottom: 1px solid rgba(255, 255, 255, .08);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .40);
+  /* ★ 内容区下方留白会显得「半截页面」——
+       把玻璃面在 60% 处渐隐到底，让大图接管下半屏，
+       既不硬切断层，也不让大片空白发灰 */
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 58%,
+                    rgba(0,0,0,.72) 76%, rgba(0,0,0,.35) 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 58%,
+                rgba(0,0,0,.72) 76%, rgba(0,0,0,.35) 100%);
+}
+/* 大图本身往中间偏，让蜡烛图落在下半屏可见带 */
+body.v5-on .v5-backdrop {
+  background-position: 78% 42%;
+}
+
+/* 大图的蜡烛图在右上 —— 把焦点挪过去，别被内容整块盖住。
+   cover + 窄视口会裁掉两侧，用 position 把蜡烛区推到可见带。 */
+body.v5-on .v5-backdrop,
+body.v5-on .v5-backdrop::before {
+  background-position: 82% 30%;
+}
+/* 压暗层跟着一起收，避免下半部把大图吃掉 */
+body.v5-on .v5-backdrop::after {
+  background:
+    linear-gradient(180deg,
+      rgba(0,0,0,calc(var(--v5-scrim, .38) * .35)) 0%,
+      rgba(0,0,0,calc(var(--v5-scrim, .38) * .55)) 40%,
+      rgba(0,0,0,calc(var(--v5-scrim, .38) * .95)) 100%),
+    radial-gradient(130% 92% at 50% 6%,
+      rgba(0,0,0,0) 0%, rgba(0,0,0,.08) 62%, rgba(0,0,0,.28) 100%);
+}
+
+/* 顶栏也做成玻璃条
+   ★ 2026-12-01 修复：tq-style.css 的 .top 是「品牌色渐变 + var(--ui-on-accent) 文字」，
+     而 v5 层把 .top 底色换成了深色玻璃条 → 深色底 + 深色字 = 隐形
+     （实测 .logo「TigerStock」几乎看不见）。
+   —— v5 层下顶栏是暗色玻璃，文字必须用浅色语义令牌。 */
+body.v5-on .top {
+  position: relative;
+  z-index: 4;
+  color: var(--ui-text);
+  /* ★ v6：iOS 半透明毛玻璃顶栏（不是盖黑） */
+  background: rgba(10, 17, 21, .72);
+  backdrop-filter: saturate(185%) blur(38px);
+  -webkit-backdrop-filter: saturate(185%) blur(38px);
+  border-bottom: 1px solid var(--ui-line);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14),
+              0 6px 24px rgba(0,0,0,.20);
+}
+
+/* 卡片：半透 + 模糊 + 顶部亮边，而不是死白
+   ★ 2026-12-01 修复：这里原来写死 rgba(255,255,255,.92)，
+     而 tq-style.css 的文字已改成引用 --ui-text（浅色），
+     结果「白卡片 + 浅色字」＝看不见文字。
+     现在卡片表面改引用 L1 语义层的 --ui-surface，
+     亮/暗两套主题自动各取所需。 */
+body.v5-on .card,
+body.v5-on .kpi,
+body.v5-on .panel {
+  background: var(--ui-surface);
+  backdrop-filter: saturate(180%) blur(30px);
+  -webkit-backdrop-filter: saturate(180%) blur(30px);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--r);
+  box-shadow: var(--ui-shadow-2),
+              inset 0 1px 0 rgba(255,255,255,.16),
+              inset 0 -1px 0 rgba(0,0,0,.24);
+  transition: transform .26s cubic-bezier(.32,.72,0,1),
+              box-shadow .26s cubic-bezier(.32,.72,0,1),
+              border-color .26s cubic-bezier(.32,.72,0,1);
+}
+body.v5-on .card:hover,
+body.v5-on .kpi:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--ui-shadow-3),
+              inset 0 1px 0 var(--ui-glass-edge);
+}
+
+/* 深色 KPI 值块（原来的纯黑）在玻璃上更协调 */
+body.v5-on .kpi {
+  border-radius: var(--r);
+}
+
+/* ============================================================
+   ★ 亮色主题下的压暗策略
+   —— 亮色玻璃 + 深色大图 = 灰蒙蒙。
+   —— 亮色下把内容区的底衬换成「亮色雾」，
+      大图仍在但退到背景，文字靠亮色玻璃本身保证对比。
+   ============================================================ */
+:root[data-theme="light"] body.v5-on .wrap {
+  /* ★ 2026-12-03（ui-fix-a）：纯扁平 —— 内容区底衬改成**纯色面**。
+     原来是一层白色 linear-gradient 纱 + blur(6px) + 重投影(var(--ui-shadow-3)：
+       · 渐变 → 用户审美「无渐变」
+       · 重投影 → 体检脚本判「重投影」
+     对齐共享层 tokens 里已有的 stage-plain 做法（纯色 --ui-bg、无 blur、无 mask）。
+     大面积容器保留通透感由 .card 承担，这里是页面底板，压平更干净。 */
+  background: var(--ui-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  -webkit-mask-image: none;
+  mask-image: none;
+  border-bottom: 1px solid var(--ui-line);
+  box-shadow: none;
+}
+/* 亮色下大图要压得更平，否则文字区被染色 */
+:root[data-theme="light"] body.v5-on .v5-backdrop::after {
+  background:
+    linear-gradient(180deg,
+      rgba(255, 255, 255, calc(var(--v5-scrim, .38) * .55)) 0%,
+      rgba(255, 255, 255, calc(var(--v5-scrim, .38) * .72)) 42%,
+      rgba(255, 255, 255, calc(var(--v5-scrim, .38) * .95)) 100%);
+}
+/* 亮色下顶栏用亮色玻璃 */
+:root[data-theme="light"] body.v5-on .top {
+  background: rgba(250, 251, 253, .84);
+  backdrop-filter: saturate(180%) blur(34px);
+  -webkit-backdrop-filter: saturate(180%) blur(34px);
+  border-bottom: 1px solid var(--ui-line);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.96),
+              0 6px 24px rgba(28, 42, 54, .07);
+}
+/* ★ v6 亮色专项：卡片 = 白卡（之前是 .82 白纱罩在深图上 = 灰蒙蒙） */
+:root[data-theme="light"] body.v5-on .card,
+:root[data-theme="light"] body.v5-on .kpi,
+:root[data-theme="light"] body.v5-on .panel {
+  background: rgba(255, 255, 255, .82);
+  border-color: rgba(16, 28, 38, .085);
+  box-shadow: 0 2px 12px rgba(28, 42, 54, .09), 0 1px 2px rgba(28, 42, 54, .05),
+              inset 0 1px 0 rgba(255,255,255,.96);
+}
+:root[data-theme="light"] body.v5-on .card:hover,
+:root[data-theme="light"] body.v5-on .kpi:hover {
+  border-color: rgba(16, 28, 38, .14);
+  box-shadow: 0 12px 34px rgba(28, 42, 54, .13), 0 2px 8px rgba(28, 42, 54, .07),
+              inset 0 1px 0 rgba(255,255,255,.96);
+}
+/* 亮色下大图退到纸后：提亮 + 降饱和 */
+:root[data-theme="light"] body.v5-on .v5-backdrop {
+  filter: brightness(1.34) saturate(.26) contrast(.90);
+}
+:root[data-theme="light"] body.v5-on .v5-backdrop::after {
+  background:
+    linear-gradient(180deg,
+      rgba(255,255,255,.18) 0%, rgba(255,255,255,.30) 42%, rgba(255,255,255,.42) 100%),
+    radial-gradient(130% 92% at 50% 6%,
+      rgba(255,255,255,.10) 0%, rgba(255,255,255,.22) 60%, rgba(255,255,255,.36) 100%);
+}
+/* ★ 亮色下 KPI 的内部子块（原来的纯黑值块）也要变白 */
+:root[data-theme="light"] body.v5-on .kpi > div,
+:root[data-theme="light"] body.v5-on .stat-strip { background: transparent; }
+
+/* ═══════════════════════════════════════════════════════════
+   ★ 2026-12-05 统一动效层（v5-motion）—— 本模块专属补充
+   ───────────────────────────────────────────────────────────
+   ★ 为什么需要这一条：
+     共享层的条纹是「填充的 ::after 伪元素」：
+       .v5-bar-fill::after { width:44px; transform:skewX(-22deg) translateX(240px); }
+     斜条会平移到填充**外面**去（动画终点 240px）。
+     填充自身默认 overflow:visible → 斜条把 fill 的 scrollWidth 撑大
+     → ui_deep_audit 判成「横向溢出」。
+
+     ★ 这里只让**本模块的填充**裁掉越界的斜条：
+       - overflow:hidden 让条纹在填充边界内滚动（视觉不变，只是被裁）
+       - ★ 不动共享层 v5-motion.css（本模块专属补充，不污染全站）
+     ★ .rs-bar / .scn-bar 的填充都是 <i>，且 .idx-bar 的填充是
+       position:absolute（left+width 表示「从某处往右画」），
+       → 这里只裁剪，不改定位，idx-bar 的语义不受影响。
+   ═══════════════════════════════════════════════════════════ */
+.rs-bar > i.v5-bar-fill,
+.scn-bar > i.v5-bar-fill,
+.idx-bar > i.v5-bar-fill {
+  overflow: hidden;
+}
+/* ★ 兜底：任何被接上动效层的 <i> 填充都裁掉越界斜条 */
+.v5-bar > i.v5-bar-fill {
+  overflow: hidden;
+}

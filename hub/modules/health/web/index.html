@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="health" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>健康医疗</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<!-- ★ v5 统一令牌（配色唯一真源）-->
+<link rel="stylesheet" href="/v5-tokens.css?v=77">
+<link rel="stylesheet" href="/v5-themes.css?v=77">
+<link rel="stylesheet" href="/v5-core.css?v=77">
+<link rel="stylesheet" href="/v5-chart.css?v=77">
+<!-- ★ v5 统一流式 AI 组件 -->
+<link rel="stylesheet" href="/v5-ai.css?v=77">
+<link rel="stylesheet" href="/style.css?v=17">
+<link rel="stylesheet" href="/v5-flat.css?v=77">
+<!-- ★ 2026-12-05 统一交互动效层 —— 必须在 v5-flat.css 之后：
+     扁平覆盖层会重置 transform/transition，先加载会被打回 -->
+<link rel="stylesheet" href="/v5-motion.css?v=77">
+<!-- ★ 2026-12-06 健康整改层（白圈修复 + 问诊简化 + 快捷录入 + 康养方案）
+     —— 必须在 v5-flat.css / v5-motion.css 之后：flat 层用 !important 压平输入控件 -->
+<link rel="stylesheet" href="/v5-health-v2.css?v=1"></head>
+<body data-module="health" data-theme="light">
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <div class="brand-logo">医</div>
+      <div>
+        <div class="brand-name">健康医疗</div>
+        <div class="brand-sub">医疗团队 · 会诊</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-i on" data-view="chat"><span class="ni" data-icon="chat"></span>团队问诊</button>
+      <button class="nav-i" data-view="dash"><span class="ni" data-icon="grid4"></span>健康总览</button>
+      <button class="nav-i" data-view="docs"><span class="ni" data-icon="attachment"></span>病历资料</button>
+      <button class="nav-i" data-view="log"><span class="ni" data-icon="pen"></span>连续记录</button>
+      <!-- ★ 2026-12-06：「指标趋势」不再是平级入口 —— 它已并入「健康总览」
+           作为内嵌分段（用户：「健康总览、趋势指标就是一个事情」）。 -->
+      <button class="nav-i" data-view="plan"><span class="ni" data-icon="layers"></span>诊断方案</button>
+      <button class="nav-i" data-view="med"><span class="ni" data-icon="capsule"></span>用药与随访</button>
+      <button class="nav-i" data-view="kb"><span class="ni" data-icon="books"></span>医学知识库</button>
+      <button class="nav-i" data-view="people"><span class="ni" data-icon="users"></span>家庭成员</button>
+    </nav>
+
+    <div class="side-foot">
+      <button class="btn primary block" id="btnAsk">开始问诊</button>
+      <div class="side-note" id="sideNote"><span data-icon="warning" data-icon-size="13"></span> 不构成处方</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <div class="top-l">
+        <h1 id="topTitle">团队问诊</h1>
+        <div class="top-sub" id="topSub">医疗团队 · 5 个角色</div>
+      </div>
+      <div class="top-r">
+        <select class="select" id="memberSel" style="padding:5px 9px"></select>
+        <select class="select" id="roleSel" style="padding:5px 9px"></select>
+      <span data-v5-appearance="health"></span>
+      </div>
+    </header>
+
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-bg" data-close="1"></div>
+  <div class="modal-box">
+    <div class="modal-head">
+      <div class="modal-title" id="modalTitle">标题</div>
+      <button class="icon-btn" id="modalClose" data-icon="x" data-icon-size="14" title="关闭" aria-label="关闭"></button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="/vendor/echarts.min.js"></script>
+<script src="/v5-chart.js"></script>
+<script src="/v5-ai.js"></script>
+<script src="/v5-health.js"></script>
+<script src="/v5-runtime.js?v=9"></script>
+<!-- ★ 2026-12-04：扁平单色图标库（替掉 emoji 的 Apple 立体渲染），必须在 v5-theme.js 之前 -->
+<script src="/v5-icons.js?v=77"></script>
+<!-- ★ 2026-12-07 页面粒子背景引擎（8 种效果 + 关闭）：单 canvas 固定层，rAF + 时间增量，尊重 prefers-reduced-motion -->
+<script src="/v5-particles.js?v=1"></script>
+<script src="/v5-theme.js?v=9"></script>
+<!-- ★ 2026-12-04：扁平 SVG 示意图库（图文参考，不用 emoji、不依赖出图服务）-->
+<script src="/health-diagrams.js?v=1"></script>
+<script src="/app.js?v=18"></script>
+<!-- ★ 2026-12-05 统一交互动效层（window.V5Motion）—— 按钮按下涟漪 / 进度条纹 / 状态脉冲 / 交错进场 -->
+<script src="/v5-motion.js?v=1"></script>
+<!-- ★ 2026-12-06 健康整改前端（问诊简化 / 快捷录入 / 康养方案 / 总览合并） -->
+<script src="/v5-health-v2.js?v=1"></script>
+<!-- ★ 2026-12-05 列表进场接线（全站共用一份，把各模块列表接上 v5-rise 交错淡入） -->
+<script src="/v5-motion-boot.js?v=1"></script>
+</body>
+</html>

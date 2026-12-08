@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-accent="green" data-module="hub">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>贾虎 AI 工作台</title>
+<link rel="stylesheet" href="/assets/v5-tokens.css?v=77">
+<link rel="stylesheet" href="/assets/v5-themes.css?v=77">
+<link rel="stylesheet" href="/assets/v5-core.css?v=77">
+<!-- ★ 我的档案（设置页）-->
+<link rel="stylesheet" href="/assets/v5-profile.css?v=77">
+<link rel="stylesheet" href="/assets/style.css?v=15">
+<link rel="stylesheet" href="/assets/v5-flat.css?v=77">
+<!-- ★ 2026-12-05 统一交互动效层 —— **必须在 v5-flat.css 之后**：
+     扁平覆盖层会重置 transform/transition，先加载会被打回。
+     （动效层只用 transform/opacity + 实色，零渐变零重投影，不破坏扁平审美） -->
+<link rel="stylesheet" href="/assets/v5-motion.css?v=77">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%2307C160'/><text y='72' x='50' text-anchor='middle' font-size='58'>虎</text></svg>">
+</head>
+<body data-module="hub">
+
+<!-- 背景光斑 -->
+<div id="backdrop">
+  <div id="blob-3"></div>
+  <!-- v4：透视网格 + 地平线 —— 给毛玻璃一点可折射的「材质」 -->
+  <div class="grid-floor"></div>
+  <div class="horizon"></div>
+</div>
+
+<!-- v5：高清背景层（主程序自己的一张氛围图） -->
+<div class="v5-backdrop" id="hubBackdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+
+<!-- 粒子层：压在界面之上，但不吃点击 -->
+<canvas id="particleCanvas"></canvas>
+
+<div id="app">
+  <!-- ============ 左侧导航 ============ -->
+  <aside id="sidebar">
+    <div class="sidebar-head">
+      <div class="logo">虎</div>
+      <div class="logo-text">贾虎 AI 工作台</div>
+      <div class="logo-sub" id="hubVersion">—</div>
+    </div>
+
+    <div class="sidebar-scroll" id="navList"></div>
+
+    <div class="sidebar-foot">
+      <div class="nav-item" id="navSettings" data-nav="settings">
+        <span class="nav-icon" data-icon="gear"></span>
+        <span class="nav-label">设置</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ============ 主区 ============ -->
+  <main id="main">
+    <header id="topbar">
+      <div style="min-width:0">
+        <div class="topbar-title" id="viewTitle">今天</div>
+        <div class="topbar-desc" id="viewDesc"></div>
+      </div>
+      <div class="topbar-actions">
+        <button class="btn icon" id="btnRefresh" title="刷新状态">↻</button>
+        <!-- ★ 2026-12-07 统一「外观」按钮组：
+             [☾/☀ 白天/黑暗]  [彩色板 配色]  [✦ 粒子]
+             —— 三个并排小图标按钮，位置/样式/行为与所有模块一致。
+             —— ★ 零 emoji：图标全部由 v5-theme.js 用 iconSvg() 填充。 -->
+        <span data-v5-appearance="hub"></span>
+        <button class="btn warn" id="btnRepairAll" title="自愈：清端口、重起、半死不活的服务">一键修复</button>
+        <button class="btn primary" id="btnStartAll">▶ 一键全启</button>
+      </div>
+    </header>
+
+    <div id="content"></div>
+  </main>
+</div>
+
+<!-- ============ 右侧详情浮层 ============ -->
+<div id="mask"></div>
+<aside id="detail">
+  <div class="detail-head">
+    <div id="detailIcon"></div>
+    <div class="detail-title" id="detailTitle">详情</div>
+    <!-- ★ 2026-12-04：emoji ✕ → 扁平 SVG（苹果风格渲染问题） -->
+<button class="btn sm ghost icon" id="detailClose" title="关闭" aria-label="关闭"></button>
+  </div>
+  <div class="detail-body" id="detailBody"></div>
+</aside>
+
+<!-- ============ 服务舞台 ============ -->
+<div id="stage">
+  <div class="stage-bar">
+    <button class="btn sm ghost" id="stageBack">← 返回</button>
+    <span class="stage-title" id="stageTitle">服务</span>
+    <span class="stage-url" id="stageUrl"></span>
+    <div style="margin-left:auto;display:flex;gap:6px">
+      <button class="btn sm icon" id="stageReload" title="重新加载">↻</button>
+      <button class="btn sm icon" id="stageMin" title="最小化">—</button>
+      <button class="btn sm icon" id="stagePop" title="独立窗口打开">↗</button>
+    </div>
+  </div>
+  <div class="stage-wrap">
+    <div class="stage-banner" id="stageBanner"></div>
+    <div class="stage-loading" id="stageLoading">
+      <div class="bars"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="stage-loading-text" id="stageLoadText">正在启动服务…</div>
+      <div class="stage-loading-sub" id="stageLoadSub"></div>
+    </div>
+    <!-- ★ 2026-12-04：必须显式授权麦克风/屏幕捕获。
+         舞台 iframe 跨域（工作台 :8900 → 模块 :89xx），属于 Permissions Policy 的
+         「cross-origin iframe」场景：不写 allow="microphone" 的话，子页面直接被
+         策略拒绝（allowsFeature('microphone')===false），getUserMedia 立刻抛
+         NotAllowedError，连系统授权框都不会弹 —— 表现就是「麦克风一直被拒绝」。
+         注意：往 sandbox 里加 allow-microphone **无效**（Chrome 不认这个 token），
+         起决定作用的就是下面这行 allow 属性。 -->
+    <iframe id="stageFrame" class="stage-frame" src="about:blank"
+            allow="microphone; camera; display-capture; fullscreen; autoplay"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"></iframe>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="/assets/v5-runtime.js?v=9"></script>
+<!-- ★ 2026-12-04：扁平单色图标库 —— **必须在 v5-theme.js 之前**
+     （主题/氛围按钮初始化时就要用 iconSvg） -->
+<script src="/assets/v5-icons.js?v=77"></script>
+<!-- ★ 16 个服务的简笔 SVG 图标（单色描边 · 自动适配明暗） -->
+<script src="/assets/v5-app-icons.js?v=1"></script>
+<!-- ★ 2026-12-07 页面粒子背景引擎（8 种效果 + 关闭）
+     —— 单 canvas 固定层，rAF + 时间增量，尊重 prefers-reduced-motion -->
+<script src="/assets/v5-particles.js?v=1"></script>
+<script src="/assets/v5-theme.js?v=11"></script>
+<!-- ★ 2026-12-04 登录中心（设置页新页签）—— 必须在 app.js 之前加载：
+     app.js 的 renderSettings() 会直接调 renderLoginCenter() -->
+<script src="/assets/login-center.js?v=1"></script>
+<!-- ★ 2026-12-07 长期记忆页签（工作台级 · 对话自我沉淀） -->
+<script src="/assets/app.js?v=21"></script>
+<!-- ★ 2026-12-05 统一交互动效层（window.V5Motion）
+     —— 放最后：它会在 DOMContentLoaded 时自动接线全站按钮，
+        晚加载不影响它工作，但早加载能更早接管。 -->
+<script src="/assets/v5-motion.js?v=1"></script>
+<!-- ★ 2026-12-05 列表进场接线（全站共用一份，把各模块列表接上 v5-rise 交错淡入） -->
+<script src="/assets/v5-motion-boot.js?v=1"></script>
+</body>
+</html>

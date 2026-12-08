@@ -1,0 +1,1804 @@
+/* ============================================================
+   出行游玩 · v3 前端（2026-12-02 审计整改）
+   ------------------------------------------------------------
+   v2 的问题（审计实测结论）：
+   > 后端 29 个端点，前端只用了 3 个 —— 26 个「只有后端没有前端」
+   > 这正是用户最恨的「只有外壳没有内容」。
+
+   v3 的做法：
+   > 顶部一级页签，每个页签对应**一组真实可用的后端能力**，
+   > 全部接真接口、全部落库、全部能改能删 —— 不留空壳。
+
+   页签 → 后端端点映射（一条不漏）：
+     规划   → GET /api/v2/meta · GET /api/companions · POST /api/v2/report
+              GET /api/weather · GET /api/search
+     同行人 → GET/POST/DELETE /api/companions[/{cid}] · POST /api/companions/{cid}/default
+     地点库 → GET/POST/DELETE /api/places[/{pid}] · POST /api/collect · GET /api/crawl-log
+     收藏   → GET/POST/DELETE /api/wishlist[/{wid}]
+     车辆   → GET/POST/DELETE /api/vehicles[/{vid}]
+     目标   → GET/POST/DELETE /api/goals[/{gid}]
+     方案   → GET /api/plans · GET/DELETE /api/plans/{pid} · POST /api/plan
+              GET /api/plan/alternatives · POST /api/ai/plan · POST /api/ai/analyze
+     问答   → POST /api/ai/ask · POST /api/ai/ask/stream · POST /api/ai/comment
+              POST /api/ai/alternatives
+   ============================================================ */
+
+const S = {
+  tab: 'plan',
+  meta: null,
+  companions: [],
+  picked: [],
+  city: '佛山',
+  area: '',
+  activities: [],
+  dateFrom: '',
+  dateTo: '',
+  startHour: 9,
+  endHour: 21,
+  report: null,
+  busy: false,
+  err: '',
+
+  // 地点库
+  places: [],
+  placeCounts: {},
+  placeCity: '',
+  placeCat: '',
+  placeKw: '',
+  crawlLog: [],
+  // 实时检索
+  liveQ: '',
+  liveResults: [],
+  liveSource: '',
+  liveBusy: false,
+  liveErr: '',
+  // 收藏
+  wishlist: [],
+  // 车辆
+  vehicles: [],
+  // 目标
+  goals: [],
+  // 历史方案
+  plans: [],
+  // 天气
+  weather: null,
+  // 问答
+  askLog: [],
+  askBusy: false,
+  // 最近打开的方案（图表用）
+  curPlan: null,
+  // 天气自动加载
+  weatherLoading: false,
+  weatherCity: '',
+  // 弹层
+  modal: null,      // {kind:'companion'|'place'|'vehicle'|'goal', data:{}}
+  toastMsg: '',
+};
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function api(path, opts = {}) {
+  const o = { ...opts };
+  if (o.body && typeof o.body !== 'string') {
+    o.headers = { 'Content-Type': 'application/json', ...(o.headers || {}) };
+    o.body = JSON.stringify(o.body);
+  }
+  const r = await fetch(path, o);
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { msg = (await r.json()).detail || msg; } catch (e) { /* 兜底 */ }
+    throw new Error(msg);
+  }
+  return r.json();
+}
+
+function toast(msg, kind = '') {
+  const el = document.createElement('div');
+  el.className = 'tv-toast' + (kind ? ' ' + kind : '');
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+function money(n) {
+  const v = Number(n || 0);
+  if (!v) return '免费';
+  return '¥' + v.toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+}
+
+/* ============================================================
+   加载
+   ============================================================ */
+async function boot() {
+  const [meta, comps] = await Promise.all([
+    api('/api/v2/meta'),
+    api('/api/companions').catch(() => ({ items: [] })),
+  ]);
+  S.meta = meta;
+  S.companions = (comps.items || []).filter(c => c.status !== 'cancelled');
+  if (!S.picked.length && S.companions.length) {
+    S.picked = S.companions.filter(c => c.is_core || c.is_default).map(c => c.id);
+    if (!S.picked.length) S.picked = [S.companions[0].id];
+  }
+  if (!S.dateFrom) {
+    const d = new Date();
+    d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7));  // 下周六
+    S.dateFrom = d.toISOString().slice(0, 10);
+    const e = new Date(d);
+    e.setDate(e.getDate() + 0);
+    S.dateTo = e.toISOString().slice(0, 10);
+  }
+  render();
+}
+
+/* 各页签的数据按需加载 —— 切过去就拉一次 */
+const LOADERS = {
+  async people() {
+    const r = await api('/api/companions').catch(() => ({ items: [] }));
+    S.companions = (r.items || []).filter(c => c.status !== 'cancelled');
+  },
+  async places() {
+    const q = new URLSearchParams();
+    if (S.placeCity) q.set('city', S.placeCity);
+    if (S.placeCat) q.set('category', S.placeCat);
+    if (S.placeKw) q.set('keyword', S.placeKw);
+    q.set('limit', '300');
+    const r = await api('/api/places?' + q.toString()).catch(() => ({ items: [], counts: {} }));
+    S.places = r.items || [];
+    S.placeCounts = r.counts || {};
+    const c = await api('/api/crawl-log').catch(() => ({ items: [] }));
+    S.crawlLog = c.items || [];
+  },
+  async wishlist() {
+    const r = await api('/api/wishlist').catch(() => ({ items: [] }));
+    S.wishlist = r.items || [];
+  },
+  async vehicles() {
+    const r = await api('/api/vehicles').catch(() => ({ items: [] }));
+    S.vehicles = r.items || [];
+  },
+  async goals() {
+    const r = await api('/api/goals').catch(() => ({ items: [] }));
+    S.goals = (r.items || []).filter(g => g.status !== 'cancelled');
+  },
+  async plans() {
+    const r = await api('/api/plans').catch(() => ({ items: [] }));
+    S.plans = r.items || [];
+    // ★ 方案页要用「目标」下拉框 → 这里必须一起拉目标，
+    //   否则下拉框是空的 → gid=0 → 「先选一个目标」→ 功能看起来是坏的。
+    if (!S.goals.length) {
+      const g = await api('/api/goals').catch(() => ({ items: [] }));
+      S.goals = (g.items || []).filter(x => x.status !== 'cancelled');
+    }
+  },
+};
+
+/* ============================================================
+   渲染：页签外壳
+   ============================================================ */
+const TABS = [
+  ['plan', '规划'],
+  ['people', '同行人'],
+  ['places', '地点库'],
+  ['wishlist', '收藏'],
+  ['vehicles', '车辆'],
+  ['goals', '目标'],
+  ['plans', '方案'],
+  ['ask', '问答'],
+];
+
+function render() {
+  const c = $('#content');
+  c.innerHTML = `
+    <nav class="tv-tabs" role="tablist">
+      ${TABS.map(([k, label]) => `
+        <button class="tv-tab ${S.tab === k ? 'on' : ''}" data-tab="${k}"
+                role="tab" aria-selected="${S.tab === k}">${label}</button>`).join('')}
+    </nav>
+    <div class="tv-wrap">
+      ${viewFor(S.tab)}
+    </div>
+    ${S.modal ? renderModal() : ''}`;
+  bind();
+  mountCharts();
+}
+
+/* ============================================================
+   图表挂载（2026-12-03）
+   ------------------------------------------------------------
+   ★ 原则：**有数据才画，没数据显示空状态**
+     —— 图表函数（V5Travel.*）内部会 showEmpty()，
+        这里只负责把「API 的原始结构」翻译成「图表函数要的形状」。
+   ★ 图表本身的扁平化/文字令牌/去光晕 → 共享层 v5-chart.js 负责
+     （V5Travel.chartInit 走 V5Chart.init）
+   ============================================================ */
+
+/** 报告的 days[].timeline[] → 甘特图要的行（start_at/end_at/title/day…） */
+function ganttRowsFromReport(report) {
+  const out = [];
+  const days = (report && report.days) || [];
+  days.forEach((dy, di) => {
+    const label = dy.date
+      ? (String(dy.date).slice(5).replace('-', '/') + ' ' + (dy.weekday || ''))
+      : ('第' + (di + 1) + '天');
+    (dy.timeline || []).forEach((it) => {
+      const start = String(it.time || it.start_at || '').slice(0, 5);
+      const end = String(it.end_time || it.end_at || '').slice(0, 5);
+      if (!start) return;
+      out.push({
+        title: it.place || it.title || '',
+        category: it.category || '其他',
+        day: di + 1,
+        day_label: label,
+        start_at: start,
+        end_at: end || start,
+        // 报告里的 cost 是「人均 60 元」这样的字符串 → 转成数字
+        cost: parseInt(String(it.cost || '').replace(/[^\d.]/g, ''), 10) || 0,
+        drive_min: Number(it.drive_min) || 0,
+      });
+    });
+  });
+  return out;
+}
+
+/** 已保存方案 / 最近打开的方案 的 timeline[] → 甘特图行 */
+function ganttRowsFromPlan(plan) {
+  const out = [];
+  const tl = (plan && plan.timeline) || [];
+  tl.forEach((it, i) => {
+    const start = String(it.time || it.start_at || '').slice(0, 5);
+    if (!start) return;
+    out.push({
+      title: it.title || it.place || '',
+      category: it.category || '其他',
+      day: 1,
+      day_label: (plan.date_from ? String(plan.date_from).slice(5) : '') || '第1天',
+      start_at: start,
+      end_at: String(it.end_time || it.end_at || '').slice(0, 5) || start,
+      cost: parseInt(String(it.cost || '').replace(/[^\d.]/g, ''), 10) || 0,
+    });
+  });
+  return out;
+}
+
+/** 同行人的 interests（逗号串）→ 偏好雷达要的 [{category, score}] */
+function prefProfiles() {
+  const picked = new Set(S.picked || []);
+  const rows = (S.companions || [])
+    .filter((c) => picked.has(c.id) || (S.picked || []).length === 0)
+    .map((c) => {
+      const cats = String(c.interests || '')
+        .split(/[,，、\s]+/).map((x) => x.trim()).filter(Boolean);
+      return {
+        name: c.name || '同行人',
+        prefs: cats.map((cat, i) => ({ category: cat, score: Math.max(1, 6 - i) })),
+      };
+    })
+    .filter((p) => p.prefs.length);
+  return rows;
+}
+
+/**
+ * 取「方案页」要画的时间线：
+ *   ① 优先用最近打开的方案（showPlan() 存进 S.curPlan）
+ *   ② 没有就退回刚才生成的旅行报告（同一套时间线，也是方案）
+ *   ③ 都没有 → 空数组 → 图表函数显示空状态
+ */
+function currentPlanTimeline() {
+  if (S.curPlan && (S.curPlan.timeline || []).length) return ganttRowsFromPlan(S.curPlan);
+  const fromReport = ganttRowsFromReport(S.report);
+  if (fromReport.length) return fromReport;
+  return [];
+}
+
+function mountCharts() {
+  if (!window.V5Travel || !window.V5Chart) return;
+  const T = window.V5Travel;
+  const has = (id) => !!document.getElementById(id);
+
+  try {
+    // ★ 每次 render() 都会把 #content.innerHTML 整块换掉 ——
+    //   旧的图表容器已经从 DOM 里消失了，但共享层 instances 表里还留着
+    //   那些 ECharts 实例（它们没被 dispose）。
+    //   → 下次 init() 会复用这个「挂在已移除节点上的旧实例」，
+    //     于是新容器里永远没有 canvas（图表画不出来）。
+    //   ⇒ 挂载前先把旧实例全部销毁。
+    if (typeof window.V5Chart.disposeAll === 'function') {
+      window.V5Chart.disposeAll();
+    }
+
+    // ---------- 规划页：甘特图 + 天气曲线 ----------
+    if (has('tvGantt')) {
+      const rows = ganttRowsFromReport(S.report);
+      T.itineraryGantt($('#tvGantt'), rows, { empty: '生成旅行报告后，这里会画出逐条行程' });
+    }
+    if (has('tvWeather')) {
+      const days = (S.weather && S.weather.items) || [];
+      T.weatherChart($('#tvWeather'), days, { empty: '点上面的「查一下这几天天气」' });
+    }
+
+    // ---------- 方案页：费用饼图 + 品类雷达 ----------
+    if (has('tvCostPie')) {
+      const rows = currentPlanTimeline();
+      T.costPie($('#tvCostPie'), rows, { empty: '打开一个方案后，这里会显示费用构成' });
+    }
+    if (has('tvCatRadar')) {
+      const rows = currentPlanTimeline();
+      T.categoryRadar($('#tvCatRadar'), rows, { empty: '打开一个方案后，这里会显示品类配比' });
+    }
+
+    // ---------- 地点库页：散点图 ----------
+    if (has('tvPlaceScatter')) {
+      T.placeScatter($('#tvPlaceScatter'), S.places || [], { empty: '地点库还是空的' });
+    }
+
+    // ---------- 同行人页：偏好雷达 ----------
+    if (has('tvPrefRadar')) {
+      T.preferenceRadar($('#tvPrefRadar'), prefProfiles(), { empty: '给同行人填上「兴趣」后，这里会显示偏好对比' });
+    }
+  } catch (e) {
+    // 图表挂载失败不能影响页面其它功能
+    console.warn('[travel] 图表挂载失败', e);
+  }
+}
+
+function viewFor(tab) {
+  switch (tab) {
+    case 'plan': return renderSteps();
+    case 'people': return renderPeople();
+    case 'places': return renderPlaces();
+    case 'wishlist': return renderWishlist();
+    case 'vehicles': return renderVehicles();
+    case 'goals': return renderGoals();
+    case 'plans': return renderPlans();
+    case 'ask': return renderAsk();
+    default: return '';
+  }
+}
+
+/* ============================================================
+   页签一：规划（四步选择器 + 报告）
+   ============================================================ */
+function renderSteps() {
+  const city = (S.meta.cities || []).find(x => x.name === S.city)
+              || { districts: [], hot_areas: [] };
+  const acts = S.meta.activities || [];
+
+  return `
+  <div class="tv-steps">
+  <!-- ① 时间 -->
+  <section class="tv-step">
+    <div class="tv-stepno">1</div>
+    <div class="tv-step-main">
+      <h2 class="tv-stept">什么时候去</h2>
+      <div class="tv-row">
+        <label class="tv-field">
+          <span>出发</span>
+          <input type="date" id="dFrom" value="${esc(S.dateFrom)}">
+        </label>
+        <label class="tv-field">
+          <span>返程</span>
+          <input type="date" id="dTo" value="${esc(S.dateTo)}">
+        </label>
+        <label class="tv-field">
+          <span>每天开始</span>
+          <input type="number" id="hStart" min="0" max="23" value="${S.startHour}">
+        </label>
+        <label class="tv-field">
+          <span>每天结束</span>
+          <input type="number" id="hEnd" min="1" max="24" value="${S.endHour}">
+        </label>
+      </div>
+      <div class="tv-quick">
+        <button class="tv-chip ${S.dateFrom === S.dateTo ? 'on' : ''}" data-days="0">当天往返</button>
+        <button class="tv-chip ${S.dateTo && S.dateFrom !== S.dateTo ? 'on' : ''}" data-days="1">住一晚</button>
+        <button class="tv-chip" data-days="2">两天</button>
+      </div>
+      <div class="tv-weather" id="wbox">${renderWeather()}</div>
+    </div>
+  </section>
+
+  <!-- ② 人物 -->
+  <section class="tv-step">
+    <div class="tv-stepno">2</div>
+    <div class="tv-step-main">
+      <h2 class="tv-stept">和谁一起去</h2>
+      <div class="tv-people">
+        ${S.companions.map(c => `
+          <button class="tv-person ${S.picked.includes(c.id) ? 'on' : ''}" data-pid="${c.id}">
+            <span class="tv-av">${esc(String(c.name || '?').slice(0, 1))}</span>
+            <span class="tv-pinfo">
+              <span class="tv-pname">${esc(c.name)}</span>
+              <span class="tv-psub">${esc(c.relation || '')}${
+                c.dietary ? ' · 忌' + esc(String(c.dietary).slice(0, 8)) : ''}</span>
+            </span>
+          </button>`).join('')}
+        ${S.companions.length ? '' :
+          '<div class="tv-warn">还没有同行人 —— 去「同行人」页签加一个</div>'}
+      </div>
+      ${S.picked.length ? '' : '<div class="tv-warn">至少选一个人</div>'}
+    </div>
+  </section>
+
+  <!-- ③ 区域 -->
+  <section class="tv-step">
+    <div class="tv-stepno">3</div>
+    <div class="tv-step-main">
+      <h2 class="tv-stept">去哪儿</h2>
+      <div class="tv-cities">
+        ${(S.meta.cities || []).map(x => `
+          <button class="tv-city ${x.name === S.city ? 'on' : ''}" data-city="${esc(x.name)}">
+            ${esc(x.name)}
+          </button>`).join('')}
+      </div>
+      <div class="tv-areas">
+        <button class="tv-area ${!S.area ? 'on' : ''}" data-area="">全市</button>
+        ${(city.hot_areas || []).map(a => `
+          <button class="tv-area ${a === S.area ? 'on' : ''}" data-area="${esc(a)}">${esc(a)}</button>`).join('')}
+      </div>
+    </div>
+  </section>
+
+  <!-- ④ 娱乐方式 -->
+  <section class="tv-step">
+    <div class="tv-stepno">4</div>
+    <div class="tv-step-main">
+      <h2 class="tv-stept">想玩什么<em>（可多选）</em></h2>
+      <div class="tv-acts">
+        ${acts.map(a => `
+          <button class="tv-act ${S.activities.includes(a.key) ? 'on' : ''}" data-act2="${a.key}"
+                  title="${esc(a.desc)}">
+            <span class="tv-act-i">${a.icon}</span>
+            <span class="tv-act-n">${esc(a.name)}</span>
+            <span class="tv-act-d">${esc(a.desc)}</span>
+          </button>`).join('')}
+      </div>
+      ${S.activities.length ? '' : '<div class="tv-warn">至少选一种娱乐方式</div>'}
+    </div>
+  </section>
+  </div>
+
+  <div class="tv-go">
+    <button class="tv-cta" id="btnGo" ${S.busy ? 'disabled' : ''}>
+      ${S.busy ? 'AI 正在查地点、算行程…' : '✨ 生成旅行报告'}
+    </button>
+    ${S.busy ? `<div class="tv-loading">
+      <div class="tv-ld-dots"><i></i><i></i><i></i></div>
+      <span>正在检索真实地点、读取每个人的档案、逐日排时间线…</span>
+    </div>` : ''}
+    ${S.err ? `<div class="tv-err">${esc(S.err)}</div>` : ''}
+  </div>
+
+  ${S.report ? renderReport(S.report) : renderEmpty()}
+
+  <!-- ★ 图表（2026-12-03）：行程甘特图 + 天气曲线
+       —— 有数据才画，没数据显示空状态（V5Travel.* 内部处理） -->
+  <div class="tv-charts">
+    <div class="chart-card">
+      <div class="chart-head">
+        <span class="chart-title">行程甘特图</span>
+        <span class="chart-sub">横轴 24 小时 · 一行一条安排</span>
+      </div>
+      <div class="chart lg" id="tvGantt"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-head">
+        <span class="chart-title">这几天天气</span>
+        <span class="chart-sub">最高 / 最低温 · 降水概率</span>
+      </div>
+      <div class="chart" id="tvWeather"></div>
+    </div>
+  </div>`;
+}
+
+function renderEmpty() {
+  return `<div class="tv-empty">
+    <div class="tv-empty-i">🧭</div>
+    <div class="tv-empty-t">选好上面四步，AI 出一份能照着走的报告</div>
+    <div class="tv-empty-s">
+      报告会包含：逐日时间轴、每一站为什么去、现场提示、
+      真实的饭店/酒店/景点名称与地址、人均预算、打包清单。
+    </div>
+  </div>`;
+}
+
+function renderWeather() {
+  if (!S.weather) {
+    return `<button class="tv-mini" id="btnWeather">查一下这几天天气</button>`;
+  }
+  const w = S.weather;
+  return `<div class="tv-wrow">
+    <span class="tv-wsum">${esc(w.summary || '')}</span>
+    ${(w.items || []).slice(0, 4).map(d => `
+      <span class="tv-wday"><b>${esc(String(d.date || '').slice(5))}</b> ${esc(d.weather || '')}</span>`).join('')}
+    <span class="tv-wsrc">${esc(w.source || '')}</span>
+  </div>`;
+}
+
+/* ============================================================
+   报告渲染
+   ============================================================ */
+function renderReport(r) {
+  let out = `<article class="tvr">`;
+
+  out += `<header class="tvr-head">
+    <div class="tvr-kicker">${esc(r.city)}${r.area ? ' · ' + esc(r.area) : ''} · 旅行报告</div>
+    <h1 class="tvr-title">${esc(r.title || '')}</h1>
+    ${r.headline ? `<p class="tvr-lead">${esc(r.headline)}</p>` : ''}
+    ${r.ai_used === false && r.fallback_reason ? `
+      <div class="tv-fallback">
+        <b>这份报告不是 AI 写的</b>
+        <span>${esc(r.fallback_reason)}</span>
+        <span>地点名称、地址、营业时间仍然来自真实检索清单 —— 没有编造，但缺少 AI 的推荐理由。</span>
+      </div>` : ''}
+    <div class="tvr-facts">
+      <span class="tvf"><b>${(r.days || []).length}</b>天</span>
+      <span class="tvf"><b>${(r.activities || []).length}</b>种玩法</span>
+      ${r.budget && r.budget.total ? `<span class="tvf"><b>${esc(r.budget.total)}</b></span>` : ''}
+      <span class="tvf"><b>${lenPlaces(r)}</b>个真实地点</span>
+    </div>
+  </header>`;
+
+  for (const dy of (r.days || [])) {
+    out += `<section class="tvr-day">
+      <div class="tvday-head">
+        <div class="tvday-date">
+          <span class="tvday-d">${esc(String(dy.date || '').slice(8))}</span>
+          <span class="tvday-m">${esc(String(dy.date || '').slice(0, 7))} ${esc(dy.weekday || '')}</span>
+        </div>
+        <div class="tvday-main">
+          <div class="tvday-theme">${esc(dy.theme || '')}</div>
+          ${dy.weather ? `<div class="tvday-w">${esc(dy.weather)}</div>` : ''}
+        </div>
+        ${dy.day_cost ? `<div class="tvday-c">${esc(dy.day_cost)}</div>` : ''}
+      </div>
+      <ol class="tvtl">
+        ${(dy.timeline || []).map(it => `
+          <li class="tvstop">
+            <div class="tvstop-time">
+              <span class="tvstop-t">${esc(it.time || '')}</span>
+              ${it.end_time ? `<span class="tvstop-e">${esc(it.end_time)}</span>` : ''}
+              ${it.meal ? `<span class="tvstop-meal">${esc(it.meal)}</span>` : ''}
+            </div>
+            <div class="tvstop-body">
+              <div class="tvstop-head">
+                <span class="tvstop-place">${esc(it.place || '')}</span>
+                ${it.category ? `<span class="tvstop-cat">${esc(it.category)}</span>` : ''}
+                ${it.cost ? `<span class="tvstop-cost">${esc(it.cost)}</span>` : ''}
+                ${it.stay ? `<span class="tvstop-stay">${esc(it.stay)}</span>` : ''}
+                ${it._in_list === false ? '<span class="tvstop-warn">未在检索结果中</span>' : ''}
+              </div>
+              ${it.drive ? `<div class="tvstop-drive">🚗 ${esc(it.drive)}</div>` : ''}
+              ${it.address ? `<div class="tvstop-addr">📍 ${esc(it.address)}</div>` : ''}
+              ${it.why ? `<p class="tvstop-why">${esc(it.why)}</p>` : ''}
+              ${it.tip ? `<p class="tvstop-tip"><b>现场提示</b>${esc(it.tip)}</p>` : ''}
+            </div>
+          </li>`).join('')}
+      </ol>
+    </section>`;
+  }
+
+  if ((r.hotels || []).length) {
+    out += `<section class="tvr-box">
+      <h3 class="tvr-box-t">住哪儿</h3>
+      ${r.hotels.map(h => `
+        <div class="tvr-hotel">
+          <div class="tvr-hn">${esc(h.name || '')}</div>
+          ${h.address ? `<div class="tvr-ha">📍 ${esc(h.address)}</div>` : ''}
+          ${h.price ? `<div class="tvr-hp">${esc(h.price)}</div>` : ''}
+          ${h.why ? `<div class="tvr-hw">${esc(h.why)}</div>` : ''}
+        </div>`).join('')}
+    </section>`;
+  }
+
+  if (r.budget && (r.budget.breakdown || []).length) {
+    out += `<section class="tvr-box">
+      <h3 class="tvr-box-t">预算</h3>
+      ${r.budget.total ? `<div class="tv-btot">${esc(r.budget.total)}</div>` : ''}
+      <ul class="tvr-list">${r.budget.breakdown.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    </section>`;
+  }
+
+  if ((r.packing || []).length) {
+    out += `<section class="tvr-box">
+      <h3 class="tvr-box-t">要带的东西</h3>
+      <ul class="tv-chips">${r.packing.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    </section>`;
+  }
+
+  if ((r.tips || []).length) {
+    out += `<section class="tvr-box">
+      <h3 class="tvr-box-t">提醒</h3>
+      <ul class="tvr-list">${r.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    </section>`;
+  }
+
+  if ((r.alternatives || []).length) {
+    out += `<section class="tvr-box">
+      <h3 class="tvr-box-t">换个走法</h3>
+      ${r.alternatives.map(a => `
+        <div class="tvr-alt">
+          <div class="tvr-an">${esc(a.name || '')}</div>
+          <div class="tvr-aw">${esc(a.why || '')}</div>
+        </div>`).join('')}
+    </section>`;
+  }
+
+  /* 检索到的真实地点清单 —— 让用户能核对、能收藏 */
+  if ((r.places || []).length) {
+    out += `<section class="tvr-box">
+      <h3 class="tvr-box-t">这次检索到的真实地点（${r.places.length}）</h3>
+      <ul class="tvr-places">
+        ${r.places.map(p => `
+          <li class="tvr-place">
+            <span class="tvr-pn">${esc(p.name || '')}</span>
+            ${p.category ? `<span class="tvr-pc">${esc(p.category)}</span>` : ''}
+            ${p.address ? `<span class="tvr-pa">${esc(p.address)}</span>` : ''}
+            ${p.avg_cost ? `<span class="tvr-pcost">${esc(money(p.avg_cost))}</span>` : ''}
+            ${p.rating ? `<span class="tvr-pr">${esc(p.rating)}</span>` : ''}
+            <span class="tvr-psrc">${esc(p.source || '')}</span>
+            <button class="tv-mini tv-wish" data-wish-pid="${p.id || ''}"
+                    data-wish-name="${esc(p.name || '')}"
+                    data-wish-cat="${esc(p.category || '')}"
+                    data-wish-addr="${esc(p.address || p.street || '')}"
+                    data-wish-src="${esc(p.source || '')}"
+                    data-wish-url="${esc(p.source_url || '')}">＋收藏</button>
+          </li>`).join('')}
+      </ul>
+    </section>`;
+  }
+
+  out += `</article>`;
+  return out;
+}
+
+function lenPlaces(r) {
+  let n = 0;
+  for (const dy of (r.days || [])) n += (dy.timeline || []).length;
+  return n;
+}
+
+/* ★ 统一「渲染 + 回填」的顺序。
+   render() 会把 #content 整块重画 → 之前塞进 #aiplan-box 的内容会被清空。
+   所以：**先 render()，再把 HTML 塞回去**。 */
+function renderKeep(boxId, html) {
+  render();
+  const el = document.getElementById(boxId);
+  if (el) el.innerHTML = html;
+}
+
+/* ============================================================
+   页签二：同行人（真 CRUD）
+   ============================================================ */
+function renderPeople() {
+  return `
+  <section class="tv-pane">
+    <div class="tv-pane-head">
+      <h2 class="tv-pane-t">同行人</h2>
+      <button class="tv-cta sm" data-open="companion">＋ 新增同行人</button>
+    </div>
+    ${S.companions.length ? `
+    <div class="tv-cards">
+      ${S.companions.map(c => `
+        <article class="tv-card" data-cid="${c.id}">
+          <div class="tv-card-h">
+            <span class="tv-av">${esc(String(c.name || '?').slice(0, 1))}</span>
+            <div class="tv-card-hm">
+              <div class="tv-card-t">${esc(c.name)}
+                ${c.is_core ? '<span class="tv-badge">核心</span>' : ''}
+                ${c.is_default ? '<span class="tv-badge alt">默认</span>' : ''}
+              </div>
+              <div class="tv-card-s">${esc(c.relation || '')}${
+                c.city ? ' · ' + esc(c.city) : ''}${
+                c.phone ? ' · ' + esc(c.phone) : ''}</div>
+            </div>
+          </div>
+          <dl class="tv-kv">
+            ${kv('兴趣', c.interests)}
+            ${kv('忌口', c.dietary)}
+            ${kv('酒量', c.drinks)}
+            ${kv('节奏', c.pace)}
+            ${kv(' bedtime', c.bedtime)}
+            ${kv('体力上限', c.energy_limit)}
+            ${kv('预算档', c.budget_level)}
+            ${kv('备注', c.notes)}
+          </dl>
+          <div class="tv-card-f">
+            <button class="tv-mini" data-edit="companion" data-cid="${c.id}">编辑</button>
+            <button class="tv-mini" data-def="${c.id}" data-on="${c.is_default ? '0' : '1'}">
+              ${c.is_default ? '取消默认' : '设为默认'}</button>
+            <button class="tv-mini danger" data-del-companion="${c.id}">删除</button>
+          </div>
+        </article>`).join('')}
+    </div>` : '<div class="tv-empty-s">还没有同行人。点右上角新增 —— 姓名、关系、忌口、兴趣都会进报告。</div>'}
+
+    <!-- ★ 图表（2026-12-03）：同行人偏好对比雷达（按兴趣品类叠加） -->
+    <div class="chart-card">
+      <div class="chart-head">
+        <span class="chart-title">偏好对比</span>
+        <span class="chart-sub">按兴趣品类叠加，看谁更爱哪种玩法</span>
+      </div>
+      <div class="chart lg" id="tvPrefRadar"></div>
+    </div>
+  </section>`;
+}
+
+function kv(k, v) {
+  if (v === undefined || v === null || v === '') return '';
+  const label = k === ' bedtime' ? '早睡' : k;
+  return `<div class="tv-kv-i"><dt>${esc(label)}</dt><dd>${esc(v)}</dd></div>`;
+}
+
+/* ============================================================
+   页签三：地点库（真 CRUD + 采集 + 采集日志）
+   ============================================================ */
+function renderPlaces() {
+  const cats = Object.keys(S.placeCounts || {});
+  return `
+  <section class="tv-pane">
+    <div class="tv-pane-head">
+      <h2 class="tv-pane-t">地点库</h2>
+      <button class="tv-cta sm" data-open="place">＋ 手动添加</button>
+      <button class="tv-cta sm ghost" id="btnCollect">采集更多地点</button>
+    </div>
+    <div class="tv-filters">
+      <input type="search" id="pk" placeholder="按名称 / 地址搜…" value="${esc(S.placeKw)}">
+      <input type="text" id="pc" placeholder="城市" value="${esc(S.placeCity)}">
+      <select id="pct">
+        <option value="">全部品类（${S.places.length}）</option>
+        ${cats.map(c => `<option value="${esc(c)}" ${S.placeCat === c ? 'selected' : ''}>${esc(c)}（${S.placeCounts[c]}）</option>`).join('')}
+      </select>
+      <button class="tv-mini" id="btnPlaceSearch">筛选</button>
+    </div>
+
+    <!-- 实时检索：走 /api/search（高德 → OpenStreetMap → 本地库）-->
+    <div class="tv-live">
+      <div class="tv-live-in">
+        <input type="search" id="liveQ" placeholder="实时搜地点，比如「清晖园」「火锅」"
+               value="${esc(S.liveQ)}">
+        <button class="tv-mini" id="btnLive">搜</button>
+      </div>
+      ${S.liveBusy ? '<div class="tv-live-hint">正在检索真实地点…</div>' : ''}
+      ${S.liveErr ? `<div class="tv-live-hint err">${esc(S.liveErr)}</div>` : ''}
+      ${(S.liveResults || []).length ? `
+      <div class="tv-live-meta">找到 ${S.liveResults.length} 个（来源：${esc(S.liveSource || '未知')}）</div>
+      <div class="tv-list">
+        ${S.liveResults.map(p => `
+          <div class="tv-row-item">
+            <div class="tv-ri-m">
+              <div class="tv-ri-t">${esc(p.name || '')}</div>
+              <div class="tv-ri-s">${esc(p.category || p.osm_value || '')}${
+                p.district ? ' · ' + esc(p.district) : ''}${
+                p.address || p.street ? ' · ' + esc(p.address || p.street) : ''}${
+                p.distance_km ? ' · ' + esc(p.distance_km) + ' km' : ''}</div>
+            </div>
+            <div class="tv-ri-r">
+              ${p.avg_cost ? `<span class="tv-tag">${esc(money(p.avg_cost))}</span>` : ''}
+              ${p.rating ? `<span class="tv-tag">评分 ${esc(p.rating)}</span>` : ''}
+              ${p.phone ? `<span class="tv-tag">${esc(p.phone)}</span>` : ''}
+              ${p.source ? `<span class="tv-tag soft">${esc(p.source)}</span>` : ''}
+              <button class="tv-mini tv-wish" data-wish-pid=""
+                      data-wish-name="${esc(p.name || '')}"
+                      data-wish-cat="${esc(p.category || p.osm_value || '其他')}"
+                      data-wish-addr="${esc(p.address || p.street || '')}"
+                      data-wish-src="${esc(p.source || '')}"
+                      data-wish-url="${esc(p.source_url || '')}">＋收藏</button>
+              <button class="tv-mini" data-add-place="1"
+                      data-add-name="${esc(p.name || '')}"
+                      data-add-cat="${esc(p.category || p.osm_value || '其他')}"
+                      data-add-addr="${esc(p.address || p.street || '')}"
+                      data-add-src="${esc(p.source || '')}"
+                      data-add-url="${esc(p.source_url || '')}"
+                      data-add-lat="${esc(p.lat || '')}"
+                      data-add-lng="${esc(p.lng || '')}"
+                      data-add-cost="${esc(p.avg_cost || '')}"
+                      data-add-score="${esc(p.rating || '')}"
+                      data-add-open="${esc(p.open_from || '')}"
+                      data-add-close="${esc(p.open_to || '')}"
+                      data-add-phone="${esc(p.phone || '')}">存入地点库</button>
+            </div>
+          </div>`).join('')}
+      </div>` : ''}
+    </div>
+
+    ${S.places.length ? `
+    <div class="tv-list">
+      ${S.places.map(p => `
+        <div class="tv-row-item">
+          <div class="tv-ri-m">
+            <div class="tv-ri-t">${esc(p.name || '')}</div>
+            <div class="tv-ri-s">${esc(p.category || '')}${
+              p.city ? ' · ' + esc(p.city) : ''}${
+              p.district ? ' · ' + esc(p.district) : ''}${
+              p.address ? ' · ' + esc(p.address) : ''}</div>
+          </div>
+          <div class="tv-ri-r">
+            ${p.avg_cost ? `<span class="tv-tag">${esc(money(p.avg_cost))}</span>` : ''}
+            ${p.score ? `<span class="tv-tag">评分 ${esc(p.score)}</span>` : ''}
+            ${p.open_from ? `<span class="tv-tag">${esc(p.open_from)}-${esc(p.open_to || '')}</span>` : ''}
+            ${p.source ? `<span class="tv-tag soft">${esc(p.source)}</span>` : ''}
+            <button class="tv-mini tv-wish" data-wish-pid="${p.id}"
+                    data-wish-name="${esc(p.name || '')}"
+                    data-wish-cat="${esc(p.category || '')}"
+                    data-wish-addr="${esc(p.address || '')}"
+                    data-wish-src="${esc(p.source || '')}"
+                    data-wish-url="${esc(p.source_url || '')}">＋收藏</button>
+            <button class="tv-mini" data-edit="place" data-pid="${p.id}">编辑</button>
+            <button class="tv-mini danger" data-del-place="${p.id}">删除</button>
+          </div>
+        </div>`).join('')}
+    </div>` : '<div class="tv-empty-s">没有匹配的地点。换个筛选条件，或者点「采集更多地点」从 OpenStreetMap 拉。</div>'}
+    ${S.crawlLog.length ? `
+    <div class="tv-sub">
+      <h3 class="tv-sub-t">采集日志</h3>
+      <ul class="tvr-list">
+        ${S.crawlLog.map(l => `<li>${esc(l.city || '')} · ${esc(l.categories || '')} · ${esc(l.source || '')} · ${esc(l.status || '')}${
+          l.message ? ' · ' + esc(l.message) : ''}</li>`).join('')}
+      </ul>
+    </div>` : ''}
+
+    <!-- ★ 图表（2026-12-03）：距离 × 人均花费散点（气泡大小 = 评分） -->
+    <div class="chart-card">
+      <div class="chart-head">
+        <span class="chart-title">地点分布</span>
+        <span class="chart-sub">横轴 距离 km · 纵轴 人均花费 · 气泡 = 评分</span>
+      </div>
+      <div class="chart lg" id="tvPlaceScatter"></div>
+    </div>
+  </section>`;
+}
+
+/* ============================================================
+   页签四：收藏（愿望单）
+   ============================================================ */
+function renderWishlist() {
+  return `
+  <section class="tv-pane">
+    <div class="tv-pane-head">
+      <h2 class="tv-pane-t">收藏</h2>
+      <span class="tv-pane-s">${S.wishlist.length} 个想去的地方</span>
+    </div>
+    ${S.wishlist.length ? `
+    <div class="tv-list">
+      ${S.wishlist.map(w => {
+        const p = w.place || {};
+        return `<div class="tv-row-item">
+          <div class="tv-ri-m">
+            <div class="tv-ri-t">${esc(p.name || ('地点 #' + w.place_id))}</div>
+            <div class="tv-ri-s">${esc(p.category || '')}${
+              p.address ? ' · ' + esc(p.address) : ''}${
+              w.note ? ' · 备注：' + esc(w.note) : ''}</div>
+          </div>
+          <div class="tv-ri-r">
+            ${w.status ? `<span class="tv-tag">${esc(w.status)}</span>` : ''}
+            ${p.avg_cost ? `<span class="tv-tag">${esc(money(p.avg_cost))}</span>` : ''}
+            ${p.source ? `<span class="tv-tag soft">${esc(p.source)}</span>` : ''}
+            <button class="tv-mini danger" data-del-wish="${w.id}">移除</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>` : '<div class="tv-empty-s">还没有收藏。在「地点库」或报告里的地点清单点「＋收藏」。</div>'}
+  </section>`;
+}
+
+/* ============================================================
+   页签五：车辆
+   ============================================================ */
+function renderVehicles() {
+  return `
+  <section class="tv-pane">
+    <div class="tv-pane-head">
+      <h2 class="tv-pane-t">出行工具</h2>
+      <button class="tv-cta sm" data-open="vehicle">＋ 新增车辆</button>
+    </div>
+    ${S.vehicles.length ? `
+    <div class="tv-cards">
+      ${S.vehicles.map(v => `
+        <article class="tv-card">
+          <div class="tv-card-h">
+            <span class="tv-av sq">🚗</span>
+            <div class="tv-card-hm">
+              <div class="tv-card-t">${esc(v.name || '')}</div>
+              <div class="tv-card-s">${esc(v.kind || '')}${
+                v.color ? ' · ' + esc(v.color) : ''}${
+                v.plate ? ' · ' + esc(v.plate) : ''}</div>
+            </div>
+          </div>
+          <dl class="tv-kv">
+            ${kv('座位', v.seats)}
+            ${kv('续航', v.range_km ? v.range_km + ' km' : '')}
+            ${kv('单日成本', v.daily_cost ? money(v.daily_cost) : '')}
+            ${kv('用途', v.use_for)}
+            ${kv('单程上限', v.max_trip_km ? v.max_trip_km + ' km' : '')}
+            ${kv('备注', v.notes)}
+          </dl>
+          <div class="tv-card-f">
+            <button class="tv-mini" data-edit="vehicle" data-vid="${v.id}">编辑</button>
+            <button class="tv-mini danger" data-del-vehicle="${v.id}">删除</button>
+          </div>
+        </article>`).join('')}
+    </div>` : '<div class="tv-empty-s">还没有登记车辆。</div>'}
+  </section>`;
+}
+
+/* ============================================================
+   页签六：目标
+   ============================================================ */
+function renderGoals() {
+  return `
+  <section class="tv-pane">
+    <div class="tv-pane-head">
+      <h2 class="tv-pane-t">游玩目标</h2>
+      <button class="tv-cta sm" data-open="goal">＋ 新增目标</button>
+    </div>
+    ${S.goals.length ? `
+    <div class="tv-cards">
+      ${S.goals.map(g => `
+        <article class="tv-card">
+          <div class="tv-card-h">
+            <span class="tv-av sq">${esc(g.icon || '🎯')}</span>
+            <div class="tv-card-hm">
+              <div class="tv-card-t">${esc(g.name || '')}</div>
+              <div class="tv-card-s">${esc(g.desc || '')}</div>
+            </div>
+          </div>
+          <dl class="tv-kv">
+            ${kv('品类', g.categories)}
+            ${kv('时长', g.duration_hours ? g.duration_hours + ' 小时' : '')}
+            ${kv('天数', g.days)}
+            ${kv('时段', g.start_hour !== undefined && g.start_hour !== '' ? `${g.start_hour}–${g.end_hour}` : '')}
+            ${kv('节奏', g.pace)}
+            ${kv('预算档', g.budget_level)}
+          </dl>
+          <div class="tv-card-f">
+            <button class="tv-mini" data-edit="goal" data-gid="${g.id}">编辑</button>
+            <button class="tv-mini danger" data-del-goal="${g.id}">删除</button>
+          </div>
+        </article>`).join('')}
+    </div>` : '<div class="tv-empty-s">还没有游玩目标。</div>'}
+  </section>`;
+}
+
+/* ============================================================
+   页签七：历史方案（+ AI 全案 + 深度分析）
+   ============================================================ */
+function renderPlans() {
+  const goals = S.goals.length ? S.goals : [];
+  return `
+  <section class="tv-pane">
+    <div class="tv-pane-head">
+      <h2 class="tv-pane-t">方案</h2>
+      <button class="tv-cta sm ghost" id="btnAiPlan">AI 出完整方案</button>
+      <button class="tv-cta sm ghost" id="btnRulePlan">规则引擎出方案</button>
+    </div>
+    <div class="tv-planpick">
+      <label class="tv-field">
+        <span>用哪个目标</span>
+        <select id="planGoal">
+          ${goals.length ? goals.map(g => `<option value="${g.id}">${esc(g.name || '')}</option>`).join('')
+            : '<option value="">（先到「目标」页签加一个）</option>'}
+        </select>
+      </label>
+      <label class="tv-field">
+        <span>同行人</span>
+        <select id="planComps" multiple size="4">
+          ${S.companions.map(c => `<option value="${c.id}" ${S.picked.includes(c.id) ? 'selected' : ''}>${esc(c.name || '')}</option>`).join('')}
+        </select>
+      </label>
+      <button class="tv-mini" id="btnAlt">AI 给几个备选地点</button>
+    </div>
+    <div class="tv-alt-box" id="alt-box"></div>
+    <div class="tv-aiplan-box" id="aiplan-box"></div>
+    ${S.plans.length ? `
+    <div class="tv-list">
+      ${S.plans.map(p => `
+        <div class="tv-row-item">
+          <div class="tv-ri-m">
+            <div class="tv-ri-t">${esc(p.goal_name || p.name || ('方案 #' + p.id))}</div>
+            <div class="tv-ri-s">${esc(p.city || '')}${
+              p.date_from ? ' · ' + esc(p.date_from) : ''}${
+              p.days ? ' · ' + esc(p.days) + ' 天' : ''}</div>
+            ${p.ai_comment ? `<div class="tv-ri-ai">${esc(String(p.ai_comment).slice(0, 240))}</div>` : ''}
+          </div>
+          <div class="tv-ri-r">
+            <button class="tv-mini" data-plan-detail="${p.id}">查看</button>
+            <button class="tv-mini" data-plan-comment="${p.id}">AI 点评</button>
+            <button class="tv-mini" data-plan-analyze="${p.id}">深度分析</button>
+            <button class="tv-mini danger" data-del-plan="${p.id}">删除</button>
+          </div>
+        </div>`).join('')}
+    </div>` : '<div class="tv-empty-s">还没有保存过方案。点上面两个按钮生成一份。</div>'}
+
+    <!-- ★ 图表（2026-12-03）：费用构成饼图 + 品类时间配比雷达
+         —— 数据来自最近打开的方案；没有就显示空状态 -->
+    <div class="tv-charts">
+      <div class="chart-card">
+        <div class="chart-head">
+          <span class="chart-title">费用构成</span>
+          <span class="chart-sub">按品类汇总人均花费</span>
+        </div>
+        <div class="chart" id="tvCostPie"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-head">
+          <span class="chart-title">品类时间配比</span>
+          <span class="chart-sub">每个品类占多少小时</span>
+        </div>
+        <div class="chart" id="tvCatRadar"></div>
+      </div>
+    </div>
+  </section>`;
+}
+
+/* ============================================================
+   页签八：问答（流式）
+   ============================================================ */
+function renderAsk() {
+  return `
+  <section class="tv-pane">
+    <div class="tv-pane-head">
+      <h2 class="tv-pane-t">问点什么</h2>
+      <span class="tv-pane-s">基于你的同行人档案、车辆、目标、地点库回答</span>
+    </div>
+    <div class="tv-ask">
+      <div class="tv-ask-log" id="askLog">
+        ${S.askLog.length ? S.askLog.map((m, i) => `
+          <div class="tv-ask-msg ${m.role === 'user' ? 'me' : 'ai'}">
+            <div class="tv-ask-q">${esc(m.text)}</div>
+            ${m.role === 'user' ? '' : `<div class="tv-ask-a">${esc(m.text)}</div>`}
+          </div>`).join('') : '<div class="tv-empty-s">比如：这次去顺德大良，几点出门最合适？</div>'}
+      </div>
+      <div class="tv-ask-in">
+        <input type="text" id="askQ" placeholder="问一句…" value="">
+        <button class="tv-cta sm" id="btnAsk" ${S.askBusy ? 'disabled' : ''}>
+          ${S.askBusy ? '想…' : '问'}</button>
+      </div>
+    </div>
+  </section>`;
+}
+
+/* ============================================================
+   弹层（新增 / 编辑 表单）
+   ============================================================ */
+const FORMS = {
+  companion: {
+    title: '同行人',
+    fields: [
+      ['name', '姓名', 'text', true],
+      ['relation', '关系', 'text', false, '本人 / 妻子 / 女儿 / 母亲 / 朋友'],
+      ['phone', '电话', 'text', false],
+      ['city', '常驻城市', 'text', false],
+      ['interests', '兴趣', 'text', false, '美食 / 爬山 / 唱歌…（顿号分隔）'],
+      ['dietary', '忌口', 'text', false, '不吃辣 / 忌海鲜…'],
+      ['drinks', '酒量', 'text', false, '不喝酒 / 一杯 / 能喝'],
+      ['pace', '节奏', 'select', false, '', ['慢', '中等', '快']],
+      ['bedtime', '早睡时间', 'text', false, '如 22:00'],
+      ['budget_level', '预算档', 'select', false, '', ['低', '中', '高']],
+      ['energy_limit', '体力上限（分钟）', 'number', false, '如 240'],
+      ['notes', '备注', 'text', false],
+      ['is_core', '核心人物', 'check', false],
+      ['is_default', '默认同行人', 'check', false],
+    ],
+  },
+  place: {
+    title: '地点',
+    fields: [
+      ['name', '名称', 'text', true],
+      ['category', '品类', 'text', true, '如 景点 / 餐饮 / 酒店'],
+      ['city', '城市', 'text', false],
+      ['district', '区 / 商圈', 'text', false],
+      ['address', '地址', 'text', false],
+      ['avg_cost', '人均', 'number', false],
+      ['score', '评分', 'number', false],
+      ['open_from', '营业开始', 'text', false, '如 10:00'],
+      ['open_to', '营业结束', 'text', false, '如 22:00'],
+      ['lat', '纬度', 'number', false],
+      ['lng', '经度', 'number', false],
+      ['phone', '电话', 'text', false],
+      ['source', '来源', 'text', false],
+      ['source_url', '来源链接', 'text', false],
+      ['note', '备注', 'text', false],
+    ],
+  },
+  vehicle: {
+    title: '出行工具',
+    fields: [
+      ['name', '车型 / 名称', 'text', true],
+      ['kind', '类型', 'text', false, '轿车 / SUV / 电动车'],
+      ['plate', '车牌', 'text', false],
+      ['color', '颜色', 'text', false],
+      ['seats', '座位', 'number', false],
+      ['range_km', '续航（km）', 'number', false],
+      ['daily_cost', '单日成本（元）', 'number', false],
+      ['max_trip_km', '单程上限（km）', 'number', false],
+      ['use_for', '用途', 'text', false, '周末自驾 / 市内通勤'],
+      ['notes', '备注', 'text', false],
+    ],
+  },
+  goal: {
+    title: '游玩目标',
+    fields: [
+      ['name', '目标名', 'text', true],
+      ['icon', '图标', 'text', false, '如 🎯'],
+      ['desc', '说明', 'text', false],
+      ['categories', '品类（顿号分隔）', 'text', false, '景点、餐饮'],
+      ['duration_hours', '时长（小时）', 'number', false],
+      ['days', '天数', 'number', false],
+      ['start_hour', '开始时间', 'number', false],
+      ['end_hour', '结束时间', 'number', false],
+      ['pace', '节奏', 'select', false, '', ['慢', '中等', '快']],
+      ['budget_level', '预算档', 'select', false, '', ['低', '中', '高']],
+      ['needs_car', '需要车', 'check', false],
+      ['needs_hotel', '需要住', 'check', false],
+    ],
+  },
+};
+
+function renderModal() {
+  const m = S.modal;
+  const spec = FORMS[m.kind];
+  const d = m.data || {};
+  return `
+  <div class="tv-modal-mask" data-close-modal="1">
+    <div class="tv-modal" onclick="event.stopPropagation()">
+      <div class="tv-modal-h">
+        <h3 class="tv-modal-t">${m.id ? '编辑' : '新增'}${spec.title}</h3>
+        <button class="tv-modal-x" data-close-modal="1">✕</button>
+      </div>
+      <div class="tv-modal-b">
+        ${spec.fields.map(([k, label, type, req, ph, opts]) => {
+          const v = d[k] === undefined || d[k] === null ? '' : d[k];
+          if (type === 'check') {
+            return `<label class="tv-mf check">
+              <input type="checkbox" data-mf="${k}" ${v ? 'checked' : ''}>
+              <span>${esc(label)}</span></label>`;
+          }
+          if (type === 'select') {
+            return `<label class="tv-mf">
+              <span>${esc(label)}</span>
+              <select data-mf="${k}">
+                <option value="">（不选）</option>
+                ${(opts || []).map(o => `<option value="${esc(o)}" ${String(v) === String(o) ? 'selected' : ''}>${esc(o)}</option>`).join('')}
+              </select></label>`;
+          }
+          return `<label class="tv-mf">
+            <span>${esc(label)}${req ? ' <i>*</i>' : ''}</span>
+            <input type="${type}" data-mf="${k}" value="${esc(v)}"
+                   placeholder="${esc(ph || '')}"></label>`;
+        }).join('')}
+      </div>
+      <div class="tv-modal-f">
+        <button class="tv-mini" data-close-modal="1">取消</button>
+        <button class="tv-cta sm" id="btnSaveModal">保存</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function collectModal() {
+  const out = {};
+  $$('[data-mf]').forEach(el => {
+    if (el.type === 'checkbox') out[el.dataset.mf] = el.checked ? 1 : 0;
+    else out[el.dataset.mf] = el.value;
+  });
+  return out;
+}
+
+/* ============================================================
+   交互
+   ============================================================ */
+function bind() {
+  // ---- 页签 ----
+  $$('[data-tab]').forEach(b => b.onclick = async () => {
+    const t = b.dataset.tab;
+    if (t === S.tab) return;
+    S.tab = t;
+    render();
+    const ld = LOADERS[t];
+    if (ld) {
+      try { await ld(); render(); }
+      catch (e) { toast('加载失败：' + e.message, 'err'); }
+    }
+  });
+
+  // ---- 规划页 ----
+  const df = $('#dFrom'), dt = $('#dTo');
+  if (df) df.onchange = () => { S.dateFrom = df.value; if (S.dateTo < S.dateFrom) S.dateTo = S.dateFrom; render(); };
+  if (dt) dt.onchange = () => { S.dateTo = dt.value; render(); };
+  const hs = $('#hStart'), he = $('#hEnd');
+  if (hs) hs.onchange = () => { S.startHour = Number(hs.value) || 9; };
+  if (he) he.onchange = () => { S.endHour = Number(he.value) || 21; };
+
+  $$('[data-days]').forEach(b => b.onclick = () => {
+    const d = Number(b.dataset.days);
+    const base = S.dateFrom ? new Date(S.dateFrom) : new Date();
+    S.dateTo = new Date(base.getTime() + d * 86400000).toISOString().slice(0, 10);
+    render();
+  });
+
+  $$('[data-pid]').forEach(b => b.onclick = () => {
+    const id = Number(b.dataset.pid);
+    if (S.picked.includes(id)) S.picked = S.picked.filter(x => x !== id);
+    else S.picked.push(id);
+    render();
+  });
+
+  $$('[data-city]').forEach(b => b.onclick = () => {
+    S.city = b.dataset.city;
+    S.area = '';           // 换城市 → 重置区域
+    S.weather = null;
+    render();
+  });
+
+  $$('[data-area]').forEach(b => b.onclick = () => {
+    S.area = b.dataset.area;
+    render();
+  });
+
+  $$('[data-act2]').forEach(b => b.onclick = () => {
+    const k = b.dataset.act2;
+    if (S.activities.includes(k)) S.activities = S.activities.filter(x => x !== k);
+    else S.activities.push(k);
+    render();
+  });
+
+  const go = $('#btnGo');
+  if (go) go.onclick = doReport;
+
+  const bw = $('#btnWeather');
+  if (bw) bw.onclick = doWeather;
+
+  // ★ 规划页自动拉一次天气 → 天气曲线才有数据（不用手点）
+  //   同一城市只拉一次；失败就静默（页面顶部仍有手动按钮）
+  if (S.tab === 'plan' && !S.weather && !S.weatherLoading && S.weatherCity !== S.city) {
+    S.weatherLoading = true;
+    S.weatherCity = S.city;
+    doWeather().catch(() => { S.weatherLoading = false; });
+  }
+
+  // ---- 弹层 ----
+  $$('[data-open]').forEach(b => b.onclick = () => {
+    S.modal = { kind: b.dataset.open, data: {}, id: 0 };
+    render();
+  });
+  $$('[data-edit]').forEach(b => b.onclick = () => {
+    const kind = b.dataset.edit;
+    let data = {};
+    let id = 0;
+    if (kind === 'companion') {
+      id = Number(b.dataset.cid);
+      data = S.companions.find(x => x.id === id) || {};
+    } else if (kind === 'place') {
+      id = Number(b.dataset.pid);
+      data = S.places.find(x => x.id === id) || {};
+    } else if (kind === 'vehicle') {
+      id = Number(b.dataset.vid);
+      data = S.vehicles.find(x => x.id === id) || {};
+    } else if (kind === 'goal') {
+      id = Number(b.dataset.gid);
+      data = S.goals.find(x => x.id === id) || {};
+    }
+    S.modal = { kind, data, id };
+    render();
+  });
+  $$('[data-close-modal]').forEach(b => b.onclick = () => { S.modal = null; render(); });
+  const bsm = $('#btnSaveModal');
+  if (bsm) bsm.onclick = saveModal;
+
+  // ---- 同行人 ----
+  $$('[data-del-companion]').forEach(b => b.onclick = () => delCompanion(b.dataset.delCompanion));
+  $$('[data-def]').forEach(b => b.onclick = () => setDefault(b.dataset.def, b.dataset.on));
+
+  // ---- 地点库 ----
+  const bp = $('#btnPlaceSearch');
+  if (bp) bp.onclick = async () => {
+    S.placeKw = ($('#pk') || {}).value || '';
+    S.placeCity = ($('#pc') || {}).value || '';
+    S.placeCat = ($('#pct') || {}).value || '';
+    await LOADERS.places();
+    render();
+  };
+  $$('[data-del-place]').forEach(b => b.onclick = () => delPlace(b.dataset.delPlace));
+  const bc = $('#btnCollect');
+  if (bc) bc.onclick = doCollect;
+
+  // ---- 实时检索 ----
+  const bl = $('#btnLive');
+  if (bl) bl.onclick = doLiveSearch;
+  const lq = $('#liveQ');
+  if (lq) lq.onkeydown = (e) => { if (e.key === 'Enter') doLiveSearch(); };
+  $$('[data-add-place]').forEach(b => b.onclick = () => addPlaceFromSearch(b));
+
+  // ---- 收藏 ----
+  $$('[data-wish-pid]').forEach(b => b.onclick = () => addWishlist(b));
+  $$('[data-del-wish]').forEach(b => b.onclick = () => delWishlist(b.dataset.delWish));
+
+  // ---- 车辆 / 目标 ----
+  $$('[data-del-vehicle]').forEach(b => b.onclick = () => delVehicle(b.dataset.delVehicle));
+  $$('[data-del-goal]').forEach(b => b.onclick = () => delGoal(b.dataset.delGoal));
+
+  // ---- 方案 ----
+  $$('[data-del-plan]').forEach(b => b.onclick = () => delPlan(b.dataset.delPlan));
+  $$('[data-plan-detail]').forEach(b => b.onclick = () => showPlan(b.dataset.planDetail));
+  $$('[data-plan-analyze]').forEach(b => b.onclick = () => analyzePlan(b.dataset.planAnalyze));
+  $$('[data-plan-comment]').forEach(b => b.onclick = () => commentPlan(b.dataset.planComment));
+  const bap = $('#btnAiPlan');
+  if (bap) bap.onclick = doAiPlan;
+  const brp = $('#btnRulePlan');
+  if (brp) brp.onclick = doRulePlan;
+  const ba2 = $('#btnAlt');
+  if (ba2) ba2.onclick = doAlternatives;
+
+  // ---- 问答 ----
+  const ba = $('#btnAsk');
+  if (ba) ba.onclick = doAsk;
+  const aq = $('#askQ');
+  if (aq) aq.onkeydown = (e) => { if (e.key === 'Enter') doAsk(); };
+}
+
+/* ============================================================
+   动作
+   ============================================================ */
+async function doReport() {
+  if (!S.picked.length) return toast('至少选一个人', 'err');
+  if (!S.activities.length) return toast('至少选一种娱乐方式', 'err');
+  S.busy = true; S.err = '';
+  render();
+  try {
+    const r = await api('/api/v2/report', { method: 'POST', body: {
+      city: S.city, area: S.area,
+      activities: S.activities,
+      companion_ids: S.picked,
+      date_from: S.dateFrom, date_to: S.dateTo,
+      start_hour: S.startHour, end_hour: S.endHour,
+      needs_hotel: S.dateFrom !== S.dateTo,
+    }});
+    S.report = r;
+    S.busy = false;
+    render();
+    toast(r.ai_used === false ? '报告出来了（这次没用上 AI，报告里写明了原因）' : '报告出来了', r.ai_used === false ? 'err' : 'ok');
+    const el = document.querySelector('.tvr');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    S.busy = false;
+    S.err = '生成失败：' + e.message;
+    render();
+  }
+}
+
+async function doWeather() {
+  const box = $('#wbox');
+  if (box) box.textContent = '查天气中…';
+  try {
+    S.weather = await api('/api/weather?city=' + encodeURIComponent(S.city) + '&days=4');
+    S.weatherLoading = false;
+    render();
+  } catch (e) {
+    S.weather = null;
+    S.weatherLoading = false;
+    S.weatherCity = '';   // 失败 → 允许下次再试
+    render();
+    toast('天气获取失败：' + e.message, 'err');
+  }
+}
+
+async function saveModal() {
+  const m = S.modal;
+  if (!m) return;
+  const body = collectModal();
+  const path = { companion: '/api/companions', place: '/api/places',
+                 vehicle: '/api/vehicles', goal: '/api/goals' }[m.kind];
+  try {
+    const r = await api(path, { method: 'POST', body });
+    S.modal = null;
+    const key = { companion: 'people', place: 'places', vehicle: 'vehicles', goal: 'goals' }[m.kind];
+    await LOADERS[key]();
+    render();
+    toast('已保存', 'ok');
+    void r;
+  } catch (e) {
+    toast('保存失败：' + e.message, 'err');
+  }
+}
+
+async function delCompanion(cid) {
+  if (!confirm('删除这个同行人？')) return;
+  try {
+    await api('/api/companions/' + cid, { method: 'DELETE' });
+    S.picked = S.picked.filter(x => x !== Number(cid));
+    await LOADERS.people();
+    render();
+    toast('已删除', 'ok');
+  } catch (e) { toast('删除失败：' + e.message, 'err'); }
+}
+
+async function setDefault(cid, on) {
+  try {
+    await api('/api/companions/' + cid + '/default', { method: 'POST', body: { value: on === '1' } });
+    await LOADERS.people();
+    render();
+    toast('已更新', 'ok');
+  } catch (e) { toast('操作失败：' + e.message, 'err'); }
+}
+
+async function delPlace(pid) {
+  if (!confirm('删除这个地点？')) return;
+  try {
+    await api('/api/places/' + pid, { method: 'DELETE' });
+    await LOADERS.places();
+    render();
+    toast('已删除', 'ok');
+  } catch (e) { toast('删除失败：' + e.message, 'err'); }
+}
+
+async function delVehicle(vid) {
+  if (!confirm('删除这辆车？')) return;
+  try {
+    await api('/api/vehicles/' + vid, { method: 'DELETE' });
+    await LOADERS.vehicles();
+    render();
+    toast('已删除', 'ok');
+  } catch (e) { toast('删除失败：' + e.message, 'err'); }
+}
+
+async function delGoal(gid) {
+  if (!confirm('删除这个目标？')) return;
+  try {
+    await api('/api/goals/' + gid, { method: 'DELETE' });
+    await LOADERS.goals();
+    render();
+    toast('已删除', 'ok');
+  } catch (e) { toast('删除失败：' + e.message, 'err'); }
+}
+
+async function delPlan(pid) {
+  if (!confirm('删除这个方案？')) return;
+  try {
+    await api('/api/plans/' + pid, { method: 'DELETE' });
+    await LOADERS.plans();
+    render();
+    toast('已删除', 'ok');
+  } catch (e) { toast('删除失败：' + e.message, 'err'); }
+}
+
+async function addWishlist(btn) {
+  const d = btn.dataset;
+  const name = d.wishName || '';
+  const cat = d.wishCat || '其他';
+  if (!name) return toast('没有地点名', 'err');
+  try {
+    // 收藏必须挂在一个真实 place 上（wishlist.place_id → travel_places.id）
+    // 报告里的检索结果没有落库 → 先落库再收藏。
+    let pid = Number(d.wishPid) || 0;
+    if (!pid) {
+      const r = await api('/api/places', { method: 'POST', body: {
+        name, category: cat, address: d.wishAddr || '',
+        source: d.wishSrc || '', source_url: d.wishUrl || '',
+      }});
+      pid = r.id;
+    }
+    await api('/api/wishlist', { method: 'POST', body: { place_id: pid, status: 'want' } });
+    toast('已收藏', 'ok');
+  } catch (e) { toast('收藏失败：' + e.message, 'err'); }
+}
+
+async function delWishlist(wid) {
+  try {
+    await api('/api/wishlist/' + wid, { method: 'DELETE' });
+    await LOADERS.wishlist();
+    render();
+    toast('已移除', 'ok');
+  } catch (e) { toast('移除失败：' + e.message, 'err'); }
+}
+
+async function doLiveSearch() {
+  const inp = $('#liveQ');
+  const q = (inp && inp.value || '').trim();
+  if (!q) return toast('先输入要搜的关键词', 'err');
+  S.liveQ = q;
+  S.liveBusy = true;
+  S.liveErr = '';
+  render();
+  try {
+    const r = await api('/api/search?q=' + encodeURIComponent(q)
+                        + '&city=' + encodeURIComponent(S.city) + '&limit=20');
+    S.liveResults = r.items || [];
+    S.liveSource = r.source || '';
+    if (!S.liveResults.length) S.liveErr = '没搜到 —— 换个词试试，或用上面的筛选看本地库';
+  } catch (e) {
+    S.liveResults = [];
+    S.liveErr = '检索失败：' + e.message;
+  }
+  S.liveBusy = false;
+  render();
+}
+
+async function addPlaceFromSearch(btn) {
+  const d = btn.dataset;
+  try {
+    await api('/api/places', { method: 'POST', body: {
+      name: d.addName || '', category: d.addCat || '其他',
+      address: d.addAddr || '',
+      source: d.addSrc || '', source_url: d.addUrl || '',
+      lat: Number(d.addLat) || 0, lng: Number(d.addLng) || 0,
+      avg_cost: Number(d.addCost) || 0, score: Number(d.addScore) || 0,
+      open_from: d.addOpen || '', open_to: d.addClose || '',
+      phone: d.addPhone || '',
+      city: S.city,
+    }});
+    await LOADERS.places();
+    render();
+    toast('已存入地点库', 'ok');
+  } catch (e) { toast('存入失败：' + e.message, 'err'); }
+}
+
+async function doCollect() {  const btn = $('#btnCollect');
+  if (btn) { btn.disabled = true; btn.textContent = '采集中…'; }
+  try {
+    const r = await api('/api/collect', { method: 'POST', body: { city: S.city } });
+    await LOADERS.places();
+    render();
+    const n = (r && (r.saved || r.count)) || 0;
+    toast('采集完成，新增 ' + n + ' 条', 'ok');
+  } catch (e) {
+    render();
+    toast('采集失败：' + e.message, 'err');
+  }
+}
+
+async function showPlan(pid) {
+  try {
+    const p = await api('/api/plans/' + pid);
+    // ★ 存起来 → 「方案」页签的饼图/雷达用它
+    S.curPlan = p;
+    const t = p.goal_name || p.name || ('方案 #' + pid);
+    const items = (p.timeline || []).map(it =>
+      `<li>${esc(it.time || '')} ${esc(it.title || '')}${
+        it.address ? ' · ' + esc(it.address) : ''}</li>`).join('');
+    const box = $('#aiplan-box');
+    if (box) {
+      box.innerHTML = `<div class="tv-planview">
+        <h3 class="tv-sub-t">${esc(t)}</h3>
+        ${p.ai_comment ? `<p class="tv-planview-ai">${esc(p.ai_comment)}</p>` : ''}
+        ${items ? `<ul class="tvr-list">${items}</ul>` : '<div class="tv-empty-s">这个方案没有时间线明细。</div>'}
+      </div>`;
+      box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  } catch (e) { toast('读取失败：' + e.message, 'err'); }
+}
+
+async function analyzePlan(pid) {
+  const box = $('#aiplan-box');
+  if (box) box.innerHTML = '<div class="tv-loading"><div class="tv-ld-dots"><i></i><i></i><i></i></div><span>AI 正在深度分析这个方案…</span></div>';
+  try {
+    const r = await api('/api/ai/analyze', { method: 'POST', body: { plan_id: Number(pid) } });
+    if (box) {
+      box.innerHTML = `<div class="tv-planview">
+        <h3 class="tv-sub-t">深度分析</h3>
+        <p class="tv-planview-ai">${esc(r.text || r.analysis || '')}</p>
+        ${(r.places_detail || []).length ? `
+        <ul class="tvr-list">
+          ${r.places_detail.map(d => `<li>${esc(d['时间线上的名称'] || '')} → ${
+            d['实际名称'] || '未匹配到'}${d['地址'] ? ' · ' + esc(d['地址']) : ''}${
+            d['电话'] ? ' · ' + esc(d['电话']) : ''}${
+            d['评分'] ? ' · 评分 ' + esc(d['评分']) : ''}${
+            d['人均'] ? ' · 人均 ' + esc(d['人均']) : ''}${
+            d['来源'] ? ` <span class="tv-tag soft">${esc(d['来源'])}</span>` : ''}</li>`).join('')}
+        </ul>` : ''}
+      </div>`;
+    }
+    toast('分析完成', 'ok');
+  } catch (e) {
+    if (box) box.innerHTML = `<div class="tv-err">分析失败：${esc(e.message)}</div>`;
+  }
+}
+
+async function doAiPlan() {
+  const box = $('#aiplan-box');
+  const gid = Number((($('#planGoal') || {}).value) || 0);
+  const cids = planCompIds();
+  if (!cids.length) return toast('先选同行人', 'err');
+  if (!gid) return toast('先选一个目标', 'err');
+  if (box) box.innerHTML = '<div class="tv-loading"><div class="tv-ld-dots"><i></i><i></i><i></i></div><span>AI 正在出完整方案…</span></div>';
+  try {
+    const r = await api('/api/ai/plan', { method: 'POST', body: {
+      goal_id: gid,
+      companion_ids: cids,
+      date_from: S.dateFrom,
+      city: S.city,
+      days: Number(S.goals.find(g => g.id === gid)?.days || 1),
+    }});
+    if (box) {
+      const days = (r.days || []).map(d => `
+        <div class="tv-aiplan-day">
+          <div class="tv-day-t">${esc(d.date || '')} ${esc(d.weekday || '')} · ${esc(d.theme || '')}</div>
+          <ul class="tvr-list">
+            ${(d.timeline || []).map(it => `<li>${esc(it.time || '')} ${esc(it.place || it.title || '')}${
+              it.why ? ' — ' + esc(it.why) : ''}</li>`).join('')}
+          </ul>
+        </div>`).join('');
+      box.innerHTML = `<div class="tv-planview">
+        <h3 class="tv-sub-t">${esc(r.title || 'AI 完整方案')}</h3>
+        ${r.headline ? `<p class="tv-planview-ai">${esc(r.headline)}</p>` : ''}
+        ${r.ai_used === false ? `<div class="tv-fallback"><b>这份方案不是 AI 写的</b><span>${esc(r.fallback_reason || '模型没返回可用结果')}</span></div>` : ''}
+        ${days || '<div class="tv-empty-s">模型没返回逐日安排。</div>'}
+        <div class="tv-ri-s">检索到 ${r.places_count || 0} 个真实地点</div>
+      </div>`;
+    }
+    toast('方案已生成', 'ok');
+  } catch (e) {
+    if (box) box.innerHTML = `<div class="tv-err">生成失败：${esc(e.message)}</div>`;
+  }
+}
+
+function planCompIds() {
+  const sel = $('#planComps');
+  if (sel) return Array.from(sel.selectedOptions).map(o => Number(o.value)).filter(Boolean);
+  return S.picked.slice();
+}
+
+/* ★ 规则引擎方案（/api/plan）—— 不调模型，纯规则 + 真实地点库，
+   快、可复算，能存进历史方案表。 */
+async function doRulePlan() {
+  const box = $('#aiplan-box');
+  const gid = Number((($('#planGoal') || {}).value) || 0);
+  const cids = planCompIds();
+  if (!cids.length) return toast('先选同行人', 'err');
+  if (!gid) return toast('先选一个目标', 'err');
+  if (box) box.innerHTML = '<div class="tv-loading"><div class="tv-ld-dots"><i></i><i></i><i></i></div><span>规则引擎正在排时间线…</span></div>';
+  try {
+    const r = await api('/api/plan', { method: 'POST', body: {
+      companions: cids, goal_id: gid,
+      date_from: S.dateFrom, city: S.city, save: true,
+    }});
+    const tl = (r.timeline || []);
+    const html = `<div class="tv-planview">
+        <h3 class="tv-sub-t">${esc(r.title || '规则方案')}</h3>
+        ${r.summary ? `<p class="tv-planview-ai">${esc(r.summary)}</p>` : ''}
+        <ul class="tvr-list">
+          ${tl.map(it => `<li>${esc(it.time || '')} ${esc(it.title || it.place || '')}${
+            it.address ? ' · ' + esc(it.address) : ''}${
+            it.why ? ' — ' + esc(it.why) : ''}</li>`).join('')}
+        </ul>
+        ${(r.warnings || []).length ? `<div class="tv-ri-s">提醒：${r.warnings.map(esc).join('；')}</div>` : ''}
+        <div class="tv-ri-s">已保存到历史方案</div>
+      </div>`;
+    await LOADERS.plans();
+    renderKeep('aiplan-box', html);
+    toast('规则方案已生成并保存', 'ok');
+  } catch (e) {
+    if (box) box.innerHTML = `<div class="tv-err">生成失败：${esc(e.message)}</div>`;
+  }
+}
+
+/* AI 点评（/api/ai/comment）—— 给已保存的方案写一段点评 */
+async function commentPlan(pid) {
+  const box = $('#aiplan-box');
+  if (box) box.innerHTML = '<div class="tv-loading"><div class="tv-ld-dots"><i></i><i></i><i></i></div><span>AI 正在点评这个方案…</span></div>';
+  try {
+    const detail = await api('/api/plans/' + pid);
+    const cids = planCompIds();
+    const r = await api('/api/ai/comment', { method: 'POST', body: {
+      companions: cids,
+      goal_id: Number(detail.goal_id || 0),
+      date_from: detail.date_from || S.dateFrom,
+      plan_id: Number(pid),
+    }});
+    if (box) {
+      box.innerHTML = `<div class="tv-planview">
+        <h3 class="tv-sub-t">AI 点评</h3>
+        <p class="tv-planview-ai">${esc(r.text || '')}</p>
+      </div>`;
+    }
+    await LOADERS.plans();
+    toast('点评已保存', 'ok');
+  } catch (e) {
+    if (box) box.innerHTML = `<div class="tv-err">点评失败：${esc(e.message)}</div>`;
+  }
+}
+
+/* AI 备选地点（/api/ai/alternatives）—— 换一批可以去的点 */
+async function doAlternatives() {
+  const box = $('#alt-box');
+  const gid = Number((($('#planGoal') || {}).value) || 0);
+  if (!gid) return toast('先选一个目标', 'err');
+  if (box) box.innerHTML = '<div class="tv-loading"><div class="tv-ld-dots"><i></i><i></i><i></i></div><span>AI 正在挑备选地点…</span></div>';
+  try {
+    const r = await api('/api/ai/alternatives', { method: 'POST', body: {
+      companions: planCompIds(),
+      goal_id: gid,
+      exclude: [],
+    }});
+    const places = r.places || [];
+    if (box) {
+      box.innerHTML = `<div class="tv-planview">
+        <h3 class="tv-sub-t">备选地点（${places.length}）</h3>
+        ${r.text ? `<p class="tv-planview-ai">${esc(r.text)}</p>` : ''}
+        <ul class="tvr-list">
+          ${places.map(p => `<li>${esc(p.name || '')}${
+            p.category ? ' · ' + esc(p.category) : ''}${
+            p.avg_cost ? ' · 人均 ' + esc(money(p.avg_cost)) : ''}${
+            p.address ? ' · ' + esc(p.address) : ''}${
+            p.source ? ` <span class="tv-tag soft">${esc(p.source)}</span>` : ''}</li>`).join('')}
+        </ul>
+      </div>`;
+    }
+  } catch (e) {
+    if (box) box.innerHTML = `<div class="tv-err">生成失败：${esc(e.message)}</div>`;
+  }
+}
+
+async function doAsk() {
+  const inp = $('#askQ');
+  const q = (inp && inp.value || '').trim();
+  if (!q) return;
+  S.askLog.push({ role: 'user', text: q });
+  S.askBusy = true;
+  render();
+  const log = $('#askLog');
+  try {
+    // 流式：SSE
+    const r = await fetch('/api/ai/ask/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: q }),
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', full = '';
+    S.askLog.push({ role: 'ai', text: '' });
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        const t = line.trim();
+        if (!t.startsWith('data:')) continue;
+        const payload = t.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        let obj;
+        try { obj = JSON.parse(payload); } catch (e) { continue; }
+        if (obj.type === 'delta') {
+          full += obj.text || '';
+          const last = S.askLog[S.askLog.length - 1];
+          if (last && last.role === 'ai') last.text = full;
+          const el = $('#askLog');
+          if (el) el.scrollTop = el.scrollHeight;
+        } else if (obj.type === 'error') {
+          throw new Error(obj.message || 'AI 出错');
+        }
+      }
+    }
+    if (!full) throw new Error('AI 没返回内容');
+  } catch (e) {
+    // ★ 流式失败 → 退回非流式 /api/ai/ask（一次性拿答案）
+    try {
+      const r = await api('/api/ai/ask', { method: 'POST', body: { question: q } });
+      const ans = r.answer || r.text || '';
+      if (ans) {
+        S.askLog.pop();
+        S.askLog.push({ role: 'ai', text: ans });
+      } else {
+        throw new Error('AI 没返回内容');
+      }
+    } catch (e2) {
+      S.askLog.push({ role: 'ai', text: '（出错了：' + (e2.message || e.message) + '）' });
+    }
+  }
+  S.askBusy = false;
+  render();
+}
+
+/* ============================================================
+   启动
+   ============================================================ */
+boot().catch((e) => {
+  $('#content').innerHTML = `<div class="tv-empty"><div class="tv-empty-i">⚠️</div>
+    <div class="tv-empty-t">加载失败：${esc(e.message)}</div></div>`;
+});

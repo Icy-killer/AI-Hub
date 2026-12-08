@@ -1,0 +1,36 @@
+# AI-Trader Pro 虎量化 · 依赖清单
+# 安装：pip install -r requirements.txt
+# 国内加速：pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
+
+# --- Web 框架 ---
+fastapi>=0.104.1
+uvicorn[standard]>=0.24.0
+python-multipart>=0.0.6
+
+# --- 数据库 ---
+sqlalchemy[asyncio]>=2.0.23
+aiosqlite>=0.19.0
+alembic>=1.13.0
+
+# --- 数据校验与配置 ---
+pydantic>=2.5.0
+pydantic-settings>=2.1.0
+email-validator>=2.0.0
+
+# --- 认证 ---
+bcrypt>=4.1.0
+python-jose[cryptography]>=3.3.0
+
+# --- HTTP 客户端 ---
+httpx>=0.25.2
+aiohttp>=3.9.0
+
+# --- 缓存 ---
+redis>=5.0.1
+
+# --- 行情数据 ---
+akshare>=1.11.0
+
+# --- 量化分析（可选，按需启用）---
+numpy>=1.26.0
+pandas>=2.1.0

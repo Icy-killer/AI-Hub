@@ -1,0 +1,73 @@
+# ★ electron-builder 配置（★ 2026-12-08）
+# ★ 一个配置同时出 macOS .dmg 与 Windows .exe
+# ★ ★ 后端（★ Python）用 extraResources 带进 resources/backend
+
+appId: com.jiahu.aihub
+productName: AI-Hub
+copyright: Copyright © 2026 贾虎
+
+directories:
+  output: ../dist
+  buildResources: build
+
+# ★ ★ ★ 打包进 resources/backend 的内容 ★ ★ ★
+# ★ PyInstaller 产物（★ 由 hub/tools/build_backend.py 生成）
+extraResources:
+  # ★ ★ ★ 后端可执行 + 它的 _internal（★ ★ ★ **已经包含 hub 代码与资源**）★★ ★ ★
+  # ★ ★ ★ 不要再单独放 hub/（★ ★ ★ 那会重复一份，★ ★ ★ 白占 857MB）★★ ★ ★
+  - from: ../dist/backend/aihub-backend
+    to: backend
+    filter:
+      - "**/*"
+  # ★ ★ ★ 配置文件（★ ★ 模型/API 配置、★ ★ 首次运行说明、★ ★ 字体许可）★★ ★ ★
+  - from: ../dist/_stage/app/config
+    to: backend/config
+    filter:
+      - "**/*"
+  - from: ../dist/_stage/app/首次运行说明.md
+    to: backend/首次运行说明.md
+
+# ★ ★ 前端资源：★ ★ Electron 只是壳，★ ★ 界面由后端提供 ★ ★
+files:
+  - "src/**/*"
+  - "package.json"
+  - "!**/.gitignore"
+
+asar: true
+
+mac:
+  category: public.app-category.productivity
+  # ★ ★ ★ 只出「目录」目标（★ ★ dmg 用 build_dmg.js 手工做）★★ ★ ★
+  # ★ ★ 原因：★ ★ electron-builder 的 dmg target → dmg-license → iconv-corefoundation，
+  # ★ ★ ★ 那是个原生模块，★ ★ ★ macOS 27 上与官方签名 Node 不兼容 ★ ★ ★
+  # ★ ★ ⇒ ★ 改成 --dir，★ ★ 再用 hdiutil 做 dmg（★ ★ 完全绕开 iconv）★★
+  target:
+    - target: dir
+      arch:
+        - arm64
+  icon: build/icon.icns
+  darkModeSupport: true
+  # ★ ★ 不签名（★ ★ 用户没证书，★ ★ 首次打开需右键打开或允许未验证）
+  identity: null
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  # ★ ★ 不签名（★ ★ 同上）
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 贾虎 AI 工作台
+  installerLanguages:
+    - zh_CN
+    - en_US
+
+# ★ ★ 不做自动更新（★ ★ ★ 没有代码签名证书，★ ★ 自动更新会被系统拦）
+publish: null

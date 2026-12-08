@@ -1,0 +1,550 @@
+:root {
+  --bg: #0f1115;
+  --bg-2: #161a21;
+  --bg-3: #1d222b;
+  --line: #2a313d;
+  --fg: var(--ui-text, #E6E9EF);
+  --fg-dim: #9aa4b2;
+  --accent: #6ea8fe;
+  --accent-2: #7ee0c0;
+  --warn: var(--ui-warn);
+  --danger: var(--ui-err);
+  --radius: 10px;
+  --shadow: 0 6px 24px rgba(0, 0, 0, .35);
+}
+
+/* ============================================================
+   ★ v5 L2 主题层 —— 本模块的品牌色
+   —— 语义层（--ui-*）在 v5-tokens.css，这里只覆盖品牌色
+   ============================================================ */
+:root {
+  --t-accent: #8FB8FF;
+  --t-accent-hi: #AACBFF;
+  --t-accent-lo: #5E8AC9;
+  --t-bg-1: #161A2B;
+  --t-bg-2: #0D101C;
+  --t-ink: #EDF1FF;
+  --accent: #8FB8FF;
+  --accent-hi: #AACBFF;
+  --accent-lo: #5E8AC9;
+}
+
+/* ============================================================
+   ★ 桥接 v5 令牌层 —— 文字/线条/状态色全部走语义层
+   —— 亮暗两套主题自动成立，模块不用再各自维护两套
+   ============================================================ */
+:root {
+  --text:    var(--ui-text);
+  --text-2:  var(--ui-text-2);
+  --text-3:  var(--ui-text-3);
+  --text-4:  var(--ui-text-4);
+  --text-inv: var(--ui-text-inv);
+  --line-1:  var(--ui-line);
+  --line-2:  var(--ui-line-2);
+  --line-3:  var(--ui-line-3);
+}
+
+
+/* ★ v5 玻璃卡片选择器 */
+:root { --v5-glass-sel: ".card, .paper-stage, .tool-card"; }
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+
+body { display: flex; flex-direction: column; }
+
+/* ---------------- top bar ---------------- */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 18px;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--line);
+  flex: 0 0 auto;
+}
+
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand .logo { font-size: 26px; }
+.brand h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: .3px; }
+.brand .sub { margin: 0; font-size: 12px; color: var(--fg-dim); }
+
+.status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-dim); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+.dot.ok { background: var(--accent-2); }
+.dot.err { background: var(--danger); }
+
+/* ---------------- layout ---------------- */
+.layout {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: 400px minmax(0, 1fr) 340px;
+  min-height: 0;
+}
+
+.pane { min-height: 0; overflow-y: auto; }
+.pane-left { background: var(--bg-2); border-right: 1px solid var(--line); }
+.pane-right { background: var(--bg-2); border-left: 1px solid var(--line); }
+.pane-center { background: var(--bg); }
+.pane-inner { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+
+/* ---------------- cards ---------------- */
+.card {
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 13px;
+}
+
+.card-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 10px;
+}
+.card-head h2 { margin: 0; font-size: 13px; font-weight: 600; color: var(--fg); }
+.sub-head { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.badge {
+  font-size: 11px; color: var(--fg-dim);
+  background: var(--bg-2); border: 1px solid var(--line);
+  border-radius: 999px; padding: 2px 8px;
+}
+
+/* ---------------- forms ---------------- */
+.field { display: block; margin-bottom: 9px; font-size: 12px; color: var(--fg-dim); }
+.field > span { display: block; margin-bottom: 4px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+input[type=text], input[type=number], input[type=search], select, textarea {
+  width: 100%;
+  padding: 7px 9px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none; border-color: var(--ui-accent-text);
+}
+
+/* ------------------------------------------------------ the font picker */
+
+#fontPath {
+  font-size: 13px;
+  padding: 8px 9px;
+}
+
+.fontcur {
+  margin-top: 7px;
+  font-size: 11.5px;
+  color: var(--fg-dim);
+}
+.fontcur b {
+  color: var(--fg);
+}
+.fontcur .dim {
+  color: var(--fg-dim);
+}
+
+/* The mixed-font list, folded away until it is wanted. */
+.mixbox {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.mixbox > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--fg-dim);
+  list-style: none;
+  user-select: none;
+}
+.mixbox > summary::-webkit-details-marker { display: none; }
+.mixbox > summary::before {
+  content: '\25B8 ';
+  color: var(--fg-dim);
+}
+.mixbox[open] > summary::before { content: '\25BE '; }
+.mixbox[open] > summary { margin-bottom: 6px; }
+.mixbox .dim { float: right; }
+
+.fontcur {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--fg-dim);
+}
+.fontcur b {
+  color: var(--fg);
+}
+.fontcur .dim {
+  color: var(--fg-dim);
+}
+textarea { resize: vertical; min-height: 120px; line-height: 1.6; }
+textarea.mini { min-height: 58px; }
+input[type=color] { height: 32px; padding: 2px; cursor: pointer; }
+
+.row { display: flex; gap: 8px; align-items: flex-end; margin-top: 9px; }
+.row .grow { flex: 1 1 auto; }
+.check { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--fg-dim); margin-top: 8px; }
+.hint { font-size: 11px; color: var(--fg-dim); margin: 5px 0 0; line-height: 1.45; }
+
+/* ---------------- buttons ---------------- */
+.btn {
+  padding: 7px 13px;
+  background: var(--accent);
+  color: #0d1017;
+  border: none;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover { filter: brightness(1.08); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.ghost {
+  background: transparent; color: var(--fg-dim); border: 1px solid var(--line);
+}
+.btn.ghost:hover { color: var(--fg); border-color: var(--fg-dim); }
+.btn.wide { width: 100%; margin-top: 9px; }
+
+.filebtn {
+  display: block; position: relative; overflow: hidden;
+  border: 1px dashed var(--line); border-radius: 8px;
+  padding: 14px; text-align: center; cursor: pointer;
+  color: var(--fg-dim); font-size: 13px;
+}
+.filebtn:hover { border-color: var(--ui-accent-text); color: var(--fg); }
+.filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.filebtn.small { padding: 9px; font-size: 12px; margin-top: 8px; }
+
+/* ---------------- tabs ---------------- */
+.tabs { display: flex; gap: 4px; }
+.tab {
+  padding: 4px 10px; font-size: 12px; border-radius: 6px;
+  background: transparent; color: var(--fg-dim); border: 1px solid transparent;
+  cursor: pointer; font-family: inherit;
+}
+.tab.active { background: var(--bg); color: var(--fg); border-color: var(--line); }
+.tabpane { display: none; }
+.tabpane.active { display: block; }
+
+/* ---------------- sliders ---------------- */
+.slider { margin-bottom: 13px; }
+.slider label {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 12px; color: var(--fg-dim); margin-bottom: 5px;
+}
+.slider label b { color: var(--ui-accent-text); font-variant-numeric: tabular-nums; }
+.slider input[type=range] { width: 100%; accent-color: var(--ui-accent-text); }
+
+/* ---------------- presets ---------------- */
+.presets { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 12px; }
+.preset {
+  padding: 4px 9px; font-size: 11px; border-radius: 999px;
+  background: var(--bg-2); border: 1px solid var(--line);
+  color: var(--fg-dim); cursor: pointer;
+}
+.preset:hover, .preset.active { color: var(--fg); border-color: var(--ui-accent-text); }
+
+/* ---------------- mix fonts ---------------- */
+.mixfonts { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.mixfonts label {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; color: var(--fg-dim);
+  background: var(--bg-2); border: 1px solid var(--line);
+  border-radius: 6px; padding: 3px 7px; cursor: pointer;
+}
+.mixfonts input { accent-color: var(--ui-accent-text); }
+
+/* ---------------- preview ---------------- */
+.preview-wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.preview-toolbar {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 14px; border-bottom: 1px solid var(--line);
+  background: var(--bg-2); flex: 0 0 auto;
+}
+.preview-toolbar .spacer { flex: 1 1 auto; }
+.preview-toolbar select { width: auto; }
+.pageinfo { font-size: 12px; color: var(--fg-dim); min-width: 68px; text-align: center; }
+
+.preview-scroll { flex: 1 1 auto; overflow: auto; padding: 20px; }
+.preview-inner { display: flex; justify-content: center; }
+.preview-inner img {
+  max-width: 100%; height: auto; display: block;
+  background: #fff; border-radius: 4px; box-shadow: var(--shadow);
+}
+.preview-inner img.busy { opacity: .5; }
+
+/* ---------------- misc ---------------- */
+.stats {
+  margin-top: 9px; padding: 9px 11px; font-size: 12px;
+  background: var(--bg-2); border: 1px solid var(--line);
+  border-radius: 7px; color: var(--fg-dim); line-height: 1.6;
+}
+.stats b { color: var(--accent-2); }
+.hidden { display: none; }
+
+.paper-preview {
+  margin-top: 9px; height: 96px; border-radius: 7px;
+  border: 1px solid var(--line); overflow: hidden;
+  background: #fff center/contain no-repeat;
+}
+
+.toast {
+  position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+  background: var(--bg-3); border: 1px solid var(--line);
+  color: var(--fg); padding: 10px 18px; border-radius: 9px;
+  box-shadow: var(--shadow); font-size: 13px; z-index: 50;
+  max-width: 80vw;
+}
+.toast.err { border-color: var(--danger); color: var(--danger); }
+
+@media (max-width: 1180px) {
+  .layout { grid-template-columns: 340px minmax(0,1fr) 300px; }
+}
+
+/* ============================================================
+   字体库预览（含标点位置）
+   ============================================================ */
+.gallery-tools {
+  display: flex; gap: 8px; margin: 10px 0 8px;
+}
+.gallery-tools input[type="search"] {
+  flex: 1 1 auto; min-width: 0;
+  background: var(--bg-2); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 7px;
+  padding: 6px 9px; font: inherit; font-size: 12px;
+}
+.gallery-tools select {
+  background: var(--bg-2); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 7px;
+  padding: 6px 8px; font: inherit; font-size: 12px;
+}
+
+.font-gallery {
+  display: grid; gap: 8px;
+  max-height: 460px; overflow-y: auto;
+  padding-right: 4px;
+}
+
+.font-card {
+  border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg-2); padding: 9px 10px;
+  cursor: pointer; transition: border-color .15s, background .15s;
+}
+.font-card:hover { border-color: var(--ui-accent-text); }
+.font-card.active { border-color: var(--ui-accent-text); background: var(--bg-3); }
+.font-card .fc-head {
+  display: flex; align-items: baseline; gap: 8px;
+  margin-bottom: 5px;
+}
+.font-card .fc-name {
+  font-size: 13px; font-weight: 600; color: var(--fg);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.font-card .fc-meta {
+  margin-left: auto; font-size: 11px; color: var(--fg-dim);
+  white-space: nowrap; flex: 0 0 auto;
+}
+.font-card .fc-tags {
+  margin-top: 5px; font-size: 11px; color: var(--fg-dim);
+}
+.font-card .fc-lic {
+  font-size: 10px; padding: 1px 5px; border-radius: 4px;
+  border: 1px solid var(--line); margin-left: 6px;
+}
+.font-card .fc-lic.ofl { color: var(--ui-accent-text); border-color: var(--ui-accent-text); }
+.font-card .fc-lic.personal { color: var(--ui-warn-text); border-color: var(--ui-warn-text); }
+
+/* 预览行：字 + 标点。标点用 span 单独微调位置。 */
+.fc-sample {
+  font-size: 26px; line-height: 1.5;
+  color: var(--fg); background: #fff;
+  border-radius: 5px; padding: 4px 8px;
+  margin-top: 6px; overflow: hidden; white-space: nowrap;
+  color: #1a1f2b;
+}
+.fc-sample .hw-punct { display: inline-block; }
+
+/* 标点位置分类的微调（与 engine/punct_position.py 一致） */
+.hw-punct-lower_left  { transform: translateY(0.10em); }
+.hw-punct-upper_right { transform: translateY(-0.13em); }
+.hw-punct-upper_left  { transform: translateY(-0.13em); }
+.hw-punct-middle      { transform: translateY(0); }
+
+/* 标点位置体检报告 */
+.punct-report { display: grid; gap: 5px; margin-top: 8px; }
+.punct-row {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; padding: 3px 6px; border-radius: 5px;
+  background: var(--bg-2);
+}
+.punct-row .pr-ch {
+  font-size: 16px; width: 22px; text-align: center;
+  color: var(--fg);
+}
+.punct-row .pr-what { color: var(--fg-dim); flex: 1 1 auto; }
+.punct-row .pr-val { font-variant-numeric: tabular-nums; }
+.punct-row.ok    .pr-val { color: var(--accent-2); }
+.punct-row.warn  .pr-val { color: var(--warn); }
+.punct-row.bad   .pr-val { color: var(--danger); }
+.punct-legend {
+  font-size: 11px; color: var(--fg-dim); margin-top: 7px; line-height: 1.7;
+}
+
+/* ================================================================
+   ★★★★★  v6 · iOS 设计语言（手写识别专用）
+   ================================================================
+   手写模块的布局：顶栏 = .topbar，标签页 = .tabs/.tab
+   没有侧栏（是编辑器形态）。本模块原本把 --bg-2 / --bg-3 写死成暗色，
+   亮色主题下整页仍是暗的 —— 这里全部改成跟随语义层。
+   ================================================================ */
+
+/* ---- 底色跟随主题 ---- */
+:root {
+  --bg:   var(--ui-bg);
+  --bg-2: var(--ui-bg-elev);
+  --bg-3: var(--ui-surface);
+  --line: var(--ui-line);
+  --fg:   var(--ui-text);
+  --fg-dim: var(--ui-text-2);
+  --radius: 16px;
+  --shadow: var(--ui-shadow-3);
+
+  --r: 16px;
+  --r-sm: 12px;
+  --ease: cubic-bezier(.32, .72, 0, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+  --press: cubic-bezier(.4, 0, .2, 1);
+}
+
+/* ---- 顶栏：iOS 悬浮玻璃条 ---- */
+.topbar {
+  background: rgba(10, 17, 21, .44);
+  backdrop-filter: saturate(185%) blur(38px);
+  -webkit-backdrop-filter: saturate(185%) blur(38px);
+  border-bottom: 1px solid var(--ui-line);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14),
+              0 6px 24px rgba(0,0,0,.14);
+}
+
+/* ---- 标签页：iOS 分段控件 ---- */
+.tabs {
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14),
+              0 1px 3px rgba(0,0,0,.14);
+}
+.tab {
+  border-radius: 9px;
+  padding: 5px 12px;
+  font-weight: 560;
+  transition: background .2s var(--ease), color .2s var(--ease),
+              transform .12s var(--press);
+}
+.tab:active { transform: scale(.96); }
+.tab.on, .tab.active {
+  background: var(--ui-surface-2);
+  color: var(--ui-text);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.16),
+              0 1px 3px rgba(0,0,0,.16);
+}
+
+/* ---- 按钮：胶囊 + 按压反馈 ---- */
+.btn {
+  border-radius: 12px;
+  font-weight: 560;
+  transition: transform .12s var(--press), background .22s var(--ease),
+              border-color .22s var(--ease), box-shadow .22s var(--ease),
+              filter .22s var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.btn:hover:not(:disabled) { transform: translateY(-1px); }
+.btn:active:not(:disabled) { transform: scale(.96); transition-duration: .08s; }
+.btn.sm { border-radius: 10px; }
+
+/* ---- 卡片：iOS 玻璃 ---- */
+.card {
+  background: var(--ui-surface);
+  backdrop-filter: saturate(180%) blur(30px);
+  -webkit-backdrop-filter: saturate(180%) blur(30px);
+  border: 1px solid var(--ui-line);
+  border-radius: 16px;
+  box-shadow: var(--ui-shadow-2),
+              inset 0 1px 0 rgba(255,255,255,.16),
+              inset 0 -1px 0 rgba(0,0,0,.24);
+}
+
+/* ---- 亮色主题：「看得清」 ---- */
+html[data-theme="light"] .topbar {
+  background: rgba(250, 251, 253, .82) !important;
+  backdrop-filter: saturate(180%) blur(34px);
+  -webkit-backdrop-filter: saturate(180%) blur(34px);
+  border-bottom-color: rgba(16, 28, 38, .085);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.96),
+              0 6px 24px rgba(28, 42, 54, .06);
+}
+html[data-theme="light"] :is(.card, .font-card, .tool-card, .preset, .pane,
+                              .mixbox, .preview-wrap, .fc-sample) {
+  background: rgba(255, 255, 255, .82);
+  border-color: rgba(16, 28, 38, .085);
+  box-shadow: 0 2px 12px rgba(28, 42, 54, .09), 0 1px 2px rgba(28, 42, 54, .05),
+              inset 0 1px 0 rgba(255,255,255,.96);
+}
+html[data-theme="light"] :is(.input, .select, .textarea, input, select, textarea) {
+  background: rgba(255, 255, 255, .92);
+  border-color: rgba(16, 28, 38, .13);
+  color: var(--ui-text);
+  box-shadow: inset 0 1px 2px rgba(28, 42, 54, .05);
+}
+html[data-theme="light"] .btn:not(.primary) {
+  background: rgba(255, 255, 255, .90);
+  border-color: rgba(16, 28, 38, .12);
+  color: var(--ui-text);
+  box-shadow: 0 1px 2px rgba(28, 42, 54, .07),
+              inset 0 1px 0 rgba(255,255,255,.96);
+}
+html[data-theme="light"] .badge,
+html[data-theme="light"] .status {
+  background: rgba(16, 28, 38, .045);
+  border-color: rgba(16, 28, 38, .10);
+  color: var(--ui-text-2);
+}
+
+/* ---- 全局交互细节 ---- */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: var(--ui-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn:hover:not(:disabled) { transform: none; }
+}
+
+/* ★ v6：主按钮实底 + 语义墨色（渐变亮端白字只有 1.94:1） */
+.btn.primary {
+  background: var(--accent);
+  color: var(--ui-on-accent, #08110F);
+}
+html[data-theme="light"] .btn.primary {
+  background: var(--accent);
+  color: var(--ui-on-accent, #16202A);
+}

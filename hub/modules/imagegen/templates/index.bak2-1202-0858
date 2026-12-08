@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="imagegen" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>本地生图 · 贾虎 AI 工作台</title>
+<!-- ★ v5 统一令牌（配色唯一真源）-->
+<link rel="stylesheet" href="/v5-tokens.css?v=7">
+<link rel="stylesheet" href="/v5-themes.css?v=7">
+<link rel="stylesheet" href="/v5-core.css?v=7">
+<style><style>
+/* ============================================================
+   ★ v5 L2 主题层 —— 本模块的品牌色
+   —— 语义层（--ui-*）在 v5-tokens.css，这里只覆盖品牌色
+   ============================================================ */
+:root{
+  --t-accent:#31C8F0; --t-accent-hi:#62D8F5; --t-accent-lo:#1C97B8;
+  --t-bg-1:#0C1E2A; --t-bg-2:#06121A; --t-ink:#E8F7FD;
+}
+/* ============================================================
+   ★ 模块自有令牌 —— 全部改引用 L1 语义层
+   —— 这样亮/暗切换时自动跟着走，模块不用再维护第二套颜色
+   ============================================================ */
+:root{
+  --bg1:var(--t-bg-1); --bg2:var(--t-bg-2);
+  --accent:var(--t-accent); --accent-hi:var(--t-accent-hi); --accent-lo:var(--t-accent-lo);
+  --ink:var(--ui-text);
+  --panel:var(--ui-surface); --panel2:var(--ui-surface-2);
+  --line:var(--ui-line); --line2:var(--ui-line-2);
+  --muted:var(--ui-text-3); --dim:var(--ui-text-4);
+  --ok:var(--ui-ok); --warn:var(--ui-warn); --bad:var(--ui-err);
+  --r:var(--ui-r); --ease:var(--ui-ease);
+  /* 品牌色的透明衍生物，统一走 color-mix，换主题自动跟着变 */
+  --accent-a08:color-mix(in srgb, var(--t-accent) 8%, transparent);
+  --accent-a10:color-mix(in srgb, var(--t-accent) 10%, transparent);
+  --accent-a13:color-mix(in srgb, var(--t-accent) 13%, transparent);
+  --accent-a18:color-mix(in srgb, var(--t-accent) 18%, transparent);
+  --accent-a22:color-mix(in srgb, var(--t-accent) 22%, transparent);
+  --accent-a24:color-mix(in srgb, var(--t-accent) 24%, transparent);
+  --accent-a26:color-mix(in srgb, var(--t-accent) 26%, transparent);
+  --accent-a04:color-mix(in srgb, var(--t-accent) 4%, transparent);
+  --accent-a07:color-mix(in srgb, var(--t-accent) 7%, transparent);
+  --accent-a11:color-mix(in srgb, var(--t-accent) 11%, transparent);
+  --accent-a20:color-mix(in srgb, var(--t-accent) 20%, transparent);
+  --accent-a28:color-mix(in srgb, var(--t-accent) 28%, transparent);
+  --accent-a30:color-mix(in srgb, var(--t-accent) 30%, transparent);
+  --accent-a34:color-mix(in srgb, var(--t-accent) 34%, transparent);
+  --accent-a36:color-mix(in srgb, var(--t-accent) 36%, transparent);
+  --accent-a42:color-mix(in srgb, var(--t-accent) 42%, transparent);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;
+  color:var(--ink); background:var(--bg2); overflow:hidden;
+}
+body::before{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(1100px 620px at 12% -8%, var(--accent-a20), transparent 62%),
+    radial-gradient(900px 560px at 92% 6%, var(--accent-a11), transparent 60%),
+    linear-gradient(168deg, var(--bg1) 0%, var(--bg2) 58%);
+}
+.wrap{position:relative;z-index:1;height:100%;display:flex;flex-direction:column}
+
+/* ---------- 顶栏 ---------- */
+header{
+  display:flex;align-items:center;gap:16px;padding:14px 22px;
+  border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(6,20,29,.72),rgba(6,20,29,.30));
+  backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);
+}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.logo{
+  width:38px;height:38px;border-radius:11px;flex:none;
+  background:linear-gradient(135deg,var(--accent),#1E7FA8);
+  display:grid;place-items:center;font-size:19px;
+  box-shadow:0 5px 20px var(--accent-a34),inset 0 1px 0 rgba(255,255,255,.28);
+}
+.brand h1{font-size:17px;font-weight:650;letter-spacing:.4px;white-space:nowrap}
+.brand .sub{font-size:11.5px;color:var(--dim);white-space:nowrap}
+.spacer{flex:1}
+
+.pill{
+  display:inline-flex;align-items:center;gap:7px;padding:6px 13px;border-radius:999px;
+  background:var(--panel);border:1px solid var(--line);
+  font-size:12px;color:var(--muted);white-space:nowrap;
+}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex:none}
+.dot.on{background:var(--ok);box-shadow:0 0 9px var(--ok)}
+.dot.off{background:var(--bad);box-shadow:0 0 9px var(--bad)}
+.dot.warn{background:var(--warn);box-shadow:0 0 9px var(--warn)}
+button.act{
+  padding:7px 14px;border-radius:9px;cursor:pointer;font-size:12.5px;
+  background:var(--panel);border:1px solid var(--line);color:var(--ink);
+  transition:.18s var(--ease);font-family:inherit;
+}
+button.act:hover{background:var(--panel2);border-color:var(--line2);transform:translateY(-1px)}
+button.act.primary{
+  background:linear-gradient(135deg,var(--accent),#1E8FB8);color:#04141C;
+  font-weight:650;border-color:transparent;
+  box-shadow:0 4px 16px var(--accent-a30);
+}
+button.act.primary:hover{filter:brightness(1.09);box-shadow:0 7px 22px var(--accent-a42)}
+button.act:disabled{opacity:.45;cursor:not-allowed;transform:none}
+
+/* ---------- 标签页 ---------- */
+nav.tabs{
+  display:flex;gap:4px;padding:0 22px;
+  border-bottom:1px solid var(--line);
+  background:rgba(6,20,29,.42);backdrop-filter:blur(14px);
+}
+nav.tabs button{
+  padding:11px 20px;border:none;background:none;cursor:pointer;font-family:inherit;
+  font-size:13.5px;color:var(--dim);position:relative;transition:color .18s var(--ease);
+}
+nav.tabs button:hover{color:var(--muted)}
+nav.tabs button.on{color: var(--ui-accent-text);font-weight:600}
+nav.tabs button.on::after{
+  content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:2px;
+  background:var(--accent);border-radius:2px 2px 0 0;box-shadow:0 0 12px var(--accent);
+}
+
+/* ---------- 主体 ---------- */
+main{flex:1;overflow:hidden;position:relative}
+.pane{
+  position:absolute;inset:0;display:none;grid-template-columns:1fr 1fr;gap:0;
+}
+.pane.on{display:grid}
+.col{min-width:0;overflow-y:auto;padding:22px}
+.col.right{border-left:1px solid var(--line);background:rgba(0,0,0,.13)}
+.col::-webkit-scrollbar{width:9px}
+.col::-webkit-scrollbar-thumb{background:var(--accent-a20);border-radius:9px}
+.col::-webkit-scrollbar-thumb:hover{background:var(--accent-a36)}
+
+.card{
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
+  padding:17px 19px;margin-bottom:15px;
+  backdrop-filter:blur(15px);-webkit-backdrop-filter:blur(15px);
+}
+.card h3{
+  font-size:12px;font-weight:600;letter-spacing:1.4px;color: var(--ui-accent-text);
+  margin-bottom:14px;text-transform:uppercase;display:flex;align-items:center;gap:8px;
+}
+.card h3 .hint{font-weight:400;letter-spacing:0;color:var(--dim);text-transform:none;font-size:11.5px}
+
+label.f{display:block;margin-bottom:13px}
+label.f > span{
+  display:block;font-size:11.5px;color:var(--muted);margin-bottom:6px;letter-spacing:.3px;
+}
+textarea,input[type=text],input[type=number],select{
+  width:100%;padding:10px 12px;border-radius:9px;font-family:inherit;font-size:13.5px;
+  background:rgba(0,0,0,.30);border:1px solid var(--line);color:var(--ink);
+  transition:.18s var(--ease);outline:none;
+}
+textarea{resize:vertical;min-height:88px;line-height:1.65}
+textarea:focus,input:focus,select:focus{
+  border-color: var(--ui-accent-text);background:rgba(0,0,0,.42);
+  box-shadow:0 0 0 3px var(--accent-a13);
+}
+select{cursor:pointer}
+select option{background:#0B1E29;color:var(--ink)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:11px}
+.row{display:flex;gap:11px;align-items:center;flex-wrap:wrap}
+.muted{color:var(--muted);font-size:12px}
+.dim{color:var(--muted);font-size:11.5px}
+
+/* ---------- 状态卡 ---------- */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:15px}
+.stat{
+  background:var(--panel);border:1px solid var(--line);border-radius:11px;
+  padding:11px 13px;
+}
+.stat b{display:block;font-size:21px;font-weight:680;line-height:1.2;color:var(--accent)}
+.stat span{font-size:11px;color:var(--dim)}
+.stat.ok b{color:var(--ok)} .stat.warn b{color:var(--warn)} .stat.bad b{color:var(--bad)}
+
+/* ---------- 表格 ---------- */
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{
+  text-align:left;padding:8px 9px;color:var(--dim);font-weight:500;font-size:11px;
+  letter-spacing:.7px;border-bottom:1px solid var(--line);text-transform:uppercase;
+}
+td{padding:8px 9px;border-bottom:1px solid var(--accent-a07);vertical-align:top}
+tr:hover td{background:var(--accent-a04)}
+.tag{
+  display:inline-block;padding:2px 8px;border-radius:6px;font-size:10.5px;
+  background:var(--accent-a13);border:1px solid var(--accent-a22);color: var(--ui-accent-text);
+  white-space:nowrap;
+}
+.tag.ok{background:rgba(46,212,126,.13);border-color:rgba(46,212,126,.28);color:var(--ok)}
+.tag.warn{background:rgba(255,176,32,.13);border-color:rgba(255,176,32,.28);color:var(--warn)}
+.tag.bad{background:rgba(255,90,110,.13);border-color:rgba(255,90,110,.28);color:var(--bad)}
+code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:11px;color:var(--muted)}
+.scroll{max-height:330px;overflow-y:auto}
+.scroll::-webkit-scrollbar{width:8px}
+.scroll::-webkit-scrollbar-thumb{background:var(--accent-a18);border-radius:8px}
+
+/* ---------- 结果 ---------- */
+.preview{
+  border-radius:12px;overflow:hidden;border:1px solid var(--line);
+  background:rgba(0,0,0,.35);min-height:230px;display:grid;place-items:center;
+}
+.preview img{display:block;max-width:100%;max-height:420px;object-fit:contain}
+.preview .ph{color:var(--dim);font-size:13px;padding:70px 20px;text-align:center}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:9px;margin-top:13px}
+.thumb{
+  aspect-ratio:1;border-radius:9px;overflow:hidden;border:1px solid var(--line);
+  cursor:pointer;background:rgba(0,0,0,.3);transition:.2s var(--ease);
+}
+.thumb:hover{border-color: var(--ui-accent-text);transform:scale(1.03);box-shadow:0 5px 18px var(--accent-a24)}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+
+/* ---------- 角色 ---------- */
+.chars{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:11px}
+.char{
+  border:1px solid var(--line);border-radius:12px;padding:11px;cursor:pointer;
+  background:var(--panel);transition:.2s var(--ease);text-align:center;
+  position:relative;overflow:hidden;
+}
+.char:hover{border-color: var(--ui-accent-text);transform:translateY(-2px)}
+.char.on{border-color: var(--ui-accent-text);background:var(--accent-a10);box-shadow:0 0 0 2px var(--accent-a18)}
+.char img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:9px;background:rgba(0,0,0,.3)}
+.char .nm{margin-top:8px;font-size:12.5px;font-weight:600}
+.char .mt{font-size:10.5px;color:var(--dim)}
+
+.refs{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:10px}
+.ref{border-radius:8px;overflow:hidden;border:1px solid var(--line);aspect-ratio:1;background:rgba(0,0,0,.3);position:relative}
+.ref img{width:100%;height:100%;object-fit:cover;cursor:pointer;display:block}
+.ref.on{border-color: var(--ui-accent-text);box-shadow:0 0 0 2px var(--accent-a28)}
+.ref .badge{
+  position:absolute;left:4px;top:4px;padding:1px 6px;border-radius:5px;font-size:9.5px;
+  background:var(--ui-surface-solid);border:1px solid var(--line2);color: var(--ui-accent-text);
+}
+.ref .badge.pri{background:rgba(255,176,32,.22);border-color:rgba(255,176,32,.5);color:#FFD98A}
+.ref .pick{
+  position:absolute;right:4px;top:4px;width:16px;height:16px;border-radius:5px;
+  border:1px solid var(--line2);background:rgba(6,20,29,.72);display:grid;place-items:center;
+  font-size:10px;color:var(--dim);
+}
+.ref.on .pick{background:var(--accent);color:#04141C;border-color:var(--accent)}
+
+/* 角色管理卡片 */
+.char.card{
+  position:relative;padding:9px;
+}
+.char .badge-top{
+  position:absolute;right:8px;top:8px;padding:1px 6px;border-radius:5px;font-size:9.5px;
+  background:rgba(255,176,32,.22);border:1px solid rgba(255,176,32,.5);color:#FFD98A;
+  z-index:2;pointer-events:none;
+}
+.char .acts{display:flex;gap:6px;justify-content:center;margin-top:8px}
+.char .acts button{
+  padding:4px 9px;border-radius:7px;font-size:11px;cursor:pointer;font-family:inherit;
+  background:rgba(255,255,255,.07);border:1px solid var(--line);color:var(--ink);
+  white-space:nowrap;
+}
+.char .acts button:hover{background:var(--panel2);border-color:var(--line2)}
+.char .acts button.go{background:linear-gradient(135deg,var(--accent),#1E8FB8);color:#04141C;border-color:transparent;font-weight:600}
+
+/* 弹层 */
+.modal{position:fixed;inset:0;z-index:60;display:none;place-items:center;
+  background:rgba(2,10,15,.72);backdrop-filter:blur(8px)}
+.modal.on{display:grid}
+.modal .box{
+  width:min(460px,92vw);background:#0B2130;border:1px solid var(--line2);border-radius:16px;
+  padding:22px 24px;box-shadow:0 22px 70px rgba(0,0,0,.6);
+}
+.modal h3{font-size:15px;margin-bottom:12px;color: var(--ui-accent-text);letter-spacing:.6px}
+.modal p{font-size:13px;line-height:1.75;color:var(--muted);margin-bottom:8px}
+.modal .row{justify-content:flex-end;margin-top:18px}
+.modal .danger{background:linear-gradient(135deg,#FF5A6E,#C43B4E);color:#fff;border-color:transparent;font-weight:650}
+
+.log{
+  font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:11px;line-height:1.7;
+  background:rgba(0,0,0,.42);border:1px solid var(--line);border-radius:10px;
+  padding:11px 13px;max-height:220px;overflow-y:auto;color:var(--muted);
+  white-space:pre-wrap;word-break:break-all;
+}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--accent-a28);
+  border-top-color: var(--ui-accent-text);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.busy{opacity:.55;pointer-events:none}
+.hidden{display:none !important}
+.banner{
+  padding:10px 13px;border-radius:10px;font-size:12.5px;margin-bottom:13px;
+  border:1px solid;line-height:1.6;
+}
+.banner.warn{background:rgba(255,176,32,.09);border-color:rgba(255,176,32,.3);color:#FFD98A}
+.banner.bad{background:rgba(255,90,110,.09);border-color:rgba(255,90,110,.3);color:#FFB0BA}
+.banner.ok{background:rgba(46,212,126,.09);border-color:rgba(46,212,126,.3);color:#9CEFC4}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:12px;
+  border-bottom:1px solid var(--accent-a08)}
+.kv:last-child{border-bottom:none}
+.kv span{color:var(--dim)}
+.kv b{font-weight:500;text-align:right;word-break:break-all}
+
+/* ============================================================
+   v2 材质覆盖：半透明玻璃 + 顶部亮边 + 悬停浮起
+   —— 配色沿用原有 cyan/深蓝，不动业务样式
+   ============================================================ */
+body{
+  background:
+    radial-gradient(1100px 620px at 12% -8%, var(--accent-a20), transparent 62%),
+    radial-gradient(900px 560px at 92% 6%, var(--accent-a11), transparent 60%),
+    linear-gradient(168deg, var(--bg1) 0%, var(--bg2) 58%, #040D14 100%);
+}
+body::before{ opacity:0 !important; }
+header, .top{
+  background:linear-gradient(180deg,rgba(10,28,40,.84),rgba(6,20,29,.52));
+  backdrop-filter:blur(18px) saturate(140%);
+  -webkit-backdrop-filter:blur(18px) saturate(140%);
+  border-bottom:1px solid var(--line);
+  box-shadow:0 10px 30px rgba(0,0,0,.32);
+}
+.card, .panel{
+  background:linear-gradient(155deg,rgba(255,255,255,.055),rgba(255,255,255,.020));
+  backdrop-filter:blur(22px) saturate(150%);
+  -webkit-backdrop-filter:blur(22px) saturate(150%);
+  border:1px solid var(--line);
+  box-shadow:0 8px 26px rgba(0,0,0,.40),inset 0 1px 0 rgba(255,255,255,.11),
+             inset 0 -1px 0 rgba(0,0,0,.24);
+  transition:transform .24s var(--ease),box-shadow .24s var(--ease),border-color .24s var(--ease);
+}
+.card:hover, .panel:hover{
+  border-color:var(--line2);
+  box-shadow:0 14px 36px rgba(0,0,0,.46),inset 0 1px 0 rgba(255,255,255,.15),
+             inset 0 -1px 0 rgba(0,0,0,.24);
+  transform:translateY(-2px);
+}
+.btn{
+  background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.045));
+  border:1px solid var(--line);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12);
+}
+.btn:hover{background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.07));border-color:var(--line2)}
+.btn.primary{
+  background:linear-gradient(180deg,#6FE0FF,#31C8F0 52%,#1E93B8);
+  color:#032330;border-color:rgba(255,255,255,.30);font-weight:660;
+  box-shadow:0 6px 18px var(--accent-a30),inset 0 1px 0 rgba(255,255,255,.5);
+}
+
+/* ================================================================
+   ★★★★★  v6 · iOS 设计语言（本地生图）
+   ================================================================
+   本模块的 CSS 全部内联在 index.html 里，且 chrome 用的是
+   写死的暗色 rgba(6,20,29,.72) → 亮色主题下顶栏/标签栏仍是黑的。
+   这里补一层 v6 覆盖：iOS 毛玻璃 + 亮色专项。
+   ================================================================ */
+header{
+  background:rgba(10,17,21,.68);
+  backdrop-filter:saturate(185%) blur(38px);
+  -webkit-backdrop-filter:saturate(185%) blur(38px);
+  border-bottom:1px solid var(--ui-line);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14), 0 6px 24px rgba(0,0,0,.18);
+}
+nav.tabs{
+  background:rgba(10,17,21,.52);
+  backdrop-filter:saturate(180%) blur(32px);
+  -webkit-backdrop-filter:saturate(180%) blur(32px);
+  border-bottom:1px solid var(--ui-line);
+}
+/* Logo 材质化 */
+.logo{
+  position:relative;isolation:isolate;overflow:hidden;
+  background:linear-gradient(155deg,
+    color-mix(in srgb, var(--accent) 82%, white 18%),
+    var(--accent) 58%,
+    #1E7FA8);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.48),
+    inset 0 -5px 11px rgba(0,0,0,.22),
+    0 4px 14px var(--accent-a34);
+}
+.logo::before{
+  content:"";position:absolute;inset:0;z-index:0;
+  background:linear-gradient(150deg,rgba(255,255,255,.30) 0%,rgba(255,255,255,.06) 38%,transparent 62%);
+}
+.logo > *{position:relative;z-index:1;}
+/* 按钮：iOS 胶囊 + 按压反馈 */
+button.act{
+  border-radius:12px;font-weight:560;
+  transition:transform .12s var(--press, cubic-bezier(.4,0,.2,1)),
+             background .22s var(--ease),border-color .22s var(--ease),
+             box-shadow .22s var(--ease),filter .22s var(--ease);
+}
+button.act:hover{transform:translateY(-1px)}
+button.act:active{transform:scale(.96);transition-duration:.08s}
+/* 卡片：iOS 玻璃 */
+.card,.panel,.stat,.thumb{
+  border-radius:16px;
+  background:var(--ui-surface);
+  backdrop-filter:saturate(180%) blur(30px);
+  -webkit-backdrop-filter:saturate(180%) blur(30px);
+  border:1px solid var(--ui-line);
+  box-shadow:var(--ui-shadow-2),
+              inset 0 1px 0 rgba(255,255,255,.16),
+              inset 0 -1px 0 rgba(0,0,0,.24);
+}
+/* ---- 亮色主题：「看得清」 ---- */
+html[data-theme="light"] header{
+  background:rgba(250,251,253,.84) !important;
+  backdrop-filter:saturate(180%) blur(34px);
+  -webkit-backdrop-filter:saturate(180%) blur(34px);
+  border-bottom-color:rgba(16,28,38,.085);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.96), 0 6px 24px rgba(28,42,54,.07);
+}
+html[data-theme="light"] nav.tabs{
+  background:rgba(250,251,253,.78) !important;
+  border-bottom-color:rgba(16,28,38,.085);
+}
+html[data-theme="light"] .card,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .stat,
+html[data-theme="light"] .thumb{
+  background:rgba(255,255,255,.82);
+  border-color:rgba(16,28,38,.085);
+  box-shadow:0 2px 12px rgba(28,42,54,.09), 0 1px 2px rgba(28,42,54,.05),
+              inset 0 1px 0 rgba(255,255,255,.96);
+}
+html[data-theme="light"] :is(input,select,textarea,.inp){
+  background:rgba(255,255,255,.92);
+  border-color:rgba(16,28,38,.13);
+  color:var(--ui-text);
+  box-shadow:inset 0 1px 2px rgba(28,42,54,.05);
+}
+html[data-theme="light"] button.act:not(.primary){
+  background:rgba(255,255,255,.90);
+  border-color:rgba(16,28,38,.12);
+  color:var(--ui-text);
+  box-shadow:0 1px 2px rgba(28,42,54,.07), inset 0 1px 0 rgba(255,255,255,.96);
+}
+html[data-theme="light"] .pill{
+  background:rgba(255,255,255,.88);
+  border-color:rgba(16,28,38,.11);
+  color:var(--ui-text-2);
+}
+html[data-theme="light"] :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body data-module="imagegen" data-theme="dark">
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+
+
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">🎨</div>
+      <div>
+        <h1>本地生图</h1>
+        <div class="sub">ComfyUI 引擎 · 51 种风格 · 专人专图</div>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <div class="pill"><span class="dot" id="comfyDot"></span><span id="comfyTxt">检测中…</span></div>
+    <div class="pill" id="modelPill">模型 <b id="modelCount">—</b></div>
+    <button class="act" id="btnSync">盘点同步</button>
+      <button class="v5-theme-btn" data-v5-atmos-btn title="氛围">🎨</button>
+      <button class="v5-theme-btn" data-v5-theme-btn title="切换明暗" aria-label="切换明暗">🌗</button>
+  </header>
+
+  <nav class="tabs">
+    <button data-pane="t2i" class="on">文生图</button>
+    <button data-pane="character">专人专图</button>
+    <button data-pane="charmanage">角色管理</button>
+    <button data-pane="inpaint">修图</button>
+    <button data-pane="workflow">工作流</button>
+  </nav>
+
+  <main>
+    <!-- ============ 文生图 ============ -->
+    <section class="pane on" id="pane-t2i">
+      <div class="col">
+        <div class="card">
+          <h3>出图参数</h3>
+          <label class="f"><span>提示词（英文效果最好）</span>
+            <textarea id="t2iPrompt" placeholder="a serene mountain lake at dawn, mist, cinematic lighting, 85mm"></textarea>
+          </label>
+          <div class="row" style="margin-bottom:13px">
+            <button class="act" id="btnExpand">✨ 智能扩写</button>
+            <span class="dim" id="expandInfo"></span>
+          </div>
+          <div class="grid2">
+            <label class="f"><span>生成档位（时间 × 质量）</span>
+              <select id="t2iTier"><option value="">载入中…</option></select>
+            </label>
+            <label class="f"><span>风格（51 种中文）</span>
+              <select id="t2iStyle"><option value="">不套风格</option></select>
+            </label>
+          </div>
+          <div class="dim" id="t2iTierNote" style="margin:-6px 0 13px"></div>
+          <details style="margin-bottom:13px">
+            <summary style="cursor:pointer;font-size:11.5px;color:var(--dim);margin-bottom:8px">
+              技术详情（引擎与步数，通常不用改）
+            </summary>
+            <div class="grid2">
+              <label class="f"><span>引擎</span>
+                <select id="t2iEngine">
+                  <option value="zimage">Z-Image Turbo（8步 · 快）</option>
+                  <option value="flux">FLUX.1-dev FP8（24步 · 高质量）</option>
+                </select>
+              </label>
+              <label class="f"><span>步数</span><input type="number" id="t2iSteps" value="8" min="1" max="60"></label>
+            </div>
+          </details>
+          <label class="f"><span>负面提示词</span>
+            <textarea id="t2iNeg" style="min-height:58px"></textarea>
+          </label>
+          <div class="grid2">
+            <label class="f"><span>尺寸</span><select id="t2iSize"></select></label>
+            <label class="f"><span>种子</span><input type="number" id="t2iSeed" value="0" min="0"></label>
+          </div>
+          <div class="row">
+            <button class="act primary" id="btnT2i">生成图片</button>
+            <span class="dim">种子填 0 = 随机</span>
+          </div>
+        </div>
+        <div class="card">
+          <h3>最近出图 <span class="hint" id="t2iHistCount"></span></h3>
+          <div class="thumbs" id="t2iThumbs"></div>
+        </div>
+      </div>
+      <div class="col right">
+        <div class="card">
+          <h3>预览</h3>
+          <div class="preview" id="t2iPreview"><div class="ph">还没有出图<br>填个提示词，点「生成图片」</div></div>
+          <div class="log" id="t2iLog" style="margin-top:12px"></div>
+        </div>
+        <div class="card">
+          <h3>模型规整</h3>
+          <div class="stats" id="modelStats"></div>
+          <div id="missingBox"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 专人专图 ============ -->
+    <section class="pane" id="pane-character">
+      <div class="col">
+        <div class="card">
+          <h3>选角色 <span class="hint">专人专图 · 保持人设一致</span>
+            <span style="margin-left:auto"><button class="act" id="btnGotoManage">⚙ 管理角色</button></span>
+          </h3>
+          <div class="chars" id="charList"></div>
+        </div>
+        <div class="card">
+          <h3>场景 / 服装 / 景别</h3>
+          <label class="f"><span>预设场景</span><select id="charScene"></select></label>
+          <label class="f" id="charOutfitWrap"><span>服装 / 发型预设</span><select id="charOutfit"></select></label>
+          <div class="grid2">
+            <label class="f"><span>步数</span><input type="number" id="charSteps" value="25" min="1" max="60"></label>
+            <label class="f"><span>种子</span><input type="number" id="charSeed" value="0" min="0"></label>
+          </div>
+          <label class="f"><span>补充描述（可选，会拼在角色描述后面）</span>
+            <textarea id="charExtra" style="min-height:60px" placeholder="例如：站在樱花树下，逆光"></textarea>
+          </label>
+          <div class="row">
+            <label class="row" style="gap:7px;font-size:12.5px;color:var(--muted)">
+              <input type="checkbox" id="charUseRef" checked style="width:auto"> 用参考图锁脸
+            </label>
+            <label class="row" style="gap:7px;font-size:12.5px;color:var(--muted)">
+              <input type="checkbox" id="charUseUso" style="width:auto"> 叠加 USO 角色一致性
+            </label>
+          </div>
+          <div class="row" style="margin-top:13px">
+            <button class="act primary" id="btnChar">生成角色图</button>
+            <span class="dim" id="charInfo"></span>
+          </div>
+        </div>
+      </div>
+      <div class="col right">
+        <div class="card">
+          <h3>预览</h3>
+          <div class="preview" id="charPreview"><div class="ph">选一个角色开始</div></div>
+          <div class="log" id="charLog" style="margin-top:12px"></div>
+        </div>
+        <div class="card">
+          <h3>参考图库 <span class="hint" id="refCount">点选可指定本次出图用哪些</span></h3>
+          <div class="refs" id="refList"></div>
+          <div class="row" style="margin-top:11px">
+            <button class="act" id="btnRefPrimary">设选中为主参考</button>
+            <button class="act" id="btnRefClear">清空选择</button>
+            <span class="dim" id="refSelInfo"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 角色管理 ============ -->
+    <section class="pane" id="pane-charmanage">
+      <div class="col">
+        <div class="card">
+          <h3>角色列表 <span class="hint" id="mgCount"></span></h3>
+          <div class="chars" id="mgList"></div>
+          <div class="row" style="margin-top:13px">
+            <button class="act primary" id="btnNewChar">＋ 录入新角色</button>
+            <span class="dim">比如录入「我自己」</span>
+          </div>
+        </div>
+        <div class="card" id="mgFormCard">
+          <h3 id="mgFormTitle">录入新角色</h3>
+          <div class="banner warn" style="margin-bottom:13px">
+            ⚠️ <b>脸部特征只写结构，不写嘴角/嘴唇形状</b> —— 实测任何
+            「嘴角上扬」「薄上唇」类描述都会让 FLUX 把嘴角画得更上扬。
+            痣、疤等也<b>不要</b>写进提示词，只能靠参考图带入。
+          </div>
+          <label class="f"><span>角色名 *</span>
+            <input type="text" id="fName" placeholder="例如：贾虎 / 我自己">
+          </label>
+          <label class="f"><span>展示名</span>
+            <input type="text" id="fDisplay" placeholder="留空同角色名">
+          </label>
+          <label class="f"><span>身份描述（会进提示词）</span>
+            <textarea id="fDesc" style="min-height:64px"
+              placeholder="例如：30 岁东北男性，IT 从业者，喜欢户外运动"></textarea>
+          </label>
+          <label class="f"><span>身份描述（英文，可选）· 留空则按上面的中文自动转</span>
+            <input type="text" id="fDescEn" placeholder="例如：a 32-year-old Chinese man, an IT professional">
+          </label>
+          <label class="f"><span>性别（只影响提示词代词）</span>
+            <select id="fGender">
+              <option value="neutral">中性（用 they / their）</option>
+              <option value="male">男（用 he / his）</option>
+              <option value="female">女（用 she / her）</option>
+            </select>
+          </label>
+          <label class="f"><span>身份核心提示词（英文最佳，留空自动生成）</span>
+            <textarea id="fPrompt" style="min-height:64px"
+              placeholder="留空则按「与参考图同一个人」自动生成"></textarea>
+          </label>
+          <label class="f"><span>脸部特征描述（只写结构，别写嘴角）</span>
+            <textarea id="fFace" style="min-height:64px"
+              placeholder="例如：偏方的脸，下颌线柔和，眉骨较平，眼睛略窄"></textarea>
+          </label>
+          <div class="grid2">
+            <label class="f"><span>锁定策略</span>
+              <select id="fStrategy">
+                <option value="ipadapter">IP-Adapter 锁脸（推荐）</option>
+                <option value="lora">角色 LoRA</option>
+                <option value="uso">USO 角色一致性</option>
+                <option value="none">不锁（只靠提示词）</option>
+              </select>
+            </label>
+            <label class="f"><span>IP-Adapter 强度</span>
+              <input type="number" id="fIpScale" value="0.8" step="0.05" min="0" max="1.5">
+            </label>
+          </div>
+          <label class="f"><span>角色 LoRA（可空）</span>
+            <input type="text" id="fLora" placeholder="例如：xuebao_best.safetensors">
+          </label>
+          <label class="f"><span>服装 / 发型预设（每行一条：名称 | 英文提示词）</span>
+            <textarea id="fOutfits" style="min-height:70px"
+              placeholder="休闲便装 | wearing a plain white crew-neck t-shirt&#10;通勤西装 | wearing a dark navy blazer over a white shirt"></textarea>
+          </label>
+          <label class="f"><span>锁定项（每行一条：出图时不能被改掉的特征）</span>
+            <textarea id="fLocks" style="min-height:70px"
+              placeholder="宽方圆脸，颧骨不明显&#10;黑长直发，可换发型不改发色"></textarea>
+          </label>
+          <label class="f"><span>备注</span>
+            <input type="text" id="fNotes" placeholder="可空">
+          </label>
+          <label class="f">
+            <span>参考图（可多选上传，支持拖拽；第一张自动设为主参考）</span>
+            <input type="file" id="fFiles" accept="image/*" multiple style="width:100%;font-size:12px">
+          </label>
+          <div class="thumbs" id="fPreview"></div>
+          <div class="row" style="margin-top:13px">
+            <button class="act primary" id="btnSaveChar">保存角色</button>
+            <button class="act" id="btnCancelChar">取消</button>
+            <span class="dim" id="fStatus"></span>
+          </div>
+          <label class="row" style="gap:7px;font-size:12.5px;color:var(--muted);margin-top:11px">
+            <input type="checkbox" id="fRebuild" style="width:auto">
+            保存时按「身份描述 + 性别」重新生成核心提示词（改完描述勾这个）
+          </label>
+        </div>
+      </div>
+      <div class="col right">
+        <div class="card">
+          <h3>角色详情 <span class="hint" id="mgDetailName">点左侧卡片查看</span></h3>
+          <div id="mgDetail"></div>
+        </div>
+        <div class="card">
+          <h3>该角色的参考图 <span class="hint" id="mgRefCount"></span></h3>
+          <div class="refs" id="mgRefs"></div>
+          <div class="row" style="margin-top:11px">
+            <button class="act" id="btnMgSetPrimary">设为主参考</button>
+            <button class="act" id="btnMgDelRef">删除选中参考图</button>
+            <button class="act" id="btnMgUpload">＋ 上传参考图</button>
+            <input type="file" id="mgFiles" accept="image/*" multiple class="hidden">
+          </div>
+        </div>
+        <div class="card">
+          <h3>危险操作</h3>
+          <button class="act" id="btnDelChar" style="border-color:rgba(255,90,110,.5);color:#FFB0BA">🗑 删除这个角色</button>
+          <div class="dim" style="margin-top:9px" id="delHint"></div>
+        </div>
+        <div class="card">
+          <h3>最近出图 <span class="hint" id="mgRunCount"></span></h3>
+          <div class="thumbs" id="mgRuns"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 修图 ============ -->
+    <section class="pane" id="pane-inpaint">
+      <div class="col">
+        <div class="card">
+          <h3>局部重绘</h3>
+          <label class="f"><span>原图</span>
+            <input type="file" id="inpImage" accept="image/*" style="width:100%;font-size:12px">
+          </label>
+          <label class="f"><span>蒙版（黑白图：<b style="color:var(--accent)">白色</b>=要重绘的区域，黑色=保留）</span>
+            <input type="file" id="inpMask" accept="image/*" style="width:100%;font-size:12px">
+          </label>
+          <label class="f"><span>提示词</span>
+            <textarea id="inpPrompt" placeholder="把这里换成红色玫瑰"></textarea>
+          </label>
+          <div class="grid3">
+            <label class="f"><span>步数</span><input type="number" id="inpSteps" value="24" min="1" max="60"></label>
+            <label class="f"><span>重绘强度</span><input type="number" id="inpDenoise" value="0.75" step="0.05" min="0.05" max="1"></label>
+            <label class="f"><span>种子</span><input type="number" id="inpSeed" value="0" min="0"></label>
+          </div>
+          <div class="row">
+            <button class="act primary" id="btnInpaint">开始修图</button>
+            <span class="dim" id="inpInfo"></span>
+          </div>
+        </div>
+      </div>
+      <div class="col right">
+        <div class="card">
+          <h3>预览</h3>
+          <div class="preview" id="inpPreview"><div class="ph">上传原图和蒙版后开始</div></div>
+          <div class="log" id="inpLog" style="margin-top:12px"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 工作流 ============ -->
+    <section class="pane" id="pane-workflow">
+      <div class="col">
+        <div class="card">
+          <h3>内置工作流</h3>
+          <div class="scroll"><table>
+            <thead><tr><th>名称</th><th>类型</th><th>说明</th></tr></thead>
+            <tbody id="wfTable"></tbody>
+          </table></div>
+        </div>
+        <div class="card">
+          <h3>模型清单 <span class="hint">磁盘 × ComfyUI 枚举 × 工作流需求</span></h3>
+          <div class="scroll" style="max-height:420px"><table>
+            <thead><tr><th>状态</th><th>类型</th><th>文件名</th><th>体积</th><th>能力</th></tr></thead>
+            <tbody id="modelTable"></tbody>
+          </table></div>
+        </div>
+      </div>
+      <div class="col right">
+        <div class="card">
+          <h3>引擎状态</h3>
+          <div id="engineBox"></div>
+        </div>
+        <div class="card">
+          <h3>模型体检 <span class="hint">磁盘 × ComfyUI 枚举 × 工作流需求</span></h3>
+          <div id="healthBox"></div>
+        </div>
+        <div class="card">
+          <h3>出图记录 <span class="hint" id="outCount"></span></h3>
+          <div class="scroll"><table>
+            <thead><tr><th>时间</th><th>模式</th><th>提示词</th><th>尺寸</th></tr></thead>
+            <tbody id="outTable"></tbody>
+          </table></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+
+
+<!-- v5 · 背景运行时 -->
+<script src="/v5-runtime.js?v=7"></script>
+<script src="/v5-theme.js?v=7"></script>
+<script>
+(function () {
+  if (!window.V5) return;
+  V5.init({
+    bg: '/assets/bg-imagegen.jpg',
+    accent: '#31C8F0',
+    scrim: 0.34, bright: 0.92, sat: 0.76,
+  });
+  const enhance = () => {
+    V5.stagger('.card, .panel, .stat, .thumb, .chip', 34, 420);
+    V5.glow('.card, .panel, .thumb');
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(enhance, 120));
+  } else { setTimeout(enhance, 120); }
+  const obs = new MutationObserver(() => {
+    clearTimeout(window.__v5t);
+    window.__v5t = setTimeout(enhance, 90);
+  });
+  const root = document.getElementById('root') || document.body;
+  obs.observe(root, { childList: true, subtree: true });
+})();
+</script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s??'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtSize = b => !b ? '—' : b >= 1073741824 ? (b/1073741824).toFixed(2)+' GB' : (b/1048576).toFixed(1)+' MB';
+const fmtDur = ms => ms >= 1000 ? (ms/1000).toFixed(1)+'s' : ms+'ms';
+
+const S = { styles:[], characters:[], sizes:[], modelData:null, outputs:[], curChar:null, curRef:null,
+            selRefs:[], mgChar:null, mgSelRef:null, pendingFiles:[], editing:null, tiers:null };
+
+async function api(path, opts){
+  const r = await fetch(path, opts);
+  const t = await r.text();
+  let d; try { d = JSON.parse(t); } catch { d = {error:t.slice(0,300)}; }
+  if(!r.ok) throw new Error(d.error || ('HTTP '+r.status));
+  return d;
+}
+function log(el, msg, cls){
+  const e = typeof el === 'string' ? $(el) : el;
+  const line = document.createElement('div');
+  if(cls) line.style.color = cls;
+  line.textContent = msg;
+  e.appendChild(line); e.scrollTop = e.scrollHeight;
+}
+function setBusy(on, label){
+  $$('button.act').forEach(b => { if(b.id!=='btnSync') b.disabled = on; });
+  if(on && label){ const s=document.createElement('style'); s.id='busylabel'; s.textContent=''; document.head.appendChild(s); }
+}
+
+/* ---------- 标签页 ---------- */
+$$('nav.tabs button').forEach(b => b.onclick = () => {
+  $$('nav.tabs button').forEach(x=>x.classList.remove('on'));
+  $$('.pane').forEach(p=>p.classList.remove('on'));
+  b.classList.add('on');
+  $('#pane-'+b.dataset.pane).classList.add('on');
+  // 角色管理页：自动加载第一个角色的详情
+  if(b.dataset.pane==='charmanage' && !S.mgChar && S.characters.length){
+    loadMgDetail(S.characters[0].id);
+  }
+});
+
+/* ---------- 加载基础数据 ---------- */
+async function loadSizes(){
+  const d = await api('/api/sizes');
+  S.sizes = d.sizes || [];
+  const opt = S.sizes.map(s=>`<option value="${s.id}" data-w="${s.w}" data-h="${s.h}">${s.name}</option>`).join('');
+  $('#t2iSize').innerHTML = opt;
+}
+async function loadStyles(){
+  const d = await api('/api/styles');
+  S.styles = (d.styles||[]).filter(s=>s.available);
+  const opt = '<option value="">不套风格</option>' + S.styles.map(s=>`<option value="${esc(s.id)}">${esc(s.name)} · ${esc(s.en_name)}</option>`).join('');
+  $('#t2iStyle').innerHTML = opt;
+}
+async function loadComfy(){
+  try{
+    const d = await api('/api/comfy');
+    const h = d.health||{};
+    const dot = $('#comfyDot'); const txt = $('#comfyTxt');
+    if(h.alive){ dot.className='dot on'; txt.textContent = 'ComfyUI 在线 · '+(h.version||''); }
+    else { dot.className='dot off'; txt.textContent = 'ComfyUI 离线'; }
+    const dev = (h.devices||[])[0]||{};
+    $('#engineBox').innerHTML = `
+      <div class="kv"><span>地址</span><b>${esc(d.comfy_api||h.url||'')}</b></div>
+      <div class="kv"><span>状态</span><b>${h.alive?'<span class="tag ok">在线</span>':'<span class="tag bad">离线</span>'}</b></div>
+      <div class="kv"><span>版本</span><b>${esc(h.version||'—')}</b></div>
+      <div class="kv"><span>设备</span><b>${esc(dev.name||'—')}</b></div>
+      <div class="kv"><span>队列</span><b>运行 ${d.queue?.running??0} · 等待 ${d.queue?.pending??0}</b></div>
+      <div class="kv"><span>模型库</span><b>${esc(d.model_root||'')}</b></div>
+      <div class="kv"><span>模型库存在</span><b>${d.model_root_exists?'是':'<span class="tag bad">否</span>'}</b></div>`;
+  }catch(e){ $('#comfyDot').className='dot off'; $('#comfyTxt').textContent='检测失败'; }
+}
+async function loadModels(){
+  try{
+    const d = await api('/api/models');
+    S.modelData = d;
+    const s = d.summary||{};
+    $('#modelCount').textContent = s.ok ?? '—';
+    $('#modelStats').innerHTML = `
+      <div class="stat ok"><b>${s.ok||0}</b><span>可用</span></div>
+      <div class="stat warn"><b>${s.unverified||0}</b><span>未验证</span></div>
+      <div class="stat bad"><b>${s.missing||0}</b><span>缺失</span></div>
+      <div class="stat"><b>${s.total||0}</b><span>登记总数</span></div>`;
+    const miss = d.missing||[];
+    $('#missingBox').innerHTML = miss.length
+      ? `<div class="banner warn">⚠️ ${miss.length} 个模型缺失或未验证<br>` +
+        miss.map(m=>`<div style="margin-top:4px">· <b>${esc(m.engine)}</b> 需要 <code>${esc(m.filename)}</code> — ${esc(m.reason)}</div>`).join('') +
+        `</div>`
+      : `<div class="banner ok">✅ 所有工作流需要的模型都在</div>`;
+    const rows = (d.models||[]).map(m=>{
+      const cls = m.status==='ok'?'ok':(m.status==='missing'?'bad':'warn');
+      const lbl = m.status==='ok'?'可用':(m.status==='missing'?'缺失':'未验证');
+      return `<tr><td><span class="tag ${cls}">${lbl}</span></td><td>${esc(m.kind)}</td>
+        <td><code>${esc(m.filename)}</code></td><td>${fmtSize(m.size_bytes)}</td>
+        <td class="dim">${esc((m.supports||[]).join(', '))}</td></tr>`;
+    }).join('');
+    $('#modelTable').innerHTML = rows || '<tr><td colspan="5" class="dim">暂无数据</td></tr>';
+
+    // 模型体检（工作流页）
+    const orphan = d.orphan||[];
+    $('#healthBox').innerHTML =
+      `<div class="kv"><span>磁盘模型文件</span><b>${s.disk_files ?? '—'}</b></div>
+       <div class="kv"><span>ComfyUI 认得</span><b>${s.comfy_enums ?? '—'}</b></div>
+       <div class="kv"><span>工作流缺模型</span><b>${miss.length
+          ? '<span class="tag bad">'+miss.length+' 个</span>'
+          : '<span class="tag ok">无</span>'}</b></div>
+       <div class="kv"><span>未挂节点</span><b>${orphan.length
+          ? '<span class="tag warn">'+orphan.length+' 个</span>'
+          : '<span class="tag ok">无</span>'}</b></div>` +
+      (miss.length ? `<div class="banner bad" style="margin-top:11px">✗ 工作流缺模型<br>` +
+        miss.map(m=>`<div style="margin-top:4px">· <b>${esc(m.engine)}</b> 需要 <code>${esc(m.filename)}</code><br>
+          <span style="opacity:.8">${esc(m.reason)}</span></div>`).join('') + `</div>` : '') +
+      (orphan.length ? `<div class="banner warn" style="margin-top:11px">⚠ 有文件但 ComfyUI 节点认不出（不影响出图）<br>` +
+        orphan.map(m=>`<div style="margin-top:4px">· <code>${esc(m.filename)}</code> — ${esc(m.note||'')}</div>`).join('') + `</div>` : '');
+  }catch(e){
+    $('#modelStats').innerHTML = `<div class="banner bad">盘点失败：${esc(e.message)}</div>`;
+  }
+}
+async function loadOutputs(){
+  const d = await api('/api/outputs?limit=60');
+  S.outputs = d.outputs||[];
+  $('#outCount').textContent = S.outputs.length + ' 条';
+  $('#outTable').innerHTML = S.outputs.map(o=>`<tr>
+    <td class="dim">${esc((o.created_at||'').slice(5,16))}</td>
+    <td><span class="tag">${esc(o.mode)}</span></td>
+    <td>${esc((o.prompt||'').slice(0,42))}</td>
+    <td class="dim">${o.width}×${o.height}</td></tr>`).join('')
+    || '<tr><td colspan="4" class="dim">还没有出图记录</td></tr>';
+  // 历史缩略图
+  const th = S.outputs.filter(o=>o.status==='ok' && o.preview_url).slice(0,12);
+  $('#t2iThumbs').innerHTML = th.map(o=>`<div class="thumb" data-url="${esc(o.preview_url)}">
+    <img src="${esc(o.preview_url)}" loading="lazy"></div>`).join('');
+  $('#t2iHistCount').textContent = th.length ? S.outputs.length+' 条' : '';
+  $$('#t2iThumbs .thumb').forEach(t=>t.onclick=()=>{
+    $('#t2iPreview').innerHTML = `<img src="${t.dataset.url}">`;
+  });
+}
+async function loadWorkflows(){
+  const d = await api('/api/workflows');
+  const kindMap = {t2i:'文生图', character:'专人专图', i2i:'图生图', inpaint:'修图'};
+  $('#wfTable').innerHTML = (d.workflows||[]).map(w=>`<tr>
+    <td><b>${esc(w.name)}</b></td>
+    <td><span class="tag">${esc(kindMap[w.kind]||w.kind)}</span></td>
+    <td class="dim">${esc(w.description)}</td></tr>`).join('')
+    || '<tr><td colspan="3" class="dim">暂无</td></tr>';
+}
+
+/* ---------- 角色 ---------- */
+async function loadCharacters(){
+  const d = await api('/api/characters');
+  S.characters = d.characters||[];
+  $('#charList').innerHTML = S.characters.map(c=>{
+    const ref = (c.refs||[]).find(r=>r.is_primary) || (c.refs||[])[0];
+    const img = ref ? `<img src="${esc(ref.preview_url)}" onerror="this.style.display='none'">` : '';
+    const kind = c.lora_file ? 'LoRA' : (c.ref_strategy==='ipadapter'?'IP-Adapter':'无锁脸');
+    return `<div class="char" data-id="${esc(c.id)}">${img}
+      <div class="nm">${esc(c.display_name||c.name)}</div>
+      <div class="mt">${c.output_count||0} 张 · ${c.refs?.length||0} 参考图 · ${esc(kind)}</div></div>`;
+  }).join('') || '<div class="dim">暂无角色档案</div>';
+  $$('#charList .char').forEach(el=>el.onclick=()=>selectChar(el.dataset.id));
+  if(S.characters.length) selectChar(S.characters[0].id);
+  renderMgList();
+}
+function selectChar(id){
+  S.curChar = S.characters.find(c=>c.id===id);
+  if(!S.curChar) return;
+  $$('#charList .char').forEach(el=>el.classList.toggle('on', el.dataset.id===id));
+  const scenes = (S.curChar.extra||{}).scenes||{};
+  $('#charScene').innerHTML = Object.entries(scenes).map(([k,v])=>
+    `<option value="${esc(k)}">${esc(v.name||k)}</option>`).join('');
+  // 服装预设
+  const outfits = S.curChar.outfits||[];
+  $('#charOutfitWrap').classList.toggle('hidden', !outfits.length);
+  $('#charOutfit').innerHTML = '<option value="">不指定</option>' + outfits.map(o=>
+    `<option value="${esc(o.id)}">${esc(o.name||o.id)}</option>`).join('');
+  $('#charInfo').textContent = `${S.curChar.name} · ${S.curChar.lora_file?('LoRA '+S.curChar.lora_file):S.curChar.ref_strategy}`;
+  S.selRefs = [];
+  renderRefs();
+}
+function renderRefs(){
+  const c = S.curChar; if(!c) return;
+  const refs = c.refs||[];
+  $('#refCount').textContent = refs.length + ' 张';
+  $('#refList').innerHTML = refs.map(r=>{
+    const on = (S.selRefs||[]).includes(r.id);
+    const pri = r.is_primary ? '<span class="badge pri">主</span>' : '';
+    const pick = on ? '<span class="pick">✓</span>' : '';
+    return `<div class="ref${on?' on':''}" data-id="${r.id}" title="${esc(r.name)} · ${esc(r.kind)}">
+      ${pri}${pick}<img src="${esc(r.preview_url)}" loading="lazy"></div>`;
+  }).join('');
+  $$('#refList .ref').forEach(el=>el.onclick=()=>{
+    const id = +el.dataset.id;
+    S.selRefs = S.selRefs||[];
+    const i = S.selRefs.indexOf(id);
+    if(i>=0) S.selRefs.splice(i,1); else S.selRefs.push(id);
+    renderRefs();
+    $('#refSelInfo').textContent = S.selRefs.length ? ('已选 '+S.selRefs.length+' 张') : '未选则用主参考';
+  });
+  $('#refSelInfo').textContent = (S.selRefs||[]).length ? ('已选 '+S.selRefs.length+' 张') : '未选则用主参考';
+}
+
+
+/* ---------- 角色管理 ---------- */
+function renderMgList(){
+  const list = S.characters||[];
+  $('#mgCount').textContent = list.length ? (list.length+' 个角色') : '';
+  $('#mgList').innerHTML = list.map(c=>{
+    const ref = (c.refs||[]).find(r=>r.is_primary) || (c.refs||[])[0];
+    const img = ref ? `<img src="${esc(ref.preview_url)}" onerror="this.style.display='none'">` : '';
+    const builtin = c.is_builtin ? '<span class="badge-top">内置</span>' : '';
+    const on = S.mgChar?.id===c.id ? ' on' : '';
+    return `<div class="char${on}" data-id="${esc(c.id)}">${builtin}${img}
+      <div class="nm">${esc(c.display_name||c.name)}</div>
+      <div class="mt">${c.output_count||0} 张 · ${c.refs?.length||0} 参考图</div>
+      <div class="acts">
+        <button data-act="detail" data-id="${esc(c.id)}">详情</button>
+        <button data-act="edit" data-id="${esc(c.id)}">编辑</button>
+        <button class="go" data-act="gen" data-id="${esc(c.id)}">出图</button>
+      </div></div>`;
+  }).join('') || '<div class="dim">还没有角色，点下面「录入新角色」</div>';
+  $$('#mgList .char').forEach(el=>el.onclick=e=>{
+    const btn = e.target.closest('button[data-act]');
+    if(btn){
+      e.stopPropagation();
+      const id = btn.dataset.id;
+      if(btn.dataset.act==='detail') loadMgDetail(id);
+      if(btn.dataset.act==='edit') editChar(id);
+      if(btn.dataset.act==='gen'){
+        // 切到专人专图页并选中该角色
+        selectChar(id);
+        $$('nav.tabs button').forEach(x=>x.classList.remove('on'));
+        $$('.pane').forEach(p=>p.classList.remove('on'));
+        $('nav.tabs button[data-pane="character"]').classList.add('on');
+        $('#pane-character').classList.add('on');
+        doChar(id, $('#btnChar'));
+      }
+      return;
+    }
+    loadMgDetail(el.dataset.id);
+  });
+}
+
+async function loadMgDetail(id){
+  const d = await api('/api/characters/detail?id='+encodeURIComponent(id));
+  const c = d.character; if(!c) return;
+  S.mgChar = c; S.mgSelRef = null;
+  $('#mgDetailName').textContent = c.display_name||c.name;
+  const imp = c.impact||{};
+  const lockRows = (c.locks||[]).map(l=>`<div class="kv"><span>锁定</span><b>${esc(l)}</b></div>`).join('');
+  const outRows = (c.outfits||[]).map(o=>`<div class="kv"><span>${esc(o.name||o.id)}</span><b class="dim">${esc(o.prompt||'')}</b></div>`).join('');
+  $('#mgDetail').innerHTML = `
+    <div class="kv"><span>角色 id</span><b><code>${esc(c.id)}</code></b></div>
+    <div class="kv"><span>角色名</span><b>${esc(c.name)}</b></div>
+    <div class="kv"><span>展示名</span><b>${esc(c.display_name||'—')}</b></div>
+    <div class="kv"><span>身份描述</span><b>${esc(c.description||'—')}</b></div>
+    <div class="kv"><span>性别</span><b>${({male:'男',female:'女',neutral:'中性'})[c.gender]||'中性'}</b></div>
+    <div class="kv"><span>锁定策略</span><b>${esc(c.ref_strategy)}${c.lora_file?(' · LoRA '+esc(c.lora_file)):''}</b></div>
+    <div class="kv"><span>IP 强度</span><b>${c.ip_scale}</b></div>
+    <div class="kv"><span>参考图</span><b>${imp.ref_count||0} 张</b></div>
+    <div class="kv"><span>已出图</span><b>${imp.output_count||0} 条</b></div>
+    <div class="kv"><span>备注</span><b>${esc(c.notes||'—')}</b></div>
+    <div style="margin-top:13px;font-size:11.5px;color:var(--dim)">脸部特征描述</div>
+    <div style="font-size:12px;color:var(--muted);line-height:1.7;margin:5px 0 12px">${esc(c.face_features||'—')}</div>
+    <div style="font-size:11.5px;color:var(--dim)">服装 / 发型预设</div>
+    <div style="margin:5px 0 12px">${outRows||'<div class="dim">—</div>'}</div>
+    <div style="font-size:11.5px;color:var(--dim)">锁定项</div>
+    <div style="margin:5px 0 4px">${lockRows||'<div class="dim">—</div>'}</div>`;
+  $('#delHint').textContent = imp.is_builtin
+    ? `⚠️ 这是内置角色（雪宝），删除后可以用「盘点同步」恢复，但已出的图不会回来。`
+    : `删除会同时清掉 ${imp.ref_count||0} 张参考图、${imp.output_count||0} 条出图记录。`;
+  renderMgRefs(c.refs||[]);
+  renderMgRuns(c.runs||[]);
+  renderMgList();
+}
+function renderMgRefs(refs){
+  $('#mgRefCount').textContent = refs.length ? (refs.length+' 张') : '';
+  $('#mgRefs').innerHTML = refs.map(r=>{
+    const on = S.mgSelRef===r.id ? ' on' : '';
+    const pri = r.is_primary ? '<span class="badge pri">主</span>' : '';
+    const kindMap = {master:'母版', face:'脸部', body:'全身', scene:'场景'};
+    return `<div class="ref${on}" data-id="${r.id}" title="${esc(r.name)} · ${esc(kindMap[r.kind]||r.kind)}">
+      ${pri}<img src="${esc(r.preview_url)}" loading="lazy"></div>`;
+  }).join('') || '<div class="dim">这个角色还没有参考图</div>';
+  $$('#mgRefs .ref').forEach(el=>el.onclick=()=>{
+    S.mgSelRef = +el.dataset.id;
+    renderMgRefs(refs);
+  });
+}
+function renderMgRuns(runs){
+  $('#mgRunCount').textContent = runs.length ? (runs.length+' 次') : '';
+  $('#mgRuns').innerHTML = runs.map(r=>`<div class="thumb" data-url="${esc('/media/character/'+(r.file_path||'').split('/').pop())}">
+    <img src="${esc('/media/character/'+(r.file_path||'').split('/').pop())}" loading="lazy"></div>`).join('')
+    || '<div class="dim">还没有出图</div>';
+  $$('#mgRuns .thumb').forEach(t=>t.onclick=()=>{
+    $('#mgDetail').scrollIntoView({behavior:'smooth'});
+  });
+}
+
+/* ---- 录入 / 编辑表单 ---- */
+function parseLines(txt){
+  return String(txt||'').split('\n').map(s=>s.trim()).filter(Boolean);
+}
+function parseOutfits(txt){
+  return parseLines(txt).map((line,i)=>{
+    const [name, prompt] = line.split('|').map(s=>(s||'').trim());
+    return { id: 'o'+i, name: name||('预设'+(i+1)), prompt: prompt||'' };
+  });
+}
+function resetForm(){
+  S.editing = null; S.pendingFiles = [];
+  $('#mgFormTitle').textContent = '录入新角色';
+  ['fName','fDisplay','fDesc','fDescEn','fPrompt','fFace','fLora','fOutfits','fLocks','fNotes'].forEach(i=>$('#'+i).value='');
+  $('#fStrategy').value='ipadapter'; $('#fIpScale').value='0.8'; $('#fGender').value='neutral';
+  $('#fPreview').innerHTML=''; $('#fStatus').textContent='';
+  $('#btnSaveChar').textContent='保存角色';
+}
+function editChar(id){
+  const c = S.characters.find(x=>x.id===id); if(!c) return;
+  S.editing = id;
+  $('#mgFormTitle').textContent = '编辑角色 · '+ (c.display_name||c.name);
+  $('#fName').value = c.name||'';
+  $('#fDisplay').value = c.display_name||'';
+  $('#fDesc').value = c.description||'';
+  $('#fDescEn').value = '';
+  $('#fGender').value = c.gender||'neutral';
+  $('#fPrompt').value = c.prompt_core||'';
+  $('#fFace').value = c.face_features||'';
+  $('#fStrategy').value = c.ref_strategy||'ipadapter';
+  $('#fIpScale').value = c.ip_scale ?? 0.8;
+  $('#fLora').value = c.lora_file||'';
+  $('#fOutfits').value = (c.outfits||[]).map(o=>`${o.name||o.id} | ${o.prompt||''}`).join('\n');
+  $('#fLocks').value = (c.locks||[]).join('\n');
+  $('#fNotes').value = c.notes||'';
+  $('#fPreview').innerHTML=''; S.pendingFiles=[];
+  $('#fStatus').textContent='';
+  $('#btnSaveChar').textContent='保存修改';
+  $('#mgFormCard').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function renderPending(){
+  $('#fPreview').innerHTML = S.pendingFiles.map((f,i)=>`<div class="thumb">
+    <img src="${esc(f.preview)}"></div>`).join('');
+}
+async function doSaveChar(){
+  const name = $('#fName').value.trim();
+  if(!name){ $('#fStatus').textContent='角色名不能为空'; $('#fStatus').style.color='#FFB0BA'; return; }
+  const btn = $('#btnSaveChar'); btn.disabled=true; btn.textContent='保存中…';
+  $('#fStatus').style.color='var(--muted)'; $('#fStatus').textContent='上传参考图…';
+  try{
+    // 先上传参考图
+    const refs = [];
+    for(const f of S.pendingFiles){
+      const r = await upload(f.file);
+      refs.push({ name: f.name, file_path: r.file_path, kind: f.kind||'master', note:'用户上传' });
+    }
+    const payload = {
+      name, display_name: $('#fDisplay').value.trim(),
+      description: $('#fDesc').value,
+      description_en: $('#fDescEn').value.trim(),
+      gender: $('#fGender').value,
+      prompt_core: $('#fPrompt').value,
+      face_features: $('#fFace').value,
+      ref_strategy: $('#fStrategy').value,
+      ip_scale: +$('#fIpScale').value,
+      lora_file: $('#fLora').value.trim(),
+      outfits: parseOutfits($('#fOutfits').value),
+      locks: parseLines($('#fLocks').value),
+      notes: $('#fNotes').value,
+      refs
+    };
+    let res;
+    if(S.editing){
+      res = await api('/api/character/update', {method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id:S.editing, ...payload, rebuild_prompt:$('#fRebuild').checked})});
+      $('#fStatus').textContent = '✅ 已保存修改';
+    }else{
+      res = await api('/api/character/create', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      $('#fStatus').textContent = `✅ 已创建角色「${res.name}」，参考图 ${res.refs} 张`;
+      resetForm();
+    }
+    await loadCharacters();
+    if(res.id) loadMgDetail(res.id);
+  }catch(e){ $('#fStatus').textContent='❌ '+e.message; $('#fStatus').style.color='#FFB0BA'; }
+  finally{ btn.disabled=false; btn.textContent = S.editing?'保存修改':'保存角色'; }
+}
+
+/* ---- 删除确认弹层 ---- */
+function confirmModal(title, html, onOk){
+  const m = document.createElement('div'); m.className='modal on';
+  m.innerHTML = `<div class="box"><h3>${title}</h3>${html}
+    <div class="row"><button class="act" data-x="no">取消</button>
+    <button class="act danger" data-x="yes">确认删除</button></div></div>`;
+  document.body.appendChild(m);
+  m.querySelector('[data-x="no"]').onclick=()=>m.remove();
+  m.querySelector('[data-x="yes"]').onclick=async()=>{ m.remove(); await onOk(); };
+  m.onclick=e=>{ if(e.target===m) m.remove(); };
+}
+async function doDeleteChar(){
+  if(!S.mgChar) return;
+  const cid = S.mgChar.id;
+  const imp = S.mgChar.impact||{};
+  const html = `
+    <p>确定删除角色 <b style="color:var(--ink)">${esc(imp.name||cid)}</b>？</p>
+    <p>会同时删除：<br>· ${imp.ref_count||0} 张参考图（文件也从磁盘删掉）<br>
+       · ${imp.output_count||0} 条出图记录<br>· ${imp.run_count||0} 条角色出图日志</p>
+    ${imp.is_builtin?'<p style="color:#FFD98A">⚠️ 这是内置角色，删除后可以用「盘点同步」恢复。</p>':''}`;
+  confirmModal('删除角色', html, async ()=>{
+    try{
+      const r = await api('/api/character/delete',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id:cid, confirm:true})});
+      S.mgChar=null; S.editing=null; resetForm();
+      $('#mgDetail').innerHTML='<div class="dim">角色已删除</div>';
+      $('#mgRefs').innerHTML=''; $('#mgRuns').innerHTML='';
+      await loadCharacters();
+      log('#charLog',`✅ 已删除角色「${r.name}」`,'#2ED47E');
+    }catch(e){ alert('删除失败：'+e.message); }
+  });
+}
+
+function sizeOf(){ const s=$('#t2iSize').selectedOptions[0];
+  return {w:+s.dataset.w, h:+s.dataset.h}; }
+
+async function doT2i(){
+  const btn = $('#btnT2i'); btn.disabled=true; btn.textContent='生成中…';
+  log('#t2iLog','▶ 开始出图…','#31C8F0');
+  const {w,h} = sizeOf();
+  const body = {
+    mode:'t2i', engine:$('#t2iEngine').value,
+    prompt:$('#t2iPrompt').value, negative:$('#t2iNeg').value,
+    style_id:$('#t2iStyle').value, style_strength:0.6,
+    width:w, height:h, steps:+$('#t2iSteps').value, seed:+$('#t2iSeed').value
+  };
+  try{
+    const r = await api('/api/generate', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    log('#t2iLog',`✅ 完成 ${fmtDur(r.duration_ms)} · ${r.width}×${r.height} · seed ${r.seed}`,'#2ED47E');
+    $('#t2iPreview').innerHTML = `<img src="${esc(r.preview_url)}">`;
+    $('#t2iSeed').value = r.seed;
+    loadOutputs();
+  }catch(e){
+    log('#t2iLog','❌ 失败：'+e.message,'#FF5A6E');
+  }finally{ btn.disabled=false; btn.textContent='生成图片'; }
+}
+
+async function doChar(cid, charBtn){
+  const btn = charBtn || $('#btnChar');
+  btn.disabled=true; const old = btn.textContent; btn.textContent='生成中…';
+  log('#charLog','▶ 角色出图…','#31C8F0');
+  const targetId = cid || S.curChar?.id;
+  const refIds = (S.selRefs||[]).length ? S.selRefs : null;
+  try{
+    const r = await api('/api/generate', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      mode:'character', character_id:targetId, scene:$('#charScene').value,
+      outfit:$('#charOutfit')?.value || '',
+      extra:$('#charExtra').value, steps:+$('#charSteps').value, seed:+$('#charSeed').value,
+      use_ref:$('#charUseRef').checked, use_uso:$('#charUseUso').checked,
+      ref_ids:refIds
+    })});
+    log('#charLog',`✅ 完成 ${fmtDur(r.duration_ms)} · ${r.width}×${r.height} · seed ${r.seed}`,'#2ED47E');
+    if(r.ref_names?.length) log('#charLog','📎 参考图：'+r.ref_names.join('、'),'#9CEFC4');
+    $('#charPreview').innerHTML = `<img src="${esc(r.preview_url)}">`;
+    $('#charSeed').value = r.seed;
+    loadOutputs();
+    if(S.mgChar?.id===targetId) loadMgDetail(targetId);
+  }catch(e){ log('#charLog','❌ 失败：'+e.message,'#FF5A6E'); }
+  finally{ btn.disabled=false; btn.textContent=old; }
+}
+
+async function upload(file){
+  const fd = new FormData(); fd.append('image', file);
+  const r = await fetch('/api/upload', {method:'POST', body:fd});
+  const d = await r.json();
+  if(d.error) throw new Error(d.error);
+  return d;
+}
+async function doInpaint(){
+  const btn=$('#btnInpaint'); btn.disabled=true; btn.textContent='修图中…';
+  log('#inpLog','▶ 上传文件…','#31C8F0');
+  try{
+    const fi=$('#inpImage').files[0], fm=$('#inpMask').files[0];
+    if(!fi) throw new Error('请先选原图');
+    if(!fm) throw new Error('请先选蒙版');
+    const iu = await upload(fi), mu = await upload(fm);
+    log('#inpLog','▶ 提交工作流…','#31C8F0');
+    const r = await api('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      mode:'inpaint', prompt:$('#inpPrompt').value, image_path:iu.file_path, mask_path:mu.file_path,
+      steps:+$('#inpSteps').value, denoise:+$('#inpDenoise').value, seed:+$('#inpSeed').value
+    })});
+    log('#inpLog',`✅ 完成 ${fmtDur(r.duration_ms)}`,'#2ED47E');
+    $('#inpPreview').innerHTML = `<img src="${esc(r.preview_url)}">`;
+    loadOutputs();
+  }catch(e){ log('#inpLog','❌ '+e.message,'#FF5A6E'); }
+  finally{ btn.disabled=false; btn.textContent='开始修图'; }
+}
+
+/* ---------- 扩写 ---------- */
+$('#btnExpand').onclick = async ()=>{
+  const t=$('#t2iPrompt').value.trim();
+  if(!t){ log('#t2iLog','⚠️ 先写点东西','#FFB020'); return; }
+  $('#expandInfo').textContent='扩写中…';
+  try{
+    const st = S.styles.find(s=>s.id===$('#t2iStyle').value);
+    const r = await api('/api/expand',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({prompt:t, style:st?st.name:''})});
+    if(r.ok){ $('#t2iPrompt').value = r.prompt; $('#expandInfo').textContent=`已扩写（${esc(r.provider)}）`; }
+    else { $('#expandInfo').textContent='扩写失败：'+r.error; }
+  }catch(e){ $('#expandInfo').textContent='扩写失败：'+e.message; }
+};
+
+/* ---------- 事件 ---------- */
+$('#btnT2i').onclick = doT2i;
+$('#btnChar').onclick = ()=>doChar();
+$('#btnInpaint').onclick = doInpaint;
+
+/* 角色管理事件 */
+$('#btnGotoManage').onclick = ()=>{
+  $$('nav.tabs button').forEach(x=>x.classList.remove('on'));
+  $$('.pane').forEach(p=>p.classList.remove('on'));
+  $('nav.tabs button[data-pane="charmanage"]').classList.add('on');
+  $('#pane-charmanage').classList.add('on');
+  if(!S.mgChar && S.characters.length) loadMgDetail(S.characters[0].id);
+};
+$('#btnNewChar').onclick = ()=>{ resetForm(); $('#mgFormCard').scrollIntoView({behavior:'smooth',block:'start'}); };
+$('#btnCancelChar').onclick = ()=>{ resetForm(); };
+$('#btnSaveChar').onclick = doSaveChar;
+$('#btnDelChar').onclick = doDeleteChar;
+$('#btnMgSetPrimary').onclick = async ()=>{
+  if(!S.mgChar || !S.mgSelRef) return;
+  await api('/api/character/ref/primary',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({character_id:S.mgChar.id, ref_id:S.mgSelRef})});
+  await loadCharacters(); await loadMgDetail(S.mgChar.id);
+};
+$('#btnMgDelRef').onclick = async ()=>{
+  if(!S.mgChar || !S.mgSelRef) return;
+  try{
+    await api('/api/character/ref/delete',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ref_id:S.mgSelRef})});
+    S.mgSelRef=null;
+    await loadCharacters(); await loadMgDetail(S.mgChar.id);
+  }catch(e){ alert('删除失败：'+e.message); }
+};
+$('#btnMgUpload').onclick = ()=>$('#mgFiles').click();
+$('#mgFiles').onchange = async e=>{
+  const files = [...e.target.files]; if(!files.length || !S.mgChar) return;
+  const refs=[];
+  for(const f of files){
+    try{ const r = await upload(f); refs.push({name:f.name, file_path:r.file_path, kind:'master'}); }
+    catch(err){ alert('上传失败：'+err.message); }
+  }
+  if(refs.length){
+    await api('/api/character/refs',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({character_id:S.mgChar.id, refs})});
+    await loadCharacters(); await loadMgDetail(S.mgChar.id);
+  }
+  e.target.value='';
+};
+$('#fFiles').onchange = e=>{
+  const files=[...e.target.files];
+  S.pendingFiles = files.map(f=>({file:f, name:f.name.replace(/\.[^.]+$/,''), kind:'master',
+    preview:URL.createObjectURL(f)}));
+  renderPending();
+};
+$('#btnRefPrimary').onclick = async ()=>{
+  if(!S.curChar) return;
+  const ref = (S.curChar.refs||[]).find(r=>(S.selRefs||[]).includes(r.id));
+  if(!ref) { log('#charLog','⚠️ 先在参考图库里选一张','#FFB020'); return; }
+  await api('/api/character/ref/primary',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({character_id:S.curChar.id, ref_id:ref.id})});
+  await loadCharacters(); selectChar(S.curChar.id);
+  log('#charLog',`✅ 已把「${ref.name}」设为主参考`,'#2ED47E');
+};
+$('#btnRefClear').onclick = ()=>{ S.selRefs=[]; renderRefs(); };
+
+$('#btnSync').onclick = async ()=>{
+  const b=$('#btnSync'); b.disabled=true; b.textContent='盘点中…';
+  try{
+    const r = await api('/api/sync',{method:'POST'});
+    log('#t2iLog',`✅ 同步完成：模型 ${r.models?.total??0} · 风格 ${r.styles??0} · 工作流 ${r.workflows??0}`,'#2ED47E');
+    await Promise.all([loadModels(),loadStyles(),loadCharacters(),loadWorkflows(),loadOutputs(),loadComfy()]);
+  }catch(e){ log('#t2iLog','❌ '+e.message,'#FF5A6E'); }
+  finally{ b.disabled=false; b.textContent='盘点同步'; }
+};
+$('#t2iEngine').onchange = e=>{
+  const z = e.target.value==='zimage';
+  $('#t2iSteps').value = z?8:24;
+};
+
+/* ---------- 共享档位（与本地漫剧同一份定义）---------- */
+async function loadTiers(){
+  try{
+    const t = await api('/api/tiers');
+    S.tiers = t;
+    const list = (t.image && t.image.tiers) || [];
+    const sel = $('#t2iTier');
+    if(!sel) return;
+    sel.innerHTML = list.map(x =>
+      `<option value="${x.id}">${x.name} · ${x.time_label} · ${x.quality}</option>`).join('');
+    sel.value = (t.image && t.image.default) || (list[0] && list[0].id) || '';
+    applyTier(sel.value);
+  }catch(e){ /* 档位不可用时保持原样，不影响出图 */ }
+}
+function applyTier(tierId){
+  if(!S.tiers || !tierId) return;
+  const t = ((S.tiers.image && S.tiers.image.tiers) || []).find(x=>x.id===tierId);
+  if(!t) return;
+  // 把档位映射到引擎与步数（底层技术参数，用户不用手动填）
+  const eng = $('#t2iEngine');
+  if(eng && t.engine && eng.querySelector(`option[value="${t.engine}"]`)) eng.value = t.engine;
+  const st = $('#t2iSteps');
+  if(st && t.steps) st.value = t.steps;
+  const note = $('#t2iTierNote');
+  if(note) note.textContent = `${t.quality_desc}　·　底层：${t.tech.model_label}（${t.tech.steps} 步）`;
+}
+$('#t2iTier') && ($('#t2iTier').onchange = e=>applyTier(e.target.value));
+
+/* ---------- 启动 ---------- */
+(async()=>{
+  await Promise.all([loadSizes(),loadStyles(),loadComfy(),loadModels(),loadOutputs(),loadWorkflows(),loadCharacters()]);
+  await loadTiers();
+})();
+</script>
+</body>
+</html>

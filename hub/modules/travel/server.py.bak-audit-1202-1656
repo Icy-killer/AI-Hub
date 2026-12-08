@@ -1,0 +1,738 @@
+"""出行游玩 · 服务入口。
+
+端口 8921。
+
+**主线**
+------
+1. 选人（同行人档案）→ 选目标（周末自驾 2 日游 / 夜间娱乐…）
+2. 引擎按「时间窗 + 人员偏好 + 出行工具」排出一条能执行的时间线
+3. AI 点评 / 给备选 / 回答问题
+4. 地点库可持续补充（种子 + 用户录入 + 采集来源）
+"""
+from __future__ import annotations
+
+import sys
+import re
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from hub import ai_service
+from hub.modules.travel import ai_helper, crawler, engine
+from hub.modules.travel import knowledge_v2 as K2
+from hub.modules.travel import report_v2
+from hub.modules.travel import knowledge as K
+from hub.modules.travel import live_source
+from hub.modules.travel import paths as travel_paths  # noqa: F401
+from hub.modules.travel import store
+
+APP_NAME = "出行游玩"
+VERSION = "v1.0"
+
+HERE = Path(__file__).resolve().parent
+WEB_DIR = HERE / "web"
+
+app = FastAPI(title=APP_NAME, version=VERSION)
+
+
+@app.get("/health")
+def health() -> dict[str, Any]:
+    try:
+        return {"status": "healthy", "app": APP_NAME, "version": VERSION,
+                "stats": {"companions": len(store.list_companions()),
+                          "vehicles": len(store.list_vehicles()),
+                          "goals": len(store.list_goals()),
+                          "places": sum(store.places_count().values())}}
+    except Exception as e:       # noqa: BLE001
+        return {"status": "degraded", "app": APP_NAME, "version": VERSION,
+                "error": str(e)}
+
+
+# ================================================================
+# 元信息
+# ================================================================
+@app.get("/api/meta")
+def api_meta() -> dict[str, Any]:
+    return {
+        "categories": [
+            {"name": c, **K.CATEGORIES[c]} for c in K.CATEGORY_ORDER],
+        "category_order": K.CATEGORY_ORDER,
+        "time_slots": K.TIME_SLOTS,
+        "targets": store.list_goals(),
+        "vehicles": store.list_vehicles(),
+        "sources": crawler.list_sources(),
+        "default_companions": [c["id"] for c in store.list_companions()
+                               if c.get("is_default")],
+        "origin": "广东省佛山市顺德区北滘镇",
+    }
+
+
+# ================================================================
+# 同行人
+# ================================================================
+@app.get("/api/companions")
+def api_companions() -> dict[str, Any]:
+    return {"items": store.list_companions(active_only=False)}
+
+
+@app.post("/api/companions")
+def api_upsert_companion(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        cid = store.upsert_companion(data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "id": cid,
+            "items": store.list_companions(active_only=False)}
+
+
+@app.delete("/api/companions/{cid}")
+def api_delete_companion(cid: int) -> dict[str, Any]:
+    store.delete_companion(cid)
+    return {"ok": True}
+
+
+@app.post("/api/companions/{cid}/default")
+def api_set_default(cid: int, data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """设为/取消默认同行人。"""
+    on = bool(data.get("value", True))
+    c = store.get_companion(cid)
+    if not c:
+        raise HTTPException(status_code=404, detail="找不到这个人")
+    store.upsert_companion({**c, "is_default": 1 if on else 0})
+    return {"ok": True, "items": store.list_companions(active_only=False)}
+
+
+# ================================================================
+# 出行工具
+# ================================================================
+@app.get("/api/vehicles")
+def api_vehicles() -> dict[str, Any]:
+    return {"items": store.list_vehicles()}
+
+
+@app.post("/api/vehicles")
+def api_upsert_vehicle(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        vid = store.upsert_vehicle(data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "id": vid, "items": store.list_vehicles()}
+
+
+@app.delete("/api/vehicles/{vid}")
+def api_delete_vehicle(vid: int) -> dict[str, Any]:
+    store.delete_vehicle(vid)
+    return {"ok": True}
+
+
+# ================================================================
+# 地点库
+# ================================================================
+@app.get("/api/places")
+def api_places(category: str = "", city: str = "", keyword: str = "",
+               limit: int = Query(300, ge=1, le=1000)) -> dict[str, Any]:
+    items = store.list_places(category, city, keyword, limit)
+    return {"items": items, "counts": store.places_count(),
+            "total": sum(store.places_count().values())}
+
+
+@app.post("/api/places")
+def api_upsert_place(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        pid = store.upsert_place(data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "id": pid, "items": store.list_places(limit=1000)}
+
+
+@app.delete("/api/places/{pid}")
+def api_delete_place(pid: int) -> dict[str, Any]:
+    store.delete_place(pid)
+    return {"ok": True}
+
+
+# ================================================================
+# ★ 搜索 + 天气
+# ================================================================
+@app.get("/api/search")
+def api_search(q: str = Query("", max_length=120),
+               city: str = "佛山",
+               limit: int = Query(20, ge=1, le=60)) -> dict[str, Any]:
+    """★ 真实搜索：按关键词实时查地点。
+
+    不是从素材库的固定选项里挑 —— 走 live_source 的三层策略：
+    高德（有 key）→ OpenStreetMap → 本地已采集的地点。
+    """
+    query = (q or "").strip()
+    if not query:
+        return {"items": [], "query": query, "total": 0, "source": ""}
+    try:
+        items = live_source.search_places(query, city, limit)
+    except Exception as e:       # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"搜索失败：{e}")
+    src = items[0].get("source", "") if items else ""
+    return {"items": items, "query": query, "total": len(items), "source": src}
+
+
+@app.get("/api/weather")
+def api_weather(city: str = "佛山",
+                days: int = Query(5, ge=1, le=16)) -> dict[str, Any]:
+    """真实天气（Open-Meteo，免 key）。"""
+    try:
+        w = live_source.fetch_weather(city, days)
+    except Exception as e:       # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"天气获取失败：{e}")
+    if not w:
+        return {"items": [], "city": city, "source": "",
+                "summary": "", "outdoor_score": 0.5}
+    return {"items": w["days"], "city": city, "source": w.get("source", ""),
+            "summary": live_source.weather_summary(city),
+            "outdoor_score": round(live_source.outdoor_score(city), 2)}
+
+
+@app.post("/api/collect")
+def api_collect(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """采集地点。失败不阻断 —— 本地库照样能用。"""
+    cats = data.get("categories") or None
+    srcs = data.get("sources") or None
+    try:
+        return crawler.collect(
+            city=str(data.get("city") or "佛山"),
+            categories=cats, keyword=str(data.get("keyword") or ""),
+            sources=srcs, save=True)
+    except Exception as e:       # noqa: BLE001
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/crawl-log")
+def api_crawl_log() -> dict[str, Any]:
+    return {"items": store.list_crawl_log(20)}
+
+
+# ================================================================
+# 目标
+# ================================================================
+@app.get("/api/goals")
+def api_goals() -> dict[str, Any]:
+    return {"items": store.list_goals(active_only=False)}
+
+
+@app.post("/api/goals")
+def api_upsert_goal(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        gid = store.upsert_goal(data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "id": gid, "items": store.list_goals(active_only=False)}
+
+
+@app.delete("/api/goals/{gid}")
+def api_delete_goal(gid: int) -> dict[str, Any]:
+    store.delete_goal(gid)
+    return {"ok": True}
+
+
+# ================================================================
+# ★ 生成方案
+# ================================================================
+@app.post("/api/plan")
+def api_plan(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """选人 + 选目标 → 出方案。"""
+    comp_ids = [int(x) for x in (data.get("companions") or [])]
+    goal_id = int(data.get("goal_id") or 0)
+    if not comp_ids:
+        raise HTTPException(status_code=400, detail="至少选一个同行人")
+    if not goal_id:
+        raise HTTPException(status_code=400, detail="选一个游玩目标")
+    try:
+        return engine.generate_plan(
+            comp_ids, goal_id,
+            date_from=str(data.get("date_from") or ""),
+            city=str(data.get("city") or "佛山"),
+            save=bool(data.get("save", True)))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/api/plan/alternatives")
+def api_alternatives(goal_id: int = 0,
+                     companions: str = "",
+                     exclude: str = "",
+                     limit: int = 8) -> dict[str, Any]:
+    """给这个目标再找几个备选。"""
+    comp_ids = [int(x) for x in companions.split(",") if x.strip().isdigit()]
+    ex = [int(x) for x in exclude.split(",") if x.strip().isdigit()]
+    return {"items": engine.alternatives(goal_id, comp_ids, ex, limit)}
+
+
+@app.get("/api/plans")
+def api_plans() -> dict[str, Any]:
+    return {"items": store.list_plans(30)}
+
+
+@app.get("/api/plans/{pid}")
+def api_plan_detail(pid: int) -> dict[str, Any]:
+    p = store.get_plan(pid)
+    if not p:
+        raise HTTPException(status_code=404, detail="找不到这个方案")
+    return p
+
+
+@app.delete("/api/plans/{pid}")
+def api_delete_plan(pid: int) -> dict[str, Any]:
+    store.delete_plan(pid)
+    return {"ok": True}
+
+
+# ================================================================
+# 收藏
+# ================================================================
+@app.get("/api/wishlist")
+def api_wishlist(companion_id: int = 0) -> dict[str, Any]:
+    return {"items": store.list_wishlist(companion_id)}
+
+
+@app.post("/api/wishlist")
+def api_toggle_wishlist(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    place_id = int(data.get("place_id") or 0)
+    if not place_id:
+        raise HTTPException(status_code=400, detail="缺 place_id")
+    wid = store.toggle_wishlist(place_id, int(data.get("companion_id") or 0),
+                                 str(data.get("status") or "want"),
+                                 float(data.get("rating") or 0),
+                                 str(data.get("note") or ""))
+    return {"ok": True, "id": wid, "items": store.list_wishlist()}
+
+
+@app.delete("/api/wishlist/{wid}")
+def api_delete_wishlist(wid: int) -> dict[str, Any]:
+    store.remove_wishlist(wid)
+    return {"ok": True}
+
+
+# ================================================================
+# AI
+# ================================================================
+@app.post("/api/ai/comment")
+async def api_comment(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """给方案做点评。"""
+    comp_ids = [int(x) for x in (data.get("companions") or [])]
+    goal_id = int(data.get("goal_id") or 0)
+    try:
+        plan = engine.generate_plan(comp_ids, goal_id,
+                                    date_from=str(data.get("date_from") or ""),
+                                    save=False)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    cons = engine.companion_constraints(plan["companions"])
+    try:
+        r = await ai_helper.comment_plan(plan, cons)
+    except ai_helper.TravelAIError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    if data.get("plan_id"):
+        store.update_plan(int(data["plan_id"]), {"ai_comment": r["text"]})
+    return r
+
+
+@app.post("/api/ai/alternatives")
+async def api_ai_alternatives(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    comp_ids = [int(x) for x in (data.get("companions") or [])]
+    goal_id = int(data.get("goal_id") or 0)
+    places = engine.alternatives(goal_id, comp_ids,
+                                 [int(x) for x in (data.get("exclude") or [])], 14)
+    comps = [store.get_companion(c) for c in comp_ids]
+    comps = [c for c in comps if c]
+    goal = store.get_goal(goal_id) or {}
+    ctx = {
+        "goal_name": goal.get("name"),
+        "companions": [{"姓名": c.get("name"), "关系": c.get("relation"),
+                        "兴趣": c.get("interests")} for c in comps],
+        "window": f"{goal.get('start_hour')} - {goal.get('end_hour')}",
+    }
+    try:
+        r = await ai_helper.suggest_alternatives(places, ctx)
+    except ai_helper.TravelAIError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return {**r, "places": places}
+
+
+@app.post("/api/ai/ask/stream")
+async def api_ask_stream(data: dict[str, Any] = Body(...)):
+    """★ 流式问答（SSE）。前端用 fetch + ReadableStream 读。"""
+    q = str(data.get("question") or "").strip()
+    if not q:
+        raise HTTPException(status_code=400, detail="问题不能为空")
+    comps = store.list_companions()
+    places = store.list_places(limit=200)
+    ctx = {
+        "出发地": "广东省佛山市顺德区北滘镇",
+        "同行人": [{"姓名": c.get("name"), "关系": c.get("relation"),
+                  "兴趣": c.get("interests"), "节奏": c.get("pace"),
+                  "忌口": c.get("dietary"), "月可支配": c.get("monthly_free")}
+                 for c in comps],
+        "车辆": [{"车型": v.get("name"), "用途": v.get("use_for"),
+                 "续航": v.get("range_km"), "座位": v.get("seats")}
+                for v in store.list_vehicles()],
+        "目标": [{"名称": g.get("name"), "时长": g.get("duration_hours"),
+                 "时段": f"{g.get('start_hour')}-{g.get('end_hour')}",
+                 "说明": g.get("desc")} for g in store.list_goals()],
+        "地点库": [{"名称": p.get("name"), "品类": p.get("category"),
+                   "人均": p.get("avg_cost"), "评分": p.get("score"),
+                   "车程": p.get("drive_min"), "标签": p.get("tags")}
+                  for p in places],
+    }
+
+    async def gen():
+        try:
+            async for piece in ai_helper.ask_stream(q, ctx):
+                if piece:
+                    yield ai_service.sse_line({"type": "delta", "text": piece})
+            yield ai_service.sse_line({"type": "done"})
+        except ai_helper.TravelAIError as e:
+            yield ai_service.sse_line({"type": "error", "message": str(e)})
+        except Exception as e:      # noqa: BLE001
+            yield ai_service.sse_line(
+                {"type": "error", "message": f"{type(e).__name__}: {e}"})
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                              headers=ai_service.sse_headers())
+
+
+@app.post("/api/ai/ask")
+async def api_ask(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    q = str(data.get("question") or "").strip()
+    if not q:
+        raise HTTPException(status_code=400, detail="问题不能为空")
+    comps = store.list_companions()
+    places = store.list_places(limit=200)
+    ctx = {
+        "出发地": "广东省佛山市顺德区北滘镇",
+        "同行人": [{"姓名": c.get("name"), "关系": c.get("relation"),
+                  "兴趣": c.get("interests"), "节奏": c.get("pace"),
+                  "忌口": c.get("dietary"), "月可支配": c.get("monthly_free")}
+                 for c in comps],
+        "车辆": [{"车型": v.get("name"), "用途": v.get("use_for"),
+                 "续航": v.get("range_km"), "座位": v.get("seats")}
+                for v in store.list_vehicles()],
+        "目标": [{"名称": g.get("name"), "时长": g.get("duration_hours"),
+                 "时段": f"{g.get('start_hour')}-{g.get('end_hour')}",
+                 "说明": g.get("desc")} for g in store.list_goals()],
+        "地点库": [{"名称": p.get("name"), "品类": p.get("category"),
+                   "人均": p.get("avg_cost"), "评分": p.get("score"),
+                   "车程": p.get("drive_min"), "标签": p.get("tags")}
+                  for p in places],
+    }
+    try:
+        r = await ai_helper.ask(q, ctx)
+    except ai_helper.TravelAIError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return r
+
+
+# ================================================================
+# 静态
+# ================================================================
+# ============================================================
+# ★ v12（2026-12-02）AI 完整方案生成
+# > 用户原话：「不要地点库，每一次都是走 AI 去生成方案，详细精准」
+# ============================================================
+# ============================================================
+# ★ v2（2026-12-02）旅行报告端点
+# 用户要求：
+# > 「选择时间、人物、区域、娱乐方式…然后 AI 出详细的旅行报告，
+#  涉及到的饭店、酒店、景点等信息要精准」
+# ============================================================
+@app.post("/api/v2/report")
+async def api_v2_report(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """生成详细旅行报告（四维选择 → 精准 POI → AI 报告）。"""
+    city = str(data.get("city") or "佛山")
+    area = str(data.get("area") or "")
+    activities = [str(a) for a in (data.get("activities") or []) if str(a)]
+    date_from = str(data.get("date_from") or "")
+    date_to = str(data.get("date_to") or "")
+    start_hour = float(data.get("start_hour") or 9)
+    end_hour = float(data.get("end_hour") or 21)
+    needs_hotel = bool(data.get("needs_hotel"))
+
+    # ---- 人物 ----
+    companions: list[dict[str, Any]] = []
+    for cid in (data.get("companion_ids") or []):
+        try:
+            c = store.get_companion(int(cid))
+            if c:
+                companions.append(c)
+        except Exception:       # noqa: BLE001
+            continue
+
+    # ---- 天气 ----
+    try:
+        w = live_source.fetch_weather(city, 5)
+    except Exception:       # noqa: BLE001
+        w = None
+    weather = (w or {}).get("days") or []
+
+    async def _chat(system: str, user: str, temperature: float) -> dict[str, Any]:
+        return await ai_helper.chat_report(system, user, temperature)
+
+    try:
+        res = await report_v2.generate_report(
+            city=city, area=area, activities=activities,
+            companions=companions, date_from=date_from, date_to=date_to,
+            start_hour=start_hour, end_hour=end_hour, weather=weather,
+            needs_hotel=needs_hotel, chat_fn=_chat)
+    except Exception as e:      # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"生成失败：{e}")
+
+    if not res.get("ok"):
+        raise HTTPException(status_code=502,
+                            detail=res.get("error") or "AI 没返回可用报告")
+    return res
+
+
+@app.get("/api/v2/meta")
+def api_v2_meta() -> dict[str, Any]:
+    """v2 的可选维度（城市 / 区域 / 娱乐方式）。"""
+    return {
+        "cities": [
+            {"name": c, "districts": K2.REGIONS[c]["districts"],
+             "hot_areas": K2.REGIONS[c]["hot_areas"]}
+            for c in K2.CITIES
+        ],
+        "activities": [
+            {"key": k, "name": v["name"], "icon": v["icon"],
+             "desc": v["desc"], "cost": v["cost"], "duration": v["duration"]}
+            for k, v in K2.ACTIVITIES.items()
+        ],
+    }
+
+
+@app.post("/api/ai/plan")
+async def api_ai_plan(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """从零生成一份详细可执行的行程（AI 主导，不是规则模板拼接）。
+
+    body: ``{goal_id | goal, companion_ids | companions, date_from, city, days}``
+    """
+    comp_ids = [int(x) for x in (data.get("companion_ids") or [])]
+    goal_id = int(data.get("goal_id") or 0)
+    city = str(data.get("city") or "佛山")
+
+    # ---- 1. 取目标 ----
+    goal: dict[str, Any] = dict(data.get("goal") or {})
+    if not goal and goal_id:
+        try:
+            goal = store.get_goal(goal_id) or {}
+        except Exception:       # noqa: BLE001
+            goal = {}
+    if not goal:
+        raise HTTPException(status_code=400, detail="选一个游玩目标")
+
+    # ---- 2. 取同伴（带画像）----
+    companions: list[dict[str, Any]] = list(data.get("companions") or [])
+    if not companions and comp_ids:
+        companions = []
+        for cid in comp_ids:
+            try:
+                c = store.get_companion(int(cid))
+                if c:
+                    companions.append(c)
+            except Exception:   # noqa: BLE001
+                continue
+
+    # ---- 3. 真实天气 ----
+    days = int(data.get("days") or goal.get("days") or 1)
+    date_from = str(data.get("date_from") or "")
+    try:
+        w = live_source.fetch_weather(city, max(2, days))
+    except Exception:           # noqa: BLE001
+        w = None
+    weather = (w or {}).get("days") or []
+
+    # ---- 4. 可用地点 ----
+    # ★ 2026-12-02 重写。之前的做法是拿「周末自驾 1 日游」这种抽象目标名
+    #   去搜 —— 搜出来的是搜索引擎的建议词（「想了解些什么？」），
+    #   或者行政区名（「佛山」「佛山市」）—— 全都不是能去的地点。
+    #
+    # 现在按三路收集，**只用真实可去的 POI**：
+    #   ① 本地点库（store，已采集过的真实地点，含品类/人均/地址）
+    #   ② OSM/Photon 检索（用「城市 + 品类」这种 POI 认识的词）
+    #   ③ 点评/小红书线索（有则用）
+    # 过滤掉一切"不是地点"的返回（行政地名、搜索建议词）。
+    cats = [c for c in re.split(r"[，,、\s]+",
+                               str(goal.get("categories") or "")) if c]
+    if not cats:
+        cats = ["景点", "餐饮"]
+
+    places: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+
+    def _is_real_place(name: str) -> bool:
+        """判断返回的是不是一个**真实的地点**。"""
+        n = str(name or "").strip()
+        if len(n) < 2:
+            return False
+        # 纯行政区名（佛山、佛山市、顺德区…）不是地点
+        if n in (city, f"{city}市", f"{city}区", f"{city}县") or n in (
+                "中国", "广东省", "佛山市", "顺德区", "禅城区", "南海区"):
+            return False
+        # 搜索建议词
+        if any(k in n for k in ("想了解", "做旅行", "答疑解惑", "相关搜索",
+                                "猜你想问", "百度为您推荐", "官网", "登录",
+                                "更多", "首页")):
+            return False
+        return True
+
+    def _add(rows: Any, src: str) -> None:
+        if not isinstance(rows, list):
+            return
+        for r in rows:
+            nm = str(r.get("name") or "").strip()
+            if not nm or nm in seen_names or not _is_real_place(nm):
+                continue
+            seen_names.add(nm)
+            r = dict(r)
+            r.setdefault("source", src)
+            places.append(r)
+
+    # ① 本地点库（最可靠 —— 有品类、人均、地址）
+    try:
+        local = store.list_places()
+        want = {c for c in cats} | {"景点", "餐饮", "咖啡", "商场", "休闲",
+                                     "亲子", "酒店", "娱乐"}
+        _add([p for p in local if str(p.get("category") or "") in want],
+             "本地库")
+    except Exception:       # noqa: BLE001
+        pass
+
+    # ② OSM 检索：用 POI 认识的关键词
+    for cat in cats[:4]:
+        if len(places) >= 40:
+            break
+        for kw in (f"{city}{cat}", f"{city} {cat}"):
+            try:
+                _add(live_source.search_places(kw, city=city, limit=10),
+                     "OpenStreetMap")
+            except Exception:   # noqa: BLE001
+                pass
+            if len(places) >= 25:
+                break
+
+    # ③ 点评/小红书线索
+    if len(places) < 20:
+        for cat in cats[:2]:
+            try:
+                _add(live_source.search_reviews(cat, city, 8), "点评/小红书")
+            except Exception:   # noqa: BLE001
+                pass
+
+    # ---- 5. 调模型生成 ----
+    try:
+        res = await ai_helper.generate_full_plan(
+            goal, companions, weather, places,
+            dict(data.get("prefs") or {}), city=city,
+            date_from=date_from, days=days)
+    except Exception as e:      # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"AI 生成失败：{e}")
+
+    if not res.get("ok"):
+        raise HTTPException(status_code=502,
+                            detail=res.get("error") or "AI 没返回可用结果")
+
+    res["weather"] = weather
+    res["places_count"] = len(places)
+    res["goal"] = {"name": goal.get("name"), "days": days}
+    return res
+
+
+@app.post("/api/ai/analyze")
+async def api_ai_analyze(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """★ 深度方案分析 —— 调模型做「详细到能照着走」的方案解读。
+
+    body: ``{plan_id 或 plan, city, date_from, days}``
+    """
+    plan = data.get("plan")
+    if not plan:
+        pid = int(data.get("plan_id") or 0)
+        if not pid:
+            raise HTTPException(status_code=400, detail="缺少 plan_id")
+        plan = store.get_plan(pid)
+        if not plan:
+            raise HTTPException(status_code=404, detail="找不到这个方案")
+    city = str(data.get("city") or "佛山")
+    days = int(data.get("days") or plan.get("days") or 2)
+    date_from = str(data.get("date_from") or plan.get("date_from") or "")
+
+    # 天气（真实数据）
+    weather: dict[str, Any] = {}
+    try:
+        w = live_source.fetch_weather(city, days)
+        if w:
+            weather = {"城市": city,
+                       "逐日": [{"日期": d.get("date"), "天气": d.get("weather"),
+                                "气温": f"{d.get('t_min')}~{d.get('t_max')}°C",
+                                "降水概率": d.get("rain_prob"),
+                                "风速": d.get("wind_speed")}
+                               for d in (w.get("days") or [])]}
+    except Exception:       # noqa: BLE001 —— 天气拿不到不该让分析挂掉
+        weather = {}
+
+    # 地点明细（真实 POI 数据）
+    detail: list[dict[str, Any]] = []
+    for it in (plan.get("timeline") or [])[:14]:
+        name = str(it.get("title") or "")
+        if not name:
+            continue
+        rows = live_source.search_places(name, city, 3)
+        if rows:
+            r = rows[0]
+            detail.append({
+                "时间线上的名称": name,
+                "实际名称": r.get("name"),
+                "品类": r.get("category"),
+                "地址": r.get("address"),
+                "电话": r.get("phone"),
+                "评分": r.get("rating"),
+                "营业时间": r.get("business_area"),
+                "人均": r.get("avg_cost"),
+                "来源": r.get("source"),
+                "来源链接": r.get("source_url"),
+            })
+
+    cons = plan.get("constraints") or {}
+    try:
+        r = await ai_helper.analyze_plan(plan, cons, weather, detail)
+    except ai_helper.TravelAIError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    r["weather"] = weather
+    r["places_detail"] = detail
+    return r
+
+
+# ============================================================
+# 静态（★ 必须放在所有 API 路由之后）
+# ============================================================
+
+# ============================================================
+# 静态（★ 必须放在所有 API 路由之后）
+# ============================================================
+# ★ `app.mount("/", StaticFiles(...))` 会接管**所有**路径。
+#   注册在 API 路由之前 → 后面的 `/api/xxx` 永远匹配不到，
+#   StaticFiles 只处理 GET，对 POST 直接返回 405 Method Not Allowed。
+#   症状：openapi.json 里能看到路由，但一调就 405。
+if WEB_DIR.exists():
+    app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
+
+
+
+def main() -> None:
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8921, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()
+

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="health" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>健康医疗</title>
+<!-- ★ v5 统一令牌（配色唯一真源）-->
+<link rel="stylesheet" href="/v5-tokens.css">
+<link rel="stylesheet" href="/v5-themes.css">
+<link rel="stylesheet" href="/v5-core.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-module="health" data-theme="dark">
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <div class="brand-logo">医</div>
+      <div>
+        <div class="brand-name">健康医疗</div>
+        <div class="brand-sub">医疗团队 · 会诊</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-i on" data-view="chat"><span class="ni">💬</span>团队问诊</button>
+      <button class="nav-i" data-view="dash"><span class="ni">◈</span>健康总览</button>
+      <button class="nav-i" data-view="plan"><span class="ni">▤</span>诊断方案</button>
+      <button class="nav-i" data-view="trend"><span class="ni">📈</span>指标趋势</button>
+      <button class="nav-i" data-view="med"><span class="ni">💊</span>用药与随访</button>
+      <button class="nav-i" data-view="kb"><span class="ni">📚</span>医学知识库</button>
+      <button class="nav-i" data-view="people"><span class="ni">☺</span>家庭成员</button>
+    </nav>
+
+    <div class="side-foot">
+      <button class="btn primary block" id="btnAsk">开始问诊</button>
+      <div class="side-note" id="sideNote">⚠️ 不构成处方</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <div class="top-l">
+        <h1 id="topTitle">团队问诊</h1>
+        <div class="top-sub" id="topSub">医疗团队 · 5 个角色</div>
+      </div>
+      <div class="top-r">
+        <select class="select" id="memberSel" style="padding:5px 9px"></select>
+        <select class="select" id="roleSel" style="padding:5px 9px"></select>
+      <button class="v5-theme-btn" data-v5-atmos-btn title="氛围">🎨</button>
+      <button class="v5-theme-btn" data-v5-theme-btn title="切换明暗" aria-label="切换明暗">🌗</button>
+      </div>
+    </header>
+
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-bg" data-close="1"></div>
+  <div class="modal-box">
+    <div class="modal-head">
+      <div class="modal-title" id="modalTitle">标题</div>
+      <button class="icon-btn" id="modalClose">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="/v5-runtime.js"></script>
+<script src="/v5-theme.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

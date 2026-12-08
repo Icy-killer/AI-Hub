@@ -1,0 +1,301 @@
+/* ============================================================
+   家庭理财 · 图表
+   —— 六大类资产配置 / 收支趋势 / 净资产曲线 / 预算执行 / 偏离雷达
+   —— 配色全部走令牌（由 v5-chart.js 统一注入）
+   ============================================================ */
+(function (global) {
+  'use strict';
+
+  /** 六大类资产的固定配色顺序（令牌色） */
+  const CAT_ORDER = ['现金', '债券', '基金', '股市', '黄金', '外汇'];
+
+  /** 类别 → 令牌色下标 */
+  const CAT_IDX = {
+    '现金': 0, '债券': 1, '基金': 2, '股市': 3, '黄金': 4, '外汇': 5,
+  };
+
+  /* ================================================================
+     1. 资产配置环形图
+     ================================================================ */
+  function allocationDonut(el, byCategory, total, opts) {
+    if (!global.V5Chart) return;
+    opts = opts || {};
+    const order = opts.order || CAT_ORDER;
+    const data = [];
+    for (const c of order) {
+      const amt = Number(byCategory?.[c] || 0);
+      if (amt > 0) {
+        data.push({
+          name: c,
+          value: Math.round(amt * 100) / 100,
+          __colorIdx: CAT_IDX[c] != null ? CAT_IDX[c] : data.length,
+        });
+      }
+    }
+    if (!data.length) {
+      global.V5Chart.showEmpty(el, opts.empty || '还没有资产记录<br>在资产池里录入金额后这里就有图了');
+      return null;
+    }
+    global.V5Chart.init(el, {
+      tooltip: {
+        trigger: 'item',
+        formatter: (p) => `${p.name}<br/>${money(p.value)} 元（${p.percent}%）`,
+      },
+      legend: {
+        orient: 'vertical', right: 6, top: 'middle',
+        itemWidth: 9, itemHeight: 9, itemGap: 9,
+      },
+      series: [{
+        type: 'pie',
+        radius: ['52%', '78%'],
+        center: ['38%', '50%'],
+        avoidLabelOverlap: true,
+        itemStyle: { borderRadius: 5, borderWidth: 0 },
+        label: { show: false },
+        labelLine: { show: false },
+        emphasis: { scale: true, scaleSize: 5 },
+        data,
+      }],
+    });
+  }
+
+  /* ================================================================
+     2. 月度收支柱状图 + 趋势线
+     ================================================================ */
+  function incomeExpenseBars(el, months, opts) {
+    if (!global.V5Chart) return;
+    const rows = months || [];
+    if (!rows.length) {
+      global.V5Chart.showEmpty(el, opts?.empty || '还没有收支记录');
+    return null;
+    }
+    const labels = rows.map(r => r.month);
+    const inc = rows.map(r => Number(r.income || 0));
+    const exp = rows.map(r => Number(r.expense || 0));
+    const net = rows.map((r, i) => inc[i] - exp[i]);
+
+    global.V5Chart.init(el, {
+      grid: { left: 52, right: 44, top: 26, bottom: 26 },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+      },
+      legend: { data: ['收入', '支出', '净结余'], top: 0, itemGap: 14 },
+      xAxis: {
+        type: 'category',
+        data: labels,
+        axisLabel: { fontSize: 9.5, interval: 0 },
+      },
+      yAxis: [
+        { type: 'value', name: '元', nameTextStyle: { fontSize: 9.5 }, axisLabel: { fontSize: 9.5 } },
+        { type: 'value', name: '净结余', nameTextStyle: { fontSize: 9.5 }, axisLabel: { fontSize: 9.5 }, splitLine: { show: false } },
+      ],
+      series: [
+        { name: '收入', type: 'bar', data: inc, barMaxWidth: 16, itemStyle: { borderRadius: [3, 3, 0, 0] } },
+        { name: '支出', type: 'bar', data: exp, barMaxWidth: 16, itemStyle: { borderRadius: [3, 3, 0, 0] } },
+        {
+          name: '净结余', type: 'line', yAxisIndex: 1, data: net,
+          smooth: .3, symbol: 'circle', symbolSize: 5,
+          lineStyle: { width: 2 },
+        },
+      ],
+    });
+  }
+
+  /* ================================================================
+     3. 净资产累计曲线（面积图）
+     ================================================================ */
+  function netWorthLine(el, points, opts) {
+    if (!global.V5Chart) return;
+    const rows = points || [];
+    if (rows.length < 2) {
+      global.V5Chart.showEmpty(el, opts?.empty || '需要至少两个时间点才能画出曲线');
+    return null;
+    }
+    const labels = rows.map(p => p.date);
+    const vals = rows.map(p => Number(p.value || 0));
+
+    global.V5Chart.init(el, {
+      grid: { left: 62, right: 18, top: 22, bottom: 26 },
+      tooltip: {
+        trigger: 'axis',
+        formatter: (ps) => {
+          const p = ps[0];
+          return `${p.axisValue}<br/>净资产：${money(p.data)} 元`;
+        },
+      },
+      xAxis: { type: 'category', data: labels, boundaryGap: false, axisLabel: { fontSize: 9.5 } },
+      yAxis: {
+        type: 'value', scale: true,
+        axisLabel: { fontSize: 9.5, formatter: (v) => (Math.abs(v) >= 10000 ? (v / 10000).toFixed(0) + '万' : v) },
+      },
+      series: [{
+        type: 'line', data: vals, smooth: .28,
+        symbol: 'none',
+        lineStyle: { width: 2.4 },
+        areaStyle: { opacity: .18 },
+      }],
+    });
+  }
+
+  /* ================================================================
+     4. 预算执行横向条形图
+     ================================================================ */
+  function budgetBars(el, rows, opts) {
+    if (!global.V5Chart) return;
+    const data = (rows || []).filter(r => Number(r.budget || 0) > 0 || Number(r.actual || 0) > 0);
+    if (!data.length) {
+      global.V5Chart.showEmpty(el, opts?.empty || '还没有预算数据');
+    return null;
+    }
+    // 取最大的一个作为坐标轴上限
+    const max = Math.max(...data.map(r => Math.max(Number(r.budget || 0), Number(r.actual || 0)))) || 1;
+
+    global.V5Chart.init(el, {
+      grid: { left: 62, right: 54, top: 16, bottom: 26 },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: (ps) => {
+          const r = data[ps[0].dataIndex];
+          return `${r.category}<br/>预算 ${money(r.budget)} 元<br/>实际 ${money(r.actual)} 元` +
+                 (r.over > 0 ? `<br/><span style="color:#F08A7C">超支 ${money(r.over)} 元</span>` : '');
+        },
+      },
+      legend: { data: ['预算', '实际'], top: 0, itemGap: 14 },
+      xAxis: {
+        type: 'value', max: max * 1.15,
+        axisLabel: { fontSize: 9.5, formatter: (v) => (v >= 10000 ? (v / 10000).toFixed(1) + '万' : v) },
+      },
+      yAxis: {
+        type: 'category',
+        data: data.map(r => r.category).reverse(),
+        axisLabel: { fontSize: 10.5 },
+      },
+      series: [
+        {
+          name: '预算', type: 'bar', barMaxWidth: 9,
+          data: data.map(r => Number(r.budget || 0)).reverse(),
+          itemStyle: { borderRadius: [0, 4, 4, 0], opacity: .5 },
+        },
+        {
+          name: '实际', type: 'bar', barMaxWidth: 9,
+          data: data.map(r => {
+            const v = Number(r.actual || 0);
+            return { value: v, itemStyle: { color: r.over > 0 ? 'var(--ui-err)' : 'var(--ui-accent)' } };
+          }).reverse(),
+          itemStyle: { borderRadius: [0, 4, 4, 0] },
+          label: {
+            show: true, position: 'right', fontSize: 9.5,
+            formatter: (p) => money(p.value),
+          },
+        },
+      ],
+    });
+  }
+
+  /* ================================================================
+     5. 资产再平衡偏离度雷达
+     ================================================================ */
+  function driftRadar(el, rows, opts) {
+    if (!global.V5Chart) return;
+    const data = (rows || []).filter(r => r.category);
+    if (!data.length) {
+      global.V5Chart.showEmpty(el, opts?.empty || '还没有配置数据');
+    return null;
+    }
+    const labels = data.map(r => r.label || r.category);
+    const cur = data.map(r => Number(r.current_pct || 0));
+    const tgt = data.map(r => Number(r.target_pct || 0));
+
+    global.V5Chart.init(el, {
+      tooltip: {
+        trigger: 'item',
+        formatter: (ps) => {
+          const i = ps[0].dataIndex;
+          const r = data[i];
+          return `${r.label || r.category}<br/>当前 ${r.current_pct}%<br/>目标 ${r.target_pct}%` +
+                 `<br/>偏离 ${r.drift > 0 ? '+' : ''}${r.drift}%（${r.action}）`;
+        },
+      },
+      legend: { data: ['当前配置', '目标配比'], top: 0, itemGap: 14 },
+      radar: {
+        indicator: labels.map(l => ({ name: l, max: Math.max(60, ...cur, ...tgt) * 1.15 })),
+        radius: '62%',
+        center: ['50%', '56%'],
+        axisName: { fontSize: 10.5, color: 'var(--ui-text-2)' },
+        splitLine: { lineStyle: { color: 'var(--ui-line)' } },
+        axisLine: { lineStyle: { color: 'var(--ui-line)' } },
+        splitArea: { areaStyle: { color: ['transparent', 'var(--ui-line)'] } },
+      },
+      series: [
+        {
+          name: '当前配置', type: 'radar',
+          data: [{ value: cur, name: '当前配置', symbolSize: 4 }],
+          lineStyle: { width: 2, color: 'var(--ui-err)' },
+          itemStyle: { color: 'var(--ui-err)' },
+          areaStyle: { opacity: .22, color: 'var(--ui-err)' },
+        },
+        {
+          name: '目标配比', type: 'radar',
+          data: [{ value: tgt, name: '目标配比', symbolSize: 4 }],
+          lineStyle: { width: 2, type: 'dashed', color: 'var(--ui-ok)' },
+          itemStyle: { color: 'var(--ui-ok)' },
+          areaStyle: { opacity: .12, color: 'var(--ui-ok)' },
+        },
+      ],
+    });
+  }
+
+  /* ================================================================
+     6. 沉淀计划阶梯（年度目标 vs 实际）
+     ================================================================ */
+  function savingsLadder(el, plan, opts) {
+    if (!global.V5Chart) return;
+    const rows = plan || [];
+    if (!rows.length) {
+      global.V5Chart.showEmpty(el, opts?.empty || '还没有沉淀计划');
+    return null;
+    }
+    const labels = rows.map(r => r.label || r.category);
+    const gap = rows.map(r => Math.abs(Number(r.gap || 0)));
+    const share = rows.map(r => Number(r.share || 0));
+
+    global.V5Chart.init(el, {
+      grid: { left: 54, right: 54, top: 26, bottom: 26 },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+      },
+      legend: { data: ['当前占比', '待补金额'], top: 0, itemGap: 14 },
+      xAxis: { type: 'category', data: labels, axisLabel: { fontSize: 9.5, interval: 0 } },
+      yAxis: [
+        { type: 'value', name: '%', nameTextStyle: { fontSize: 9.5 }, axisLabel: { fontSize: 9.5 } },
+        { type: 'value', name: '元', nameTextStyle: { fontSize: 9.5 }, axisLabel: { fontSize: 9.5, formatter: (v) => (v >= 10000 ? (v / 10000).toFixed(0) + '万' : v) }, splitLine: { show: false } },
+      ],
+      series: [
+        {
+          name: '当前占比', type: 'bar', data: share, barMaxWidth: 20,
+          itemStyle: { borderRadius: [4, 4, 0, 0] },
+          label: { show: true, position: 'top', fontSize: 9.5, formatter: (p) => p.value + '%' },
+        },
+        {
+          name: '待补金额', type: 'line', yAxisIndex: 1, data: gap,
+          smooth: .3, symbol: 'circle', symbolSize: 5, lineStyle: { width: 2 },
+        },
+      ],
+    });
+  }
+
+  /* ---------- 工具 ---------- */
+  function money(n) {
+    const v = Math.round(Number(n || 0));
+    return '¥' + v.toLocaleString('zh-CN');
+  }
+
+  global.V5Fin = {
+    allocationDonut, incomeExpenseBars, netWorthLine,
+    budgetBars, driftRadar, savingsLadder,
+    CAT_ORDER, CAT_IDX, money,
+  };
+})(window);

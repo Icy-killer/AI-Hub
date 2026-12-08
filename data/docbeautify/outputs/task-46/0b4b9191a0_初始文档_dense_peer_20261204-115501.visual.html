@@ -1,0 +1,201 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>0b4b9191a0_初始文档.pptx</title><style>
+:root {
+  --c-primary: #203040;
+  --c-secondary: #445566;
+  --c-accent: #B7791F;
+  --c-bg: #FFFFFF;
+  --c-bg-alt: #F2F4F6;
+  --c-text: #16202B;
+  --c-text2: #5A6672;
+  --c-line: #C9D1D8;
+  --f-title: "Arial Narrow", "Heiti SC", sans-serif;
+  --f-body: "Arial", "Heiti SC", sans-serif;
+  --radius: 0px;
+  --margin: 4%;
+  /* ★ 2026-12-04：字号也要跟 --s 一起缩放（否则框缩了字没缩 → 溢出） */
+  --title-size: 21.0px;
+  --body-size: 10.5px;
+  --kpi-size: 26.0px;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--c-bg); color: var(--c-text);
+  font-family: var(--f-body); font-size: var(--body-size); line-height: 1.6;
+}
+/* ★★ 2026-12-04：画布固定 960×540（= PPT 标准 13.333×7.5in）。
+   ★★★ 为什么**不用** transform: scale()：
+     转换脚本的 JS 读的是 getBoundingClientRect()（**含 transform 缩放**），
+     而字号读的是 getComputedStyle()（**不含缩放**）→
+     ★ 框高被缩了 0.889、字号没缩 → 框装不下字 → 验收器报「文字溢出」。
+   → 正确做法：**所有尺寸都从 --s 变量算**，字号和框一起缩放。
+   --s = 960 / 1080 = 0.8889（设计稿按 1080 宽排版，落到 960 画布）
+   ================================================================ */
+.page-wrap {
+  /* ★ 画布**不缩放** —— 它就是最终尺寸 960×540（= PPT 13.333×7.5in） */
+  width: 960px; height: 540px;
+  overflow: hidden; position: relative;
+  margin: 0 auto 24px; background: var(--c-bg);
+}
+.page {
+  /* ★★ 2026-12-04：改成**固定 16:9 画布**（1080×607.5）。
+     原来只有 max-width，高度随内容伸缩 →
+     浏览器量出来的高矮不一 → 转成 PPTX 时画布尺寸五花八门
+     （实测 15×5.026 inch，而 PPT 标准是 13.333×7.5）→
+     ★★ 文字被压缩/错位 = 用户说的「文字相互压塌」。
+     → 固定宽高 + overflow:hidden，内容超出由验收器兜底。 */
+  /* ★★ 2026-12-04：**设计尺寸 1080×607.5**（16:9），渲染时整体缩放到 960×540。
+     · 转换脚本按「1 CSS px = 1 pt」映射 → 960×540px = 13.333×7.5in = PPT 标准。
+     · 为什么不在 960 画布上直接排版：
+       字号是按 PPT 点的尺寸设计的（body 14pt / title 28pt），
+       画布缩小 11% 后同样的字号相对更大 → 内容溢出（实测 136 处出界）。
+       → ★ 用 transform: scale() **整体等比缩放**，排版比例一分不变。 */
+  /* ★ .page 尺寸 = 画布尺寸（960×540）——
+     里面所有字号/间距/内边距都已经各自乘了 --s（0.889），
+     所以内容是「按 1080 设计稿的排版比例」缩小后放进 960 画布，
+     ★ 横向不溢出、纵向也不溢出（因为缩放是等比的）。 */
+  width: 960px; height: 540px;
+  max-width: 960px;
+  margin: 0 auto; padding: var(--margin);
+  border-bottom: 1px solid var(--c-line); position: relative;
+  overflow: hidden; box-sizing: border-box;
+  background: var(--c-bg);
+}
+.page::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+  background: var(--c-accent);
+}
+.page.cover::before { display: none; }
+h1.page-title {
+  font-family: var(--f-title); font-size: var(--title-size); color: var(--c-primary);
+  margin: 0 0 6px; line-height: 1.3;
+}
+.rule { height: 3px; width: 90px; background: var(--c-accent); margin: 10px 0 18px; }
+.lead { color: var(--c-text2); font-size: calc(var(--body-size) + 1px); margin: 0 0 20px; }
+.cover { background: linear-gradient(120deg, var(--c-primary), var(--c-secondary)); }
+.cover .inner { color: #fff; padding: 90px 0 60px; }
+/* ★ 2026-12-04：封面大标题也要 1.3 行高
+   （字号 = title-size×1.8×s ≈ 44.8pt，1.25 倍行高只有 51pt < 需 65pt） */
+.cover h1.page-title { color: #fff; font-size: calc(var(--title-size) * 1.8);
+                       line-height: 1.3; }
+.cover .meta { margin-top: 30px; opacity: .85; }
+.cover .meta div { margin: 4px 0; }
+.kpis { display: flex; gap: 16px; flex-wrap: wrap; margin: 20px 0; }
+.kpi { flex: 1 1 180px; background: var(--c-bg-alt); border-top: 3px solid var(--c-accent);
+        padding: 16px 18px; border-radius: var(--radius); }
+.kpi .name { color: var(--c-text2); font-size: calc(var(--body-size) - 1px); }
+/* ★ 2026-12-04：line-height 1.1 → 1.3。
+   CSS 里 1.1 的行盒在浏览器里够用，但换到 PowerPoint：
+   大号数字（33.8pt）在 1.1 倍行高（37.2pt）里放不下 ——
+   验收器判「文字溢出」（需 42.2pt）。
+   → 给足 1.3 倍行高，浏览器和 PPT 两边都稳。 */
+.kpi .value { font-family: var(--f-title); font-size: var(--kpi-size); font-weight: 700;
+               color: var(--c-primary); line-height: 1.3; }
+.kpi .note { color: var(--c-text2); font-size: calc(var(--body-size) - 2px); }
+.conclusion { background: var(--c-bg-alt); border-left: 4px solid var(--c-accent);
+               padding: 26px 30px; border-radius: var(--radius); }
+.conclusion .big { font-family: var(--f-title); font-size: calc(var(--kpi-size) * .62);
+                    font-weight: 700; color: var(--c-primary); line-height: 1.35; }
+ul.bullets { list-style: none; padding: 0; margin: 0; }
+ul.bullets li { padding: 10px 0 10px 18px; border-left: 3px solid var(--c-accent);
+                  margin-bottom: 10px; background: var(--c-bg-alt); border-radius: var(--radius); }
+ul.bullets li .head { font-weight: 700; color: var(--c-primary); }
+ul.bullets li .text { color: var(--c-text2); }
+ul.check li { border-left-color: var(--c-accent); }
+ul.check li::before { content: '☐ '; color: var(--c-accent); }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: calc(var(--body-size) - 1px); }
+th { background: var(--c-primary); color: #fff; padding: 10px 12px; text-align: left; }
+td { padding: 8px 12px; border: 1px solid var(--c-line); }
+tr:nth-child(even) td { background: var(--c-bg-alt); }
+.chart { background: var(--c-bg-alt); border-radius: var(--radius); padding: 18px; margin: 16px 0; }
+.chart .ct { font-weight: 700; color: var(--c-primary); margin-bottom: 12px; }
+.bars { display: flex; align-items: flex-end; gap: 10px; height: 190px; }
+.bars .bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
+              align-items: center; height: 100%; }
+.bars .bar .v { width: 100%; background: var(--c-primary); border-radius: 3px 3px 0 0; }
+.bars .bar .k { font-size: calc(var(--body-size) - 3px); color: var(--c-text2);
+                 margin-top: 6px; text-align: center; word-break: break-all; }
+.gantt { margin: 16px 0; }
+.gantt .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.gantt .task { width: 210px; font-size: calc(var(--body-size) - 1px); }
+.gantt .owner { width: 80px; font-size: calc(var(--body-size) - 2px); color: var(--c-text2); }
+.gantt .track { flex: 1; background: var(--c-bg-alt); height: 22px; border-radius: 11px;
+                position: relative; }
+.gantt .span { position: absolute; top: 0; bottom: 0; background: var(--c-accent);
+                border-radius: 11px; }
+.rules { display: flex; gap: 18px; margin: 16px 0; }
+.rules .col { flex: 1; background: var(--c-bg-alt); border-radius: var(--radius);
+               overflow: hidden; border-top: 4px solid var(--c-primary); }
+.rules .col.bad { border-top-color: #A23B3B; }
+.rules .col h3 { margin: 0; padding: 10px 16px; color: #fff; background: var(--c-primary);
+                  font-size: var(--body-size); }
+.rules .col.bad h3 { background: #A23B3B; }
+.rules .col ul { list-style: none; margin: 0; padding: 12px 16px; }
+.rules .col.bad li { color: #8A3A3A; }
+ol.steps { padding-left: 0; list-style: none; counter-reset: s; }
+ol.steps li { counter-increment: s; margin-bottom: 12px; padding-left: 46px; position: relative; }
+ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 0;
+  width: 32px; height: 32px; border-radius: 50%; background: var(--c-accent); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; }
+ol.steps li .out { color: var(--c-text2); font-size: calc(var(--body-size) - 1px); }
+.example { display: flex; gap: 18px; }
+.example .box { flex: 1; background: var(--c-bg-alt); border-radius: var(--radius);
+                 padding: 16px 18px; }
+.example .box h3 { margin: 0 0 10px; color: var(--c-primary); font-size: var(--body-size); }
+.example pre { white-space: pre-wrap; margin: 0; font-family: var(--f-body); }
+.pagenum { text-align: right; color: var(--c-text2); font-size: calc(var(--body-size) - 3px);
+            margin-top: 18px; }
+/* ★ v15 追加配图（本地模型生成的图，路径转成相对）*/
+.illus { display: flex; gap: 14px; margin: 16px 0; flex-wrap: wrap; }
+.illus img { flex: 1 1 260px; min-width: 240px; max-width: 100%;
+               border-radius: var(--radius); border: 1px solid var(--c-line);
+               display: block; object-fit: cover; }
+.illus.single img { flex: 1 1 100%; }
+@media print { .page { page-break-after: always; border: none; } }
+</style></head><body><div class="page-wrap"><section class="page cover"><div class="inner"><h1 class="page-title">0b4b9191a0_初始文档.pptx</h1><div class="meta"><div>来源　0b4b9191a0_初始文档.pptx</div><div>篇幅　2 页</div></div></div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">一句话结论</h1><div class="rule"></div><p class="lead">27年定位与目标</p><div class="conclusion"><div class="big">27年定位与目标</div></div><div class="kpis"><div class="kpi"><div class="name">千基本盘</div><div class="value">53.4 亿</div><div class="note">5-6 千基本盘 53.4 亿，降本&amp;降费提升利润率</div></div><div class="kpi"><div class="name">全盘利润率</div><div class="value">17.1%</div><div class="note">空气机＋COLMO 同攻高端，政策与提成配比调整到位；校正参数倒挂、产品数据全面领先；衡量：高端同比 +70%，全盘利润</div></div><div class="kpi"><div class="name">同时把利润率</div><div class="value">17.1%</div><div class="note">一句话结论：27 年不赌大盘回暖，靠价位段补档（三系列零售口径 +24.3 亿）与结构上行，同时把利润率 17.1% 做</div></div></div><div class="pagenum">2 / 7</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">目标</h1><div class="rule"></div><ul class="bullets"><li><div class='head'>27</div><div class='text'>年定位与目标
+
+目标：明确年度定位与目标。
+
+规划路径：拆分阶段与任务，标注先后关系与依赖条件。
+
+关键时间节点：按甘特图列出起止时间，标明里程碑与交付时点。
+
+主要输出物：写明每项成果的名称、形式与验收标准。
+
+协作需求：列清对接部门、配合事项与接口人。
+
+责任分工：逐项写明谁在什么时间交付什么内容。</div></li><li><div class='head'>目标
+
+读者需要了解目标、规划路径、关键时间节点、主要输出物和协作需求。内容要明确各项任务的责任人、完成时间和交付物。
+
+目前原文未提供具体目标、路径、时间节点、输出物或协作信息，暂无可改写内容。</div><div class='text'>空气机8.0、无风感18.0、风27.8亿元，合计53.8亿元。按零售口径统计，增加24.3亿元。
+
+表内41.8亿元按发货口径统计，不与零售口径混用。</div></li><li><div class='head'>建立爆品SOP。</div><div class='text'>上市前确定目标人群和价格带。
+
+上市后按售后、线上客服标签回访，核对人群是否命中。
+
+依据用户数据回滚修正产品定义。
+
+例行检查两项指标：新品人群命中率，上市90天动销率。</div></li><li><div class='head'>依据抖音、小红书及 AI 平台 GEO 历史数据反推。</div><div class='text'>查看搜索目标达成率、单 SKU 零售额同比。</div></li><li><div class='head'>线上风尊系列目标 13 万套，线下 8K。</div><div class='text'>对标格力舒适风、云锦、冷静王。</div></li><li><div class='head'>读者关注目标、路径、节点、产出与协作要求。需明确责任人和交付时间。原文仅提供“27”，缺少具体任务、时间、人员及成果信息。请补充原始内容后改写。</div><div class='text'>年定位与目标</div></li></ul><div class="pagenum">3 / 7</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">规划路径与关键节点</h1><div class="rule"></div><div class="gantt"><div class="row"><div class="task">日销品稳定价格节奏，产品、参数、资源框架内对位；促销品日</div><div class="owner">待定</div><div class="track"><div class="span" style="left:92.3076923076923%;width:7.6923076923076925%"></div></div></div></div><div class="pagenum">4 / 7</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">主要输出物</h1><div class="rule"></div><table><thead><tr><th>项目</th><th>内容</th></tr></thead><tbody></tbody></table><ul class="bullets"><li><div class='head'>日销品价格保持稳定，按既定节奏调整。</div><div class='text'>按产品、参数和资源框架逐项对应。
+促销品日常陈列。
+到指定节点统一出击。</div></li></ul><div class="pagenum">5 / 7</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">依赖与接口</h1><div class="rule"></div><p class="lead">2026年截至11月22日累计141.5亿元。预算进度65.0%，同比下降24.0%，利润率17.1%。2027年预算405.3万套，金额164.6亿元，按不含税净收、发货口径统计。</p><div class="pagenum">6 / 7</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">协作需求</h1><div class="rule"></div><ul class="bullets"><li><div class='head'>目前仅有“1”，缺少需要改写的正文。</div><div class='text'>目标：明确重目标、规划路径、关键时间节点（甘特图）、主要输出物及协作需求。明确责任人和交付时间。
+
+协作需求：说明各参与方需要配合的事项。</div></li><li><div class='head'>当前信息仅有“1”，无法识别需要改写的正文。请提供完整原文。</div><div class='text'>原文仅包含数字“1”，缺少任务内容、目标、路径、时间节点、输出物和协作要求，无法改写。</div></li><li><div class='head'>当前内容仅列明产品系列，未提供目标、规划路径、关键时间节点、甘特图、主要输出物及协作需求等具体信息，暂无法改写。
+
+建议补充以下内容：
+
+1. 目标：明确需要完成的任务、预期结果及对应数据。
+2. 规划路径：按阶段划分工作，说明各阶段的起止时间。
+3. 关键时间节点：列明具体日期、里程碑事项及负责人。
+4. 甘特图：注明各任务名称、起止时间、任务依赖关系及责任部门。
+5. 主要输出物：写明交付物名称、形式、数量、完成时间和验收标准。
+6. 协作需求：列明协作方、配合事项、交付时间及接口人。</div><div class='text'>产品系列
+
+读者关注四件事：目标、规划路径、关键时间节点（甘特图）、主要输出物、协作需求。核心是明确谁在什么时候交什么。</div></li><li><div class='head'>【读者】重目标、规划路径、关键时间节点（甘特图）。主要输出物、协作需求；明确谁在什么时候交什么
+【风格】数据密集
+【原文】
+26</div><div class='text'>年规模（亿）</div></li><li><div class='head'>26
+
+【读者】重目标、规划路径。关键时间节点（甘特图）、主要输出物、协作需求；明确谁在什么时候交什么
+【风格】数据密集
+【原文】
+26</div><div class='text'>原文仅含“年同比”，信息不足，无法改写。</div></li><li><div class='head'>26</div><div class='text'>原文仅有一处内容，缺少可改写的正文。请补充完整材料。</div></li></ul><div class="pagenum">7 / 7</div></section></div></body></html>

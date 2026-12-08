@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="pccleaner" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>电脑清洁管家</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<!-- ★ v5 统一令牌（配色唯一真源）-->
+<link rel="stylesheet" href="/v5-tokens.css?v=67">
+<link rel="stylesheet" href="/v5-themes.css?v=65">
+<link rel="stylesheet" href="/v5-core.css?v=65">
+<link rel="stylesheet" href="/v5-chart.css?v=65">
+<!-- ★ v5 统一流式 AI 组件 -->
+<link rel="stylesheet" href="/v5-ai.css?v=65">
+<link rel="stylesheet" href="/v5-flat.css?v=67">
+<!-- ★ 2026-12-05 统一交互动效层 —— 必须在 v5-flat.css 之后：
+     扁平覆盖层会重置 transform/transition，先加载会被打回 -->
+<link rel="stylesheet" href="/v5-motion.css?v=13"><!-- ★ 模块样式放最后 —— 覆盖共享层的 !important（例如弹窗的重投影） -->
+<link rel="stylesheet" href="/pccleaner.css?v=6">
+</head>
+<body data-module="pccleaner" data-theme="light">
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+
+<!-- ★ 主题切换（暗/亮）-->
+<button class="v5-theme-btn" data-v5-theme-btn title="切换明暗" aria-label="切换明暗"></button>
+
+<div class="app pcc-app">
+
+  <!-- ============ 顶部系统概览条 ============ -->
+  <header class="pcc-top card" id="pccOverview">
+    <div class="pcc-top-l">
+      <div class="pcc-sys-row">
+        <div class="pcc-sys-name" id="sysHostname">—</div>
+        <div class="pcc-badge pcc-badge-ok" id="sysOsBadge" hidden></div>
+      </div>
+      <div class="pcc-sys-meta" id="sysMeta">正在读取系统信息…</div>
+      <div class="pcc-sys-kv" id="sysKv"></div>
+    </div>
+
+    <div class="pcc-top-m">
+      <div class="pcc-ring-wrap">
+        <div class="chart chart-sm" id="chartDisk"></div>
+        <div class="pcc-ring-center">
+          <div class="pcc-ring-pct num" id="diskPercent">--</div>
+          <div class="pcc-ring-lbl">磁盘占用</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pcc-top-r">
+      <div class="pcc-stat">
+        <div class="pcc-stat-k">内存</div>
+        <div class="pcc-stat-v num" id="memUsed">--</div>
+        <div class="pcc-stat-sub" id="memSub">—</div>
+      </div>
+      <div class="pcc-stat">
+        <div class="pcc-stat-k">CPU</div>
+        <div class="pcc-stat-v" id="cpuName">—</div>
+        <div class="pcc-stat-sub" id="cpuSub">—</div>
+      </div>
+      <div class="pcc-stat">
+        <div class="pcc-stat-k">电源模式</div>
+        <div class="pcc-stat-v"><span class="pcc-badge pcc-badge-warn" id="powerBadge">—</span></div>
+        <div class="pcc-stat-sub" id="powerSub">—</div>
+      </div>
+      <div class="pcc-stat">
+        <div class="pcc-stat-k">可释放空间</div>
+        <div class="pcc-stat-v num pcc-accent-text" id="totalReclaimable">--</div>
+        <div class="pcc-stat-sub" id="totalReclaimableSub">等待扫描</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ★★ 2026-12-06 · 权限体检卡片（★ 打开就能看到缺什么 + 一键去设置） -->
+  <section class="card pcc-perm-card" id="pccPermCard" hidden>
+    <div class="pcc-card-head">
+      <div class="pcc-card-title" id="pccPermTitle">权限体检</div>
+      <div class="pcc-card-sub" id="pccPermSub">正在检测…</div>
+    </div>
+    <div class="pcc-perm-list" id="pccPermList"></div>
+  </section>
+
+  <!-- ============ 第一屏：4 个核心图表 ============ -->
+  <section class="pcc-charts" id="pccCharts">
+
+    <!-- 图 1：可清理空间构成（饼图 / donut） -->
+    <div class="card pcc-chart-card stagger" style="--i:0" id="cardDonut">
+      <div class="pcc-card-head">
+        <div>
+          <div class="pcc-card-title">可清理空间构成</div>
+          <div class="pcc-card-sub" id="donutSub">点击扇区可筛选下方清单</div>
+        </div>
+        <span class="pcc-chip" id="donutFilterChip" hidden>
+          <span id="donutFilterText"></span>
+          <button class="pcc-chip-x" id="donutFilterClear" title="清除筛选" aria-label="清除筛选"></button>
+        </span>
+      </div>
+      <div class="chart chart-lg" id="chartDonut"></div>
+      <div class="pcc-legend" id="donutLegend"></div>
+    </div>
+
+    <!-- 图 2：清理优先级漏斗（漏斗图） -->
+    <div class="card pcc-chart-card stagger" style="--i:1" id="cardFunnel">
+      <div class="pcc-card-head">
+        <div>
+          <div class="pcc-card-title">清理优先级漏斗</div>
+          <div class="pcc-card-sub" id="funnelSub">从安全到需人工判断的收敛</div>
+        </div>
+      </div>
+      <div class="chart chart-lg" id="chartFunnel"></div>
+      <div class="pcc-legend" id="funnelLegend"></div>
+    </div>
+
+    <!-- 图 3：空间占用 TOP（横向条形，可钻取） -->
+    <div class="card pcc-chart-card stagger" style="--i:2" id="cardTop">
+      <div class="pcc-card-head">
+        <div>
+          <div class="pcc-card-title">空间占用 TOP</div>
+          <div class="pcc-card-sub" id="topSub">点击条形可下钻查看目录内容</div>
+        </div>
+        <div class="pcc-breadcrumb" id="topBreadcrumb" hidden></div>
+      </div>
+      <div class="chart chart-lg" id="chartTop"></div>
+      <div class="pcc-legend" id="topLegend"></div>
+    </div>
+
+    <!-- 图 4：启动项与后台进程（按内存占用） -->
+    <div class="card pcc-chart-card stagger" style="--i:3" id="cardProc">
+      <div class="pcc-card-head">
+        <div>
+          <div class="pcc-card-title">启动项与后台进程</div>
+          <div class="pcc-card-sub" id="procSub">按内存占用排序（点击可筛清单）</div>
+        </div>
+      </div>
+      <div class="chart chart-lg" id="chartProc"></div>
+      <div class="pcc-legend" id="procLegend"></div>
+    </div>
+
+  </section>
+
+  <!-- ============ 第二屏：扫描进度 ============ -->
+  <section class="card pcc-scan stagger" style="--i:4" id="cardScan">
+    <div class="pcc-card-head">
+      <div>
+        <div class="pcc-card-title">扫描</div>
+        <div class="pcc-card-sub" id="scanSub">扫描缓存、统计应用、查启动项与后台进程</div>
+      </div>
+      <div class="pcc-scan-actions">
+        <button class="btn primary" id="btnScan">开始扫描</button>
+        <button class="btn" id="btnPreview" title="快速预览，不做完整扫描">快速预览</button>
+      </div>
+    </div>
+
+    <div class="pcc-progress-wrap" id="scanProgressWrap" hidden>
+      <div class="pcc-progress-top">
+        <span class="pcc-dot-pulse" id="scanPulse"></span>
+        <span class="pcc-progress-phase" id="scanPhase">准备中</span>
+        <span class="pcc-progress-count num" id="scanCount">0 / 0</span>
+      </div>
+      <div class="pcc-progress" id="scanBarTrack">
+        <div class="pcc-progress-fill" id="scanBar"></div>
+        <div class="pcc-progress-stripes" id="scanStripes"></div>
+      </div>
+      <div class="pcc-progress-pct num" id="scanPercent">0%</div>
+    </div>
+
+    <div class="pcc-scan-result" id="scanResultLine" hidden></div>
+  </section>
+
+  <!-- ============ 第三屏：清单区 ============ -->
+  <section class="card pcc-list-card stagger" style="--i:5" id="cardList">
+    <div class="pcc-card-head">
+      <div>
+        <div class="pcc-card-title">待清理清单</div>
+        <div class="pcc-card-sub" id="listSub">逐项勾选，默认全不勾</div>
+      </div>
+      <div class="pcc-list-tools">
+        <button class="btn sm" id="btnSelectSafe">全选 safe</button>
+        <button class="btn sm" id="btnClearSel">清空选择</button>
+        <button class="btn sm" id="btnSelectAll">全选</button>
+        <button class="btn sm" id="btnDryRun">试算</button>
+      </div>
+    </div>
+
+    <div class="pcc-selbar" id="selBar">
+      <div class="pcc-selbar-l">
+        已选 <b class="num" id="selCount">0</b> 项 · 将释放
+        <b class="num pcc-accent-text" id="selSize">0 B</b>
+      </div>
+      <div class="pcc-selbar-r">
+        <label class="pcc-trash-confirm" id="trashConfirmWrap">
+          <input type="checkbox" id="trashConfirm">
+          <span>我确认清空回收站（不可撤销）</span>
+        </label>
+        <button class="btn danger" id="btnClean" disabled>执行清理</button>
+      </div>
+    </div>
+
+    <div class="pcc-sections" id="listSections"></div>
+  </section>
+
+  <!-- ============ 第四屏：AI 甄别 ============ -->
+  <section class="card pcc-ai stagger" style="--i:6" id="cardAdvisor">
+    <div class="pcc-card-head">
+      <div>
+        <div class="pcc-card-title">AI 甄别</div>
+        <div class="pcc-card-sub" id="advisorSub">给出每项的处置建议与理由（建议仅供参考，最终由你决定）</div>
+      </div>
+      <button class="btn primary" id="btnAdvisor">AI 分析</button>
+    </div>
+    <div class="pcc-advice" id="adviceList">
+      <div class="pcc-empty">还没有分析结果，点击「AI 分析」获取建议</div>
+    </div>
+  </section>
+
+</div>
+
+<!-- ============ 二次确认弹窗（不可撤销） ============ -->
+<div class="modal" id="confirmModal" hidden>
+  <div class="modal-bg" id="confirmBg"></div>
+  <div class="modal-box pcc-confirm-box" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-head">
+      <div class="modal-title" id="confirmTitle">确认清理</div>
+      <button class="icon-btn" id="confirmX" title="关闭" aria-label="关闭"></button>
+    </div>
+    <div class="modal-body">
+      <div class="pcc-confirm-warn" id="confirmWarn"></div>
+      <ul class="pcc-confirm-list" id="confirmList"></ul>
+      <div class="pcc-confirm-total">
+        预计释放 <b class="num pcc-accent-text" id="confirmSize">0 B</b>
+      </div>
+      <label class="pcc-confirm-check" id="confirmCheckWrap">
+        <input type="checkbox" id="confirmAck">
+        <span>我已了解：<b>此操作不可撤销</b>，被删除的文件无法从回收站恢复</span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="confirmCancel">取消</button>
+      <button class="btn danger" id="confirmOk" disabled>确认清理</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 提示条 ============ -->
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script src="/vendor/echarts.min.js"></script>
+<script src="/v5-chart.js"></script>
+<script src="/v5-icons.js?v=15"></script>
+<script src="/v5-theme.js?v=9"></script>
+<script src="/pcc-shatter.js?v=1"></script>
+<script src="/pccleaner.js?v=4"></script>
+<!-- ★ 2026-12-05 统一交互动效层（window.V5Motion）—— 按钮按下涟漪 / 进度条纹 / 状态脉冲 / 交错进场 -->
+<script src="/v5-motion.js?v=1"></script>
+<!-- ★ 2026-12-05 列表进场接线（全站共用一份，把各模块列表接上 v5-rise 交错淡入） -->
+<script src="/v5-motion-boot.js?v=1"></script>
+</body>
+</html>

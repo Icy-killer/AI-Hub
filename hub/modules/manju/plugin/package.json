@@ -1,0 +1,31 @@
+{
+  "name": "@local/ai-comic-drama",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI 漫剧本地流水线：主题 → 剧本 → 分镜 → 关键帧 → 视频 → 竖屏/横屏成片，全程本地零付费 API。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "skills"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}

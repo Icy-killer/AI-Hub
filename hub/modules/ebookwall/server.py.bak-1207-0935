@@ -1,0 +1,305 @@
+"""E书与壁纸下载中心 · 服务入口。
+
+端口 8928。
+
+**四块内容**
+----------
+1. **搜索** —— EPUB / 壁纸 / 图片三类，来自**合法公开源**（Gutenberg、
+   Standard Ebooks、NASA 图片库…）。★ 每条结果都带**许可信息**。
+2. **下载队列** —— 后台线程下载，实时进度 / 速度 / 状态，可暂停 / 取消 / 重试。
+3. **已下载库** —— 缩略图网格 + ★ 初级安全评级 + EPUB 目录预览。
+4. **环境 / 来源** —— 各源是否可用、是否需要 API key、限流与配额提示。
+
+★★ 诚实性红线：
+   - **不接入盗版源**（Anna's Archive / Library Genesis / Z-Library 下载接口）
+   - **需要 API key 的源如实标注「需要 key」**并给申请链接
+   - **安全判断是「初级静态检查」**，不是杀毒软件；环境里没 clamav/yara
+     就如实说明只做了静态检查
+   - **绝不执行**下载内容；**绝不伪造**下载成功（源不可达就如实报）
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from fastapi import Body, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+
+from hub.modules.ebookwall import downloader as DL
+from hub.modules.ebookwall import library as LIB
+from hub.modules.ebookwall import paths as P
+from hub.modules.ebookwall import safety as SAFE
+from hub.modules.ebookwall import sources as SRC
+
+APP_NAME = "E书与壁纸下载中心"
+VERSION = "v1.0"
+
+HERE = Path(__file__).resolve().parent
+WEB_DIR = HERE / "web"
+
+app = FastAPI(title=APP_NAME, version=VERSION)
+
+
+# ================================================================
+# 健康检查
+# ================================================================
+@app.get("/health")
+def health() -> dict[str, Any]:
+    """工作台探活。"""
+    return {
+        "ok": True,
+        "app": APP_NAME,
+        "version": VERSION,
+        "port": P.DEFAULT_PORT,
+        "data_dir": str(P.data_dir()),
+    }
+
+
+@app.get("/")
+def index() -> Any:
+    """前端首页。"""
+    f = WEB_DIR / "index.html"
+    if not f.is_file():
+        return HTMLResponse("<h1>前端文件缺失</h1>", status_code=500)
+    return FileResponse(str(f))
+
+
+# ================================================================
+# 搜索
+# ================================================================
+@app.get("/api/search")
+def api_search(q: str = Query("", description="关键词"),
+               kind: str = Query("epub", description="epub / image"),
+               sources: str = Query("", description="来源 id，逗号分隔"),
+               limit: int = Query(30, ge=1, le=100)) -> dict[str, Any]:
+    """跨来源搜索。★ 不可达的源会如实出现在 ``errors`` 里。"""
+    src_list = [s.strip() for s in sources.split(",") if s.strip()]
+    return SRC.search(q, kind=kind, sources=src_list or None, limit=limit)
+
+
+@app.get("/api/sources")
+def api_sources() -> dict[str, Any]:
+    """各来源的状态（是否可用 / 是否需要 key / 限流说明）。"""
+    return {
+        "sources": SRC.source_status(),
+        "limits": {
+            "epub_max_mb": P.MAX_EPUB_MB,
+            "image_max_mb": P.MAX_IMAGE_MB,
+            "zip_bomb_ratio": P.ZIP_BOMB_RATIO,
+            "zip_max_uncompressed_mb": P.ZIP_MAX_UNCOMPRESSED_MB,
+            "zip_max_entries": P.ZIP_MAX_ENTRIES,
+        },
+        "scanners": SAFE.external_scanners(),
+        "scanner_note": (
+            "本模块只做**静态检查**（magic bytes / 压缩炸弹 / 路径穿越 / "
+            "脚本条目 / 超大文件 / 许可缺失），"
+            + ("环境里有 " + ", ".join(SAFE.external_scanners())
+               + "，但本模块未调用外部扫描器 —— 结果仍属初级判断。"
+               if SAFE.external_scanners()
+               else "环境里没有 clamav / yara —— **这不是杀毒结果**。")
+        ),
+        "data_dir": str(P.data_dir()),
+    }
+
+
+# ================================================================
+# 下载队列
+# ================================================================
+@app.get("/api/downloads")
+def api_downloads() -> dict[str, Any]:
+    """下载队列快照。"""
+    return {"tasks": DL.QUEUE.list()}
+
+
+@app.post("/api/downloads")
+def api_add_download(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """加入下载队列。请求体就是一条搜索结果（含 ``download_url``）。"""
+    url = str(payload.get("download_url") or payload.get("url") or "").strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="缺少 download_url")
+    # ★ 只允许 http/https
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="只支持 http/https 地址")
+    item = {
+        "id": payload.get("id", ""),
+        "source": payload.get("source", ""),
+        "source_name": payload.get("source_name", ""),
+        "kind": payload.get("kind", "epub"),
+        "title": payload.get("title") or "未命名",
+        "authors": payload.get("authors", ""),
+        "language": payload.get("language", ""),
+        "url": payload.get("url", ""),
+        "license": payload.get("license", ""),
+        "license_url": payload.get("license_url", ""),
+        "thumb": payload.get("thumb", ""),
+        "download_url": url,
+        "size": payload.get("size", 0),
+        "meta": payload.get("meta") or {},
+    }
+    task = DL.QUEUE.add(item)
+    return {"ok": True, "task": task.to_dict()}
+
+
+@app.post("/api/downloads/{task_id}/{action}")
+def api_download_action(task_id: str, action: str) -> dict[str, Any]:
+    """队列操作：``pause`` / ``resume`` / ``cancel`` / ``retry``。"""
+    fn = {"pause": DL.QUEUE.pause, "resume": DL.QUEUE.resume,
+          "cancel": DL.QUEUE.cancel, "retry": DL.QUEUE.retry}.get(action)
+    if not fn:
+        raise HTTPException(status_code=400, detail=f"未知操作：{action}")
+    if not DL.QUEUE.get(task_id):
+        raise HTTPException(status_code=404, detail="任务不存在")
+    ok = fn(task_id)
+    task = DL.QUEUE.get(task_id)
+    return {"ok": ok, "task": task.to_dict() if task else None}
+
+
+@app.post("/api/downloads/{task_id}/remove")
+def api_download_remove(task_id: str) -> dict[str, Any]:
+    """把任务从队列里移除（不动已下载的文件）。"""
+    if not DL.QUEUE.remove(task_id):
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return {"ok": True}
+
+
+# ================================================================
+# 已下载库
+# ================================================================
+@app.get("/api/library")
+def api_library() -> dict[str, Any]:
+    """已下载库 + 安全评级。"""
+    items = LIB.library_with_safety()
+    return {
+        "items": items,
+        "total": len(items),
+        "epub_count": sum(1 for i in items if i["kind"] == "epub"),
+        "image_count": sum(1 for i in items if i["kind"] == "image"),
+        "data_dir": str(P.data_dir()),
+        "epub_dir": str(P.epub_dir()),
+        "image_dir": str(P.image_dir()),
+    }
+
+
+@app.get("/api/library/epub-toc")
+def api_epub_toc(path: str = Query(..., description="EPUB 绝对路径")) -> dict[str, Any]:
+    """★ EPUB 目录预览（解析 OPF / spine / nav / ncx）。"""
+    p = Path(path).expanduser()
+    try:
+        p.resolve().relative_to(P.data_dir().resolve())
+    except (ValueError, OSError):
+        raise HTTPException(status_code=400, detail="只能读取 ebookwall 数据目录下的文件")
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在")
+    return LIB.parse_epub(p)
+
+
+@app.post("/api/library/delete")
+def api_library_delete(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """从库里删除一个文件。"""
+    path = str(payload.get("path") or "")
+    if not path:
+        raise HTTPException(status_code=400, detail="缺少 path")
+    ok, err = LIB.delete_item(path)
+    if not ok:
+        raise HTTPException(status_code=400, detail=err)
+    return {"ok": True}
+
+
+@app.post("/api/library/reveal")
+def api_library_reveal(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """在文件管理器里打开所在文件夹。"""
+    path = str(payload.get("path") or "")
+    if not path:
+        raise HTTPException(status_code=400, detail="缺少 path")
+    ok, info = LIB.reveal_folder(path)
+    if not ok:
+        raise HTTPException(status_code=400, detail=info)
+    return {"ok": True, "folder": info}
+
+
+# ================================================================
+# 安全检查（可对任意文件单独跑一次）
+# ================================================================
+@app.post("/api/safety/check")
+def api_safety_check(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """对一个已下载文件重新跑一次初级安全检查。"""
+    path = str(payload.get("path") or "")
+    if not path:
+        raise HTTPException(status_code=400, detail="缺少 path")
+    p = Path(path).expanduser()
+    try:
+        p.resolve().relative_to(P.data_dir().resolve())
+    except (ValueError, OSError):
+        raise HTTPException(status_code=400, detail="只能检查 ebookwall 数据目录下的文件")
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="文件不存在")
+    kind = str(payload.get("kind") or ("epub" if p.suffix.lower() == ".epub"
+                                       else "image"))
+    lic = str(payload.get("license") or "")
+    return SAFE.assess_file(p, kind=kind, license_info=lic)
+
+
+@app.post("/api/safety/preview")
+def api_safety_preview(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """★ 下载**前**的预判（只看来源声明）。"""
+    kind = str(payload.get("kind") or "epub")
+    return SAFE.assess_preview(
+        str(payload.get("magic") or ""), kind=kind,
+        size=int(payload.get("size") or 0),
+        license_info=str(payload.get("license") or ""))
+
+
+# ================================================================
+# 静态资源
+# ================================================================
+@app.get("/v5-{name}.js")
+@app.get("/v5-{name}.css")
+def shared_asset(name: str, request: Request) -> Any:
+    """共享层资源（图标 / 主题 / 令牌）。★ 只允许纯文件名，防目录穿越。"""
+    if "/" in name or "\\" in name or name.startswith("."):
+        raise HTTPException(status_code=404, detail="共享资源不存在")
+    raw_path = request.url.path
+    suffix = ".js" if raw_path.endswith(".js") else ".css"
+    fname = f"v5-{name}{suffix}"
+    src = WEB_DIR / fname
+    if src.is_file():
+        return FileResponse(str(src))
+    raise HTTPException(status_code=404, detail=f"共享资源不存在：{fname}")
+
+
+if WEB_DIR.is_dir():
+    # ★ mount 必须放在所有 API 路由之后
+    app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
+
+
+# ================================================================
+# 入口
+# ================================================================
+def main() -> None:
+    ap = argparse.ArgumentParser(description="E书与壁纸下载中心服务")
+    ap.add_argument("--port", type=int, default=P.DEFAULT_PORT)
+    ap.add_argument("--host", default="127.0.0.1")
+    args = ap.parse_args()
+
+    import uvicorn
+    P.ensure_dirs()
+    print("=" * 62)
+    print(f"  {APP_NAME} · 本地服务已启动")
+    print(f"  本机访问:    http://{args.host}:{args.port}")
+    print(f"  保存目录:    {P.data_dir()}")
+    print(f"  大小上限:    EPUB {P.MAX_EPUB_MB}MB / 图片 {P.MAX_IMAGE_MB}MB")
+    print(f"  安全检查:    静态检查（magic bytes / 压缩炸弹 / 路径穿越 / "
+          f"脚本条目 / 超大文件）")
+    print(f"  外部扫描器:  {', '.join(SAFE.external_scanners()) or '无（仅静态检查）'}")
+    print("=" * 62)
+    sys.stdout.flush()
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

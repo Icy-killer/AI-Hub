@@ -1,0 +1,251 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>27 年增长规划：柜机与大挂</title><style>
+:root {
+  --c-primary: #5C4A3D;
+  --c-secondary: #8C6F5B;
+  --c-accent: #D98E63;
+  --c-bg: #FBF7F0;
+  --c-bg-alt: #F3EADD;
+  --c-text: #3A322C;
+  --c-text2: #7A6A5C;
+  --c-line: #E0D4C2;
+  --f-title: "Avenir", "PingFang SC", sans-serif;
+  --f-body: "Avenir", "PingFang SC", sans-serif;
+  --radius: 15px;
+  --margin: 7%;
+  /* ★ 2026-12-04：字号也要跟 --s 一起缩放（否则框缩了字没缩 → 溢出） */
+  --title-size: 25px;
+  --body-size: 13.0px;
+  --kpi-size: 33px;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--c-bg); color: var(--c-text);
+  font-family: var(--f-body); font-size: var(--body-size); line-height: 1.6;
+}
+/* ★★ 2026-12-04：画布固定 960×540（= PPT 标准 13.333×7.5in）。
+   ★★★ 为什么**不用** transform: scale()：
+     转换脚本的 JS 读的是 getBoundingClientRect()（**含 transform 缩放**），
+     而字号读的是 getComputedStyle()（**不含缩放**）→
+     ★ 框高被缩了 0.889、字号没缩 → 框装不下字 → 验收器报「文字溢出」。
+   → 正确做法：**所有尺寸都从 --s 变量算**，字号和框一起缩放。
+   --s = 960 / 1080 = 0.8889（设计稿按 1080 宽排版，落到 960 画布）
+   ================================================================ */
+.page-wrap {
+  /* ★ 画布**不缩放** —— 它就是最终尺寸 960×540（= PPT 13.333×7.5in） */
+  width: 960px; height: 540px;
+  overflow: hidden; position: relative;
+  margin: 0 auto 24px; background: var(--c-bg);
+}
+.page {
+  /* ★★ 2026-12-04：改成**固定 16:9 画布**（1080×607.5）。
+     原来只有 max-width，高度随内容伸缩 →
+     浏览器量出来的高矮不一 → 转成 PPTX 时画布尺寸五花八门
+     （实测 15×5.026 inch，而 PPT 标准是 13.333×7.5）→
+     ★★ 文字被压缩/错位 = 用户说的「文字相互压塌」。
+     → 固定宽高 + overflow:hidden，内容超出由验收器兜底。 */
+  /* ★★ 2026-12-04：**设计尺寸 1080×607.5**（16:9），渲染时整体缩放到 960×540。
+     · 转换脚本按「1 CSS px = 1 pt」映射 → 960×540px = 13.333×7.5in = PPT 标准。
+     · 为什么不在 960 画布上直接排版：
+       字号是按 PPT 点的尺寸设计的（body 14pt / title 28pt），
+       画布缩小 11% 后同样的字号相对更大 → 内容溢出（实测 136 处出界）。
+       → ★ 用 transform: scale() **整体等比缩放**，排版比例一分不变。 */
+  /* ★ .page 尺寸 = 画布尺寸（960×540）——
+     里面所有字号/间距/内边距都已经各自乘了 --s（0.889），
+     所以内容是「按 1080 设计稿的排版比例」缩小后放进 960 画布，
+     ★ 横向不溢出、纵向也不溢出（因为缩放是等比的）。 */
+  width: 960px; height: 540px;
+  max-width: 960px;
+  margin: 0 auto; padding: var(--margin);
+  border-bottom: 1px solid var(--c-line); position: relative;
+  overflow: hidden; box-sizing: border-box;
+  background: var(--c-bg);
+}
+.page::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+  background: var(--c-accent);
+}
+.page.cover::before { display: none; }
+h1.page-title {
+  font-family: var(--f-title); font-size: var(--title-size); color: var(--c-primary);
+  margin: 0 0 6px; line-height: 1.3;
+}
+.rule { height: 3px; width: 90px; background: var(--c-accent); margin: 10px 0 18px; }
+.lead { color: var(--c-text2); font-size: calc(var(--body-size) + 1px); margin: 0 0 20px; }
+.cover { background: linear-gradient(120deg, var(--c-primary), var(--c-secondary)); }
+.cover .inner { color: #fff; padding: 90px 0 60px; }
+/* ★ 2026-12-04：封面大标题也要 1.3 行高
+   （字号 = title-size×1.8×s ≈ 44.8pt，1.25 倍行高只有 51pt < 需 65pt） */
+.cover h1.page-title { color: #fff; font-size: calc(var(--title-size) * 1.8);
+                       line-height: 1.3; }
+.cover .meta { margin-top: 30px; opacity: .85; }
+.cover .meta div { margin: 4px 0; }
+.kpis { display: flex; gap: 16px; flex-wrap: wrap; margin: 20px 0; }
+.kpi { flex: 1 1 180px; background: var(--c-bg-alt); border-top: 3px solid var(--c-accent);
+        padding: 16px 18px; border-radius: var(--radius); }
+.kpi .name { color: var(--c-text2); font-size: calc(var(--body-size) - 1px); }
+/* ★ 2026-12-04：line-height 1.1 → 1.3。
+   CSS 里 1.1 的行盒在浏览器里够用，但换到 PowerPoint：
+   大号数字（33.8pt）在 1.1 倍行高（37.2pt）里放不下 ——
+   验收器判「文字溢出」（需 42.2pt）。
+   → 给足 1.3 倍行高，浏览器和 PPT 两边都稳。 */
+.kpi .value { font-family: var(--f-title); font-size: var(--kpi-size); font-weight: 700;
+               color: var(--c-primary); line-height: 1.3; }
+.kpi .note { color: var(--c-text2); font-size: calc(var(--body-size) - 2px); }
+.conclusion { background: var(--c-bg-alt); border-left: 4px solid var(--c-accent);
+               padding: 26px 30px; border-radius: var(--radius); }
+.conclusion .big { font-family: var(--f-title); font-size: calc(var(--kpi-size) * .62);
+                    font-weight: 700; color: var(--c-primary); line-height: 1.35; }
+ul.bullets { list-style: none; padding: 0; margin: 0; }
+ul.bullets li { padding: 10px 0 10px 18px; border-left: 3px solid var(--c-accent);
+                  margin-bottom: 10px; background: var(--c-bg-alt); border-radius: var(--radius); }
+ul.bullets li .head { font-weight: 700; color: var(--c-primary); }
+ul.bullets li .text { color: var(--c-text2); }
+ul.check li { border-left-color: var(--c-accent); }
+ul.check li::before { content: '☐ '; color: var(--c-accent); }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: calc(var(--body-size) - 1px); }
+th { background: var(--c-primary); color: #fff; padding: 10px 12px; text-align: left; }
+td { padding: 8px 12px; border: 1px solid var(--c-line); }
+tr:nth-child(even) td { background: var(--c-bg-alt); }
+.chart { background: var(--c-bg-alt); border-radius: var(--radius); padding: 18px; margin: 16px 0; }
+.chart .ct { font-weight: 700; color: var(--c-primary); margin-bottom: 12px; }
+.bars { display: flex; align-items: flex-end; gap: 10px; height: 190px; }
+.bars .bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
+              align-items: center; height: 100%; }
+.bars .bar .v { width: 100%; background: var(--c-primary); border-radius: 3px 3px 0 0; }
+.bars .bar .k { font-size: calc(var(--body-size) - 3px); color: var(--c-text2);
+                 margin-top: 6px; text-align: center; word-break: break-all; }
+.gantt { margin: 16px 0; }
+.gantt .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.gantt .task { width: 210px; font-size: calc(var(--body-size) - 1px); }
+.gantt .owner { width: 80px; font-size: calc(var(--body-size) - 2px); color: var(--c-text2); }
+.gantt .track { flex: 1; background: var(--c-bg-alt); height: 22px; border-radius: 11px;
+                position: relative; }
+.gantt .span { position: absolute; top: 0; bottom: 0; background: var(--c-accent);
+                border-radius: 11px; }
+.rules { display: flex; gap: 18px; margin: 16px 0; }
+.rules .col { flex: 1; background: var(--c-bg-alt); border-radius: var(--radius);
+               overflow: hidden; border-top: 4px solid var(--c-primary); }
+.rules .col.bad { border-top-color: #A23B3B; }
+.rules .col h3 { margin: 0; padding: 10px 16px; color: #fff; background: var(--c-primary);
+                  font-size: var(--body-size); }
+.rules .col.bad h3 { background: #A23B3B; }
+.rules .col ul { list-style: none; margin: 0; padding: 12px 16px; }
+.rules .col.bad li { color: #8A3A3A; }
+ol.steps { padding-left: 0; list-style: none; counter-reset: s; }
+ol.steps li { counter-increment: s; margin-bottom: 12px; padding-left: 46px; position: relative; }
+ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 0;
+  width: 32px; height: 32px; border-radius: 50%; background: var(--c-accent); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; }
+ol.steps li .out { color: var(--c-text2); font-size: calc(var(--body-size) - 1px); }
+.example { display: flex; gap: 18px; }
+.example .box { flex: 1; background: var(--c-bg-alt); border-radius: var(--radius);
+                 padding: 16px 18px; }
+.example .box h3 { margin: 0 0 10px; color: var(--c-primary); font-size: var(--body-size); }
+.example pre { white-space: pre-wrap; margin: 0; font-family: var(--f-body); }
+.pagenum { text-align: right; color: var(--c-text2); font-size: calc(var(--body-size) - 3px);
+            margin-top: 18px; }
+/* ★ v15 追加配图（本地模型生成的图，路径转成相对）*/
+.illus { display: flex; gap: 14px; margin: 16px 0; flex-wrap: wrap; }
+.illus img { flex: 1 1 260px; min-width: 240px; max-width: 100%;
+               border-radius: var(--radius); border: 1px solid var(--c-line);
+               display: block; object-fit: cover; }
+.illus.single img { flex: 1 1 100%; }
+@media print { .page { page-break-after: always; border: none; } }
+</style></head><body><div class="page-wrap"><section class="page cover"><div class="inner"><h1 class="page-title">27 年增长规划：柜机与大挂</h1><p class="lead" style="color:#fff">柜机与大挂2027年增长规划汇报
+
+请按上面的硬规则改写这段文字。保持信息量不变，语言改成人写的。</p></div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">目标</h1><ul class="bullets"><li><div class='head'>柜机销量与收入
+
+关注两项内容：目标与进度。
+
+目标写清销量和收入金额。
+
+进度按周或日更新。
+
+更新时写明已完成数量、当前数量和差距。
+
+同时列出关键注意事项、适用规则和禁止事项。
+
+可附上填写模板及示例，方便统一执行。</div><div class='text'>2027年预算为405.3万套、164.6亿元。
+统计口径为不含税净收、发货口径。</div></li><li><div class='head'>柜机目标结构
+
+请按原文提供的内容说明柜机目标结构。</div><div class='text'>空气机 8.0 亿，无风感 18.0 亿，风 27.8 亿。三系列合计 53.8 亿。
+
+以上按零售口径统计，较现有规模增加 24.3 亿。</div></li><li><div class='head'>柜机价格区间。</div><div class='text'>线上风尊系列6K+，目标13万套，按周、日明确进度。
+线下M30 8K+，目标5万套，按周、日明确进度。
+产品对标格力舒适风、云锦、冷静王。</div></li><li><div class='head'>柜机利润率</div><div class='text'>全盘利润率由 17.1% 提高到 18.6%。高端业务同比增长目标为 70%。</div></li><li><div class='head'>大挂销量与收入</div><div class='text'>2027年预算为158.7万套、41.3亿元。统计口径为不含税净收、发货口径。</div></li><li><div class='head'>大挂车利润率。</div><div class='text'>利润率从14.5%提高至17.4%。</div></li><li><div class='head'>大挂内容目标：明确读者对象、内容目标和发布节奏。按周或日安排更新，写清每期需要回答的问题和读者应采取的行动。每篇内容都要说明关键注意事项、适用规则和不可触碰的边界。提供可套用的模板示例，并注明填写方法。语言温和、清楚，让读者看完就知道该怎么做、做到什么程度。</div><div class='text'>“大挂空调”“2 匹挂机”进入 TOP5。
+目标：衡量类目词搜索占比 +10PP。</div></li><li><div class='head'>大挂产品与价格目标</div><div class='text'>补齐大卧室46、50、72机型。
+商用店铺机型压缩成本。
+增加角式安装和客厅0空间占用卖点。
+重点查看46及以上功率段占比。
+核对商用机型成本压缩幅度。</div></li></ul><div class="pagenum">2 / 7</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">节奏</h1><p class="lead">零售与发货计划按月安排。</p><table><thead><tr><th>月份</th><th>柜机零售（亿元）</th><th>柜机发货（亿元）</th><th>大挂零售（亿元）</th><th>大挂发货（亿元）</th><th>阶段</th></tr></thead><tbody><tr><td>1月</td><td>12.8</td><td>11.1</td><td>3.0</td><td>2.5</td><td>蓄水备货</td></tr><tr><td>2月</td><td>9.2</td><td>9.2</td><td>2.5</td><td>2.4</td><td>开门红</td></tr><tr><td>3月</td><td>19.6</td><td>19.0</td><td>3.9</td><td>3.9</td><td>旺季主攻</td></tr><tr><td>4月</td><td>21.2</td><td>18.6</td><td>5.2</td><td>4.5</td><td>旺季主攻</td></tr><tr><td>5月</td><td>29.9</td><td>21.4</td><td>7.1</td><td>5.1</td><td>旺季主攻</td></tr><tr><td>6月</td><td>34.3</td><td>21.1</td><td>8.3</td><td>5.4</td><td>旺季主攻</td></tr><tr><td>7月</td><td>31.3</td><td>16.8</td><td>8.1</td><td>4.8</td><td>收尾</td></tr><tr><td>8月</td><td>19.5</td><td>12.2</td><td>5.1</td><td>3.4</td><td>调整期</td></tr><tr><td>9月</td><td>13.4</td><td>9.7</td><td>3.4</td><td>2.5</td><td>调整期</td></tr><tr><td>10月</td><td>12.7</td><td>9.0</td><td>3.2</td><td>2.4</td><td>双11收官</td></tr><tr><td>11月</td><td>12.8</td><td>9.8</td><td>3.2</td><td>2.5</td><td>双11收官</td></tr><tr><td>12月</td><td>9.1</td><td>6.6</td><td>2.5</td><td>1.8</td><td>双11收官</td></tr></tbody></table><div class="pagenum">3 / 7</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">关键注意项</h1><ul class="check"><li><div class='head'>核对柜机口径。</div><div class='text'>核对空气机 8.0 亿、无风感 18.0 亿、风 27.8 亿，共计 53.8 亿。
+
+这些数据是否按零售口径使用？
+
+如已使用，请与表内 41.8 亿发货口径分开列示。</div></li><li><div class='head'>核对大挂结果。</div><div class='text'>请检查 2027 年 41.3 亿元和 17.4% 的利润率是否已列入预算。原经营利润率为 14.5%。</div></li><li><div class='head'>核对柜机爆品标准作业流程
+
+核对频次与节奏
+按周、按日核对。
+核对目标与重点
+明确核对目标。
+列出关键注意事项。
+写清操作规则与禁止事项。
+附上可使用的模板示例。
+
+执行要求
+语气直接，写明具体怎么做。
+少讲空话，多给操作步骤。
+保持温和、易懂。</div><div class='text'>上市前检查目标人群和价格带是否确定。
+上市后按售后记录、线上客服标签回访。
+根据回访结果修正产品定义。</div></li><li><div class='head'>核对新品回顾总结材料
+
+请整理以下内容：
+
+明确核对目标。
+
+标出周、日节点。
+
+列出需要重点检查的事项。
+
+说明核对规则和不能触碰的红线。
+
+附上模板示例。
+
+语言要直接，说明具体怎么做。</div><div class='text'>例行回顾总结时，检查两项：新品人群命中率，上市90天动销率是否纳入。</div></li><li><div class='head'>核对大挂内容投放。</div><div class='text'>检查大挂类目词是否单列预算。推进“大挂空调”“2 匹挂机”进入 TOP5。</div></li><li><div class='head'>核对大挂场景。</div><div class='text'>检查小红书是否建立“小空间装大挂”场景。
+
+场景包括租房、次卧、老人房。</div></li><li><div class='head'>核对大挂产品规划。</div><div class='text'>核查46、50、72机型的大卧室方案是否补齐规划，并确认是否需要调整。检查商用店铺机型是否完成降本。</div></li><li><div class='head'>核对新场景产品。</div><div class='text'>检查悬浮柜机、竖式挂机、横向大挂机，看它们是否围绕空间利用和安装效果形成溢价。</div></li><li><div class='head'>核对资源投入。</div><div class='text'>需检查柜机和大挂用户的行为需求与上下游分析，确认是否持续投入。
+
+还需确认柜机服务与营销场景是否单独投入。</div></li></ul><div class="pagenum">4 / 7</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">规则与红线</h1><div class="rules"><div class="col"><h3>可以做</h3><ul><li>✓ 柜机以价格带为轴，存量争份额。</li><li>✓ 柜机通过价格段补档、形态与产品线补充、结构上行推动增长。</li><li>✓ 大挂以场景为轴，在成熟市场补结构。</li><li>✓ 大挂通过大功率需求、新安装场景和产品迭代寻找增量。</li><li>✓ 新品上市前锁定目标人群与价格带，上市后用用户数据回滚修正产品定义。</li><li>✓ 线上 6K+ 风尊系列目标 13 万套，线下 8K+ M30 冲 5 万套。</li><li>✓ 柜机日销品稳定价格节奏；促销品日常高挂，在节点出击。</li><li>✓ 大挂通过商用店铺机型降本、大卧室 46/50/72 机型补齐规划寻找增量。</li><li>✓ 大挂通过角式安装、客厅 0 空间占用和安装美学支撑溢价。</li></ul></div><div class="col bad"><h3>不可以做</h3><ul><li>✕ 柜机与大挂的零售口径和发货口径不得混用。</li><li>✕ 大挂不得靠价格竞争。</li><li>✕ 大挂无独立内容投放的 2026 年资源共用方式不得延续到 2027 年；2027 年类目词投放需使用独立预算。</li><li>✕ 柜机不得依赖大盘回暖。</li><li>✕ 不得在未锁定目标人群与价格带的情况下推动新品上市。</li><li>✕ 不得用未按售后、线上客服标签回访的数据直接判断新品人群命中情况。</li><li>✕ 不得将新品人群命中率和上市 90 天动销率排除在例行复盘之外。</li></ul></div></div><div class="pagenum">5 / 7</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">操作步骤</h1><ol class="steps"><li>柜机和大挂分别明确增长方向。
+
+柜机补充价格段，推动产品结构上行。
+
+大挂补充产品结构，以使用场景为轴安排工作。<div class='out'>产出：柜机与大字各自的方向清单</div></li><li>柜机产品要建立爆品SOP。
+
+上市前，明确目标人群和价格带。
+上市后，依据售后记录和线上客服标签回访。
+核对目标人群是否命中，并根据用户数据修正产品定义。<div class='out'>产出：爆品 SOP 及新品产品定义修正记录</div></li><li>先整理柜机传播的历史数据。
+数据来源包括抖音、小红书和 AI 平台 GEO。
+据此反推搜索与曝光目标。
+再叠加站内种草数据。
+根据结果缩减 SKU。<div class='out'>产出：搜索与曝光目标、种草安排及 SKU 调整方案</div></li><li>柜机销售端承接大空间需求，推进80+功率及角式安装新品。关注工程机定制和换新中的难点，并及时与研发确认。<div class='out'>产出：大空间新品方案及研发对位清单</div></li><li>调整柜机资源投入，高端机型增加空气机与 COLMO 投入，同步调整政策和提成配比，校正参数倒挂，并确认产品数据领先。<div class='out'>产出：高端机政策、提成与产品参数调整方案</div></li><li>柜机按周、日安排执行节奏，落实月度零售与发货计划。日销品价格保持稳定，促销品日常保持高挂，到促销节点再集中出击。<div class='out'>产出：月度零售、发货与促销执行表</div></li><li>为大挂传播单独安排预算。
+
+推动“大挂空调”和“2 匹挂机”进入 TOP5。
+
+小红书开设“小空间装大挂”内容栏目。
+
+内容覆盖租房、次卧、老人房三类场景。<div class='out'>产出：独立投放预算、类目词目标与场景内容清单</div></li><li>大挂产品端按用户场景安排迭代。
+
+优先保障入门级基础需求，其他需求控制成本。
+
+保留全网腰部渠道产品系列的功能。
+
+将原有功能点调整为美观安装等新场景功能点。
+
+检讨COLMO面向消费者的卖点与资源。
+
+保留产品，并优化相关内容。<div class='out'>产出：大挂产品迭代及功能点替换清单</div></li><li>大挂产品端推进商用店铺机型降本，补齐大卧室46、50、72机型。同时规划悬浮柜机、竖式挂机和横向大挂机。<div class='out'>产出：降本项目、功率段补齐计划及新形态产品规划</div></li><li>按大挂节奏安排执行。每周、每日跟进进度。
+
+依据大功率需求和新场景增量组织销售。<div class='out'>产出：月度零售、发货及场景销售执行表</div></li><li>需要检查以下指标：
+
+柜机新品人群命中率、上市90天动销率、搜索目标达成率。
+单SKU零售额同比、高端同比、全盘利润率。
+大挂类目词搜索占比、46及以上功率段占比、商用机型降本幅度。<div class='out'>产出：柜机与大挂增长指标复盘表</div></li></ol><div class="pagenum">6 / 7</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">模板示例</h1><div class="example"><div class="box"><h3>原文</h3><pre>柜机无风感：27 年目标 18.0 亿，零售口径。W2补品抑制下滑，再追品恢复增长。</pre></div><div class="box"><h3>建议填写</h3><pre>品类：柜机无风感｜口径：零售｜27 年目标：18.0 亿｜产品动作：W2补品抑制下滑，再追品恢复增长｜传播动作：以抖音、小红书、AI 平台 GEO 历史数据反推搜索与曝光目标，叠加站内种草数据｜复盘指标：新品人群命中率、上市 90 天动销率、搜索目标达成率、单 SKU 零售额同比</pre></div></div><div class="pagenum">7 / 7</div></section></div></body></html>

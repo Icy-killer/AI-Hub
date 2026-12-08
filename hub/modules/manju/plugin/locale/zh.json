@@ -1,0 +1,17 @@
+{
+  "meta": {
+    "title": "AI 漫剧",
+    "description": "本地 AI 漫剧流水线：从主题到竖屏成片。剧本、分镜、关键帧、视频生成与拼接全部在本机运行，零付费 API。",
+    "detail": "docs/DETAIL.md"
+  },
+  "tools": {
+    "manju_doctor": "环境自检",
+    "manju_script": "生成剧本",
+    "manju_storyboard": "生成分镜",
+    "manju_keyframes": "生成关键帧",
+    "manju_video": "生成视频片段",
+    "manju_assemble": "拼装成片",
+    "manju_status": "项目状态",
+    "manju_probe": "能力探测"
+  }
+}

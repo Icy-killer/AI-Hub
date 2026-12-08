@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="travel" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>出行游玩</title>
+<!-- 内联 SVG favicon —— 避免 /favicon.ico 404（实测控制台唯一的一条 404）-->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231E8C82'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='%23fff' font-family='sans-serif'%3E%E6%B8%B8%3C/text%3E%3C/svg%3E">
+<!-- ★ v5 统一令牌（配色唯一真源）-->
+<link rel="stylesheet" href="/v5-tokens.css?v=64">
+<link rel="stylesheet" href="/v5-themes.css?v=62">
+<link rel="stylesheet" href="/v5-core.css?v=62">
+<link rel="stylesheet" href="/v5-chart.css?v=62">
+<!-- ★ v2（2026-12-02）：页面自己的样式（重写） -->
+<link rel="stylesheet" href="/style.css?v=50">
+<link rel="stylesheet" href="/v5-flat.css?v=64">
+<!-- ★ 2026-12-05 统一交互动效层 —— 必须在 v5-flat.css 之后：
+     扁平覆盖层会重置 transform/transition，先加载会被打回 -->
+<link rel="stylesheet" href="/v5-motion.css?v=10"></head>
+<body data-module="travel" data-theme="light">
+<!-- ★ v5 主题切换（暗/亮）-->
+<button class="v5-theme-btn" data-v5-theme-btn title="切换明暗" aria-label="切换明暗"></button>
+
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+
+<!-- ★ v2：单视图结构 —— 没有侧栏导航，没有多个页面。
+     四步选择器 + 一份报告，全在一页里。 -->
+<div class="app">
+  <main class="main">
+    <header class="top">
+      <div class="top-l">
+        <h1 id="topTitle">出行游玩</h1>
+        <div class="top-sub" id="topSub">问什么 → 去哪 → 和谁 → 什么时候玩什么 → AI 出详细报告</div>
+      </div>
+      <div class="top-r">
+        <!-- ★ 2026-12-02：原来是内联渐变 + 硬编码色（违反扁平风，
+             且白字压浅绿只有 1.2:1）→ 改走令牌 -->
+        <div class="brand-logo">游</div>
+      </div>
+    </header>
+
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="/vendor/echarts.min.js?v=1"></script>
+<script src="/v5-chart.js?v=2"></script>
+<script src="/v5-travel.js?v=2"></script>
+<script src="/v5-icons.js?v=15"></script>
+<script src="/app.js?v=50"></script>
+<script src="/v5-runtime.js?v=9"></script>
+<!-- ★ 2026-12-04：扁平单色图标库（替掉 emoji 的 Apple 立体渲染），必须在 v5-theme.js 之前 -->
+<script src="/v5-theme.js?v=9"></script>
+<!-- ★ 2026-12-05 统一交互动效层（window.V5Motion）—— 按钮按下涟漪 / 进度条纹 / 状态脉冲 / 交错进场 -->
+<script src="/v5-motion.js?v=1"></script>
+<!-- ★ 2026-12-05 列表进场接线（全站共用一份，把各模块列表接上 v5-rise 交错淡入） -->
+<script src="/v5-motion-boot.js?v=1"></script>
+</body>
+</html>

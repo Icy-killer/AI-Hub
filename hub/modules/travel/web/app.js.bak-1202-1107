@@ -1,0 +1,1630 @@
+/* ============================================================
+   出行游玩 · 前端
+   ============================================================ */
+const $  = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+
+const S = {
+  view: 'plan',
+  meta: null,
+  companions: [],
+  places: [],
+  goals: [],
+  vehicles: [],
+  picked: [],        // 选中的同行人 id
+  goalId: 0,
+  dateFrom: '',
+  plan: null,
+  plans: [],
+  wish: [],
+  counts: {},
+  placeFilter: '',
+  city: '佛山',
+  weather: [],
+  weatherSummary: '',
+  outdoorScore: 0.5,
+  searchQ: '',
+  searchResult: null,
+};
+
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function md2html(t) {
+  let s = esc(t || '');
+  s = s.replace(/^### (.*)$/gm, '<h3>$1</h3>');
+  s = s.replace(/^## (.*)$/gm, '<h2>$1</h2>');
+  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/`(.+?)`/g, '<code>$1</code>');
+  s = s.replace(/^\s*[-*] (.+)$/gm, '<li>$1</li>');
+  s = s.replace(/(<li>[\s\S]*?<\/li>)(?!\s*<li>)/g, '<ul>$1</ul>');
+  s = s.replace(/---/g, '<hr>');
+  s = s.replace(/\n{2,}/g, '</p><p>');
+  s = s.replace(/\n/g, '<br>');
+  return '<p>' + s + '</p>';
+}
+
+async function api(path, opts = {}) {
+  const o = { ...opts };
+  if (o.body && typeof o.body !== 'string') {
+    o.headers = { 'Content-Type': 'application/json', ...(o.headers || {}) };
+    o.body = JSON.stringify(o.body);
+  }
+  const r = await fetch(path, o);
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { const j = await r.json(); msg = j.detail || msg; } catch (e) {}
+    throw new Error(msg);
+  }
+  return r.json();
+}
+
+function toast(msg, kind = '') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 260); }, 3600);
+}
+
+function money(n) { return '¥' + Math.round(Number(n || 0)).toLocaleString('zh-CN'); }
+function catIcon(c) {
+  const m = ((S.meta?.categories) || []).find(x => x.name === c);
+  return m ? m.icon : '•';
+}
+
+// ================================================================
+// 加载
+// ================================================================
+async function load() {
+  try {
+    const q = await Promise.all([
+      api('/api/meta'),
+      api('/api/companions'),
+      api('/api/places?limit=1000'),
+      api('/api/goals'),
+      api('/api/vehicles'),
+      api('/api/plans'),
+      api('/api/wishlist'),
+    ]);
+    S.meta = q[0]; S.companions = q[1].items; S.places = q[2].items;
+    S.counts = q[2].counts || {};
+    S.goals = q[3].items; S.vehicles = q[4].items;
+    S.plans = q[5].items; S.wish = q[6].items;
+    // 默认选人：默认同行人
+    if (!S.picked.length) {
+      const def = S.companions.filter(c => c.is_default && c.status !== 'cancelled');
+      S.picked = def.length ? def.map(c => c.id) : [];
+    }
+    if (!S.goalId && S.goals.length) {
+      const night = S.goals.find(g => g.name.includes('夜间'));
+      S.goalId = (night || S.goals[0]).id;
+    }
+    render();
+    loadWeather();
+  } catch (e) {
+    toast('加载失败：' + e.message, 'err');
+  }
+}
+
+/** 拉真实天气（Open-Meteo，失败不影响页面） */
+async function loadWeather() {
+  try {
+    const city = S.city || '佛山';
+    const w = await api('/api/weather?city=' + encodeURIComponent(city) + '&days=5');
+    S.weather = w.items || [];
+    S.weatherSummary = w.summary || '';
+    S.outdoorScore = w.outdoor_score;
+    const el = $('#chWeather');
+    if (el && window.V5Travel) V5Travel.weatherChart(el, S.weather);
+    const sub = $('#weatherSub');
+    if (sub) sub.textContent = `${city} · 户外适宜度 ${Math.round((w.outdoor_score || 0) * 100)}%`;
+    const note = $('#weatherNote');
+    if (note) note.textContent = w.summary || '';
+  } catch (e) {
+    const el = $('#chWeather');
+    if (el && window.V5Chart) {
+      V5Chart.showEmpty(el, '拿不到天气数据（网络不通）<br>不影响出方案');
+    }
+  }
+}
+
+// ================================================================
+// 渲染
+// ================================================================
+const VIEWS = {
+  plan: renderPlan, people: renderPeople, places: renderPlaces,
+  vehicle: renderVehicles, target: renderGoals, history: renderHistory,
+  wish: renderWish,
+};
+
+function render() {
+  if (!S.meta) return;
+  const titles = {
+    plan: '生成方案', people: '同行人', places: '地点库',
+    vehicle: '出行工具', target: '游玩目标', history: '历史方案', wish: '收藏',
+  };
+  $('#topTitle').textContent = titles[S.view] || S.view;
+  $('#topSub').textContent = subFor(S.view);
+  const c = $('#content');
+  c.innerHTML = (VIEWS[S.view] || renderPlan)();
+
+  // 搜索结果插在最前面
+  const sp = renderSearchPanel();
+  if (sp) c.insertAdjacentHTML('afterbegin', sp);
+
+  wireContent();
+
+  // ★ 实时预览：选人 / 选目标后自动更新
+  if (S.view === 'plan' && S.picked.length && S.goalId && !S.plan) {
+    setTimeout(refreshPreview, 120);
+  }
+}
+
+/* ================================================================
+   ★ 搜索（真实搜索：实时查地点，不是素材库固定选项）
+   ================================================================ */
+const SRC_NAMES = {
+  amap: '高德地图', osm: 'OpenStreetMap',
+  seed: '本地库', web: '网页源', manual: '手动', 'open-meteo': '天气',
+};
+
+async function doSearch() {
+  const input = $('#searchInput');
+  S.searchQ = ((input && input.value) || '').trim();
+  if (!S.searchQ) {
+    S.searchResult = null;
+    render();
+    return;
+  }
+  const panel = $('#searchPanel');
+  if (panel) {
+    panel.innerHTML = `<div class="v5-search-panel"><div class="v5-search-status loading">
+      <span class="v5-spin"></span>正在实时搜索地点…</div></div>`;
+  }
+  try {
+    S.searchResult = await api('/api/search?q=' + encodeURIComponent(S.searchQ) +
+                             '&city=' + encodeURIComponent(S.city || '佛山'));
+  } catch (e) {
+    S.searchResult = { items: [], error: e.message };
+  }
+  render();
+}
+
+function renderSearchPanel() {
+  if (!S.searchQ) return '';
+  const r = S.searchResult;
+  if (!r) {
+    return `<div class="v5-search-panel" id="searchPanel">
+      <div class="v5-search-status loading"><span class="v5-spin"></span>搜索中…</div></div>`;
+  }
+  if (r.error) {
+    return `<div class="v5-search-panel" id="searchPanel">
+      <div class="v5-search-status err">搜索失败：${esc(r.error)}</div></div>`;
+  }
+  const items = r.items || [];
+  if (!items.length) {
+    return `<div class="v5-search-panel" id="searchPanel">
+      <div class="v5-search-status empty">没有找到「${esc(S.searchQ)}」相关的地点</div>
+      <div style="padding:10px 12px" class="fs12 muted">
+        搜索会依次查：高德地图 → OpenStreetMap → 已采集到本地的地点。<br>
+        换个关键词试试，或点左侧「采集地点」把更多地方灌进来。
+      </div></div>`;
+  }
+  let h = `<div class="v5-search-panel" id="searchPanel">
+    <div class="v5-search-status">找到 ${r.total} 条 · 来源：${esc(SRC_NAMES[r.source] || r.source || '未知')}
+      <button class="btn sm" style="margin-left:auto" data-act="search-clear">清空</button>
+    </div>`;
+  for (const it of items.slice(0, 30)) {
+    h += `<div class="v5-result">
+      <span class="vr-icon">${catIcon(it.category)}</span>
+      <div class="vr-body">
+        <div class="vr-title">${esc(it.name || '(无名)')}</div>
+        <div class="vr-meta">${esc(it.category || '')}${
+          it.district ? ' · ' + esc(it.district) : ''}${
+          it.address ? ' · ' + esc(String(it.address).slice(0, 40)) : ''}${
+          it.score ? ' · ' + it.score + '分' : ''}</div>
+      </div>
+      <div class="vr-act">
+        <span class="tag">${esc(SRC_NAMES[it.source] || it.source || '')}</span>
+        ${it.id ? `<button class="btn sm" data-act="wish-place" data-id="${it.id}">★</button>` : ''}
+      </div>
+    </div>`;
+  }
+  h += `</div>`;
+  return h;
+}
+
+function subFor(v) {
+  if (v === 'plan') {
+    const n = S.picked.length;
+    const g = S.goals.find(x => x.id === S.goalId);
+    return `${n} 位同行人 · ${g ? g.name : '未选目标'}`;
+  }
+  if (v === 'people') return `${S.companions.length} 位核心人员`;
+  if (v === 'places') {
+    const t = Object.values(S.counts).reduce((a, b) => a + b, 0);
+    return `${t} 个地点 · ${Object.keys(S.counts).length} 个品类`;
+  }
+  if (v === 'vehicle') return `${S.vehicles.length} 台 · 按用途选`;
+  if (v === 'target') return `${S.goals.length} 个玩法`;
+  if (v === 'history') return `${S.plans.length} 份`;
+  if (v === 'wish') return `${S.wish.length} 个收藏`;
+  return '';
+}
+
+/* ---------------- 生成方案 ---------------- */
+function renderPlan() {
+  const picked = S.companions.filter(c => S.picked.includes(c.id));
+
+  let out = `<div class="section"><span class="section-title">① 选人</span>
+    <span class="section-desc">谁一起去</span>
+    <div class="section-action">
+      <button class="btn sm" data-act="go-people">管理人员</button>
+    </div>
+  </div><div class="pick-grid">`;
+  for (const c of S.companions) {
+    if (c.status === 'cancelled') continue;
+    const on = S.picked.includes(c.id);
+    out += `<div class="pick ${on ? 'on' : ''}" data-act="toggle-person" data-id="${c.id}">
+      <div class="pick-av">${esc(String(c.name || '?').slice(0, 1))}</div>
+      <div style="min-width:0">
+        <div class="pick-name">${esc(c.name)}</div>
+        <div class="pick-sub">${esc(c.relation || '')}${c.city ? ' · ' + esc(c.city) : ''}</div>
+      </div>
+      <div class="pick-check">${on ? '✓' : ''}</div>
+    </div>`;
+  }
+  out += `</div>`;
+
+  out += `<div class="section"><span class="section-title">② 选目标</span>
+    <span class="section-desc">想怎么玩</span>
+    <div class="section-action"><button class="btn sm" data-act="go-targets">管理目标</button></div>
+  </div>`;
+  for (const g of S.goals) {
+    if (g.status === 'cancelled') continue;
+    const on = S.goalId === g.id;
+    out += `<div class="goal ${on ? 'on' : ''}" data-act="pick-goal" data-id="${g.id}">
+      <div class="goal-icon">${g.icon || '🎯'}</div>
+      <div class="goal-main">
+        <div class="goal-name">${esc(g.name)}</div>
+        <div class="goal-desc">${esc(g.desc || '')}</div>
+        <div class="goal-meta">
+          <span class="tag cyan">${g.start_hour}:00 - ${g.end_hour}:00</span>
+          <span class="tag">${g.days} 天</span>
+          <span class="tag">${g.pace}节奏</span>
+          ${g.needs_car ? '<span class="tag sun">要开车</span>' : ''}
+          ${g.needs_hotel ? '<span class="tag purple">过夜</span>' : ''}
+        </div>
+      </div>
+      <div class="pick-check">${on ? '✓' : ''}</div>
+    </div>`;
+  }
+
+  out += `<div class="section"><span class="section-title">③ 出发日期</span></div>
+    <div class="card"><div class="flex gap9" style="align-items:center;flex-wrap:wrap">
+      <input class="input" type="date" id="dateFrom" value="${esc(S.dateFrom)}">
+      <span class="muted fs11">留空 = 自动选最近的周末</span>
+      <span style="margin-left:auto"></span>
+      <button class="btn primary" data-act="gen">✦ 出方案</button>
+    </div></div>`;
+
+  // ★ 交互深化：实时预览（选人 / 选目标一变就更新）
+  out += `<div class="section" style="margin:16px 0 8px">
+    <span class="section-title">👁 实时预览</span>
+    <span class="section-desc">选人 / 选目标后自动更新</span>
+    <div class="section-action">
+      <button class="btn sm" data-act="preview-refresh">↻ 刷新预览</button>
+    </div></div>`;
+  out += `<div class="chart-card" id="previewCard">
+    <div class="chart-head"><span class="chart-title">方案预览</span>
+      <span class="chart-sub" id="previewState">正在算…</span>
+      <span class="chart-note" id="previewCost"></span></div>
+    <div id="previewBody">
+      <div class="chart-empty">正在算方案…</div>
+    </div>
+  </div>`;
+
+  // 方案结果
+  if (S.plan) {
+    out += renderPlanResult(S.plan);
+  } else {
+    out += `<div class="card" style="margin-top:14px">
+      <div class="empty"><div class="empty-emoji">✦</div>
+      选好人、选好目标，点「出方案」。<br>
+      <span class="fs12">规则会按时间窗、人员偏好和出行工具自动排出一条能执行的线。</span>
+      </div></div>`;
+  }
+  return out;
+}
+
+/**
+ * ★ 实时预览：选人 / 选目标后自动算一版方案，只给摘要 + 时间轴，
+ *   不落库、不写「历史方案」。
+ */
+async function refreshPreview() {
+  if (!S.picked.length || !S.goalId) return;
+  const body = $('#previewBody');
+  const state = $('#previewState');
+  const cost = $('#previewCost');
+  if (body) body.innerHTML = `<div class="chart-empty">正在算方案…</div>`;
+  if (state) state.textContent = '正在算…';
+  try {
+    const p = await api('/api/plan', { method: 'POST', body: {
+      companions: S.picked, goal_id: S.goalId, date_from: S.dateFrom, save: false,
+    }});
+    S.preview = p;
+    if (state) state.textContent = p.title || '方案预览';
+    if (cost) cost.textContent = `人均 ${money(p.total_cost / Math.max(1, (p.companions || []).length))}`;
+    if (body) {
+      const tl = p.timeline || [];
+      if (!tl.length) {
+        body.innerHTML = `<div class="chart-empty">这个组合暂时排不出行程<br>试试换目标或人</div>`;
+      } else {
+        body.innerHTML = `
+        <div class="flex gap9 wrap mb12">
+          <button class="btn primary" data-act="plan-analyze">🧠 让 AI 深度分析这个方案</button>
+          <span class="muted fs11" style="align-self:center">
+            会带上天气、真实地点数据、同伴偏好一起算，给出逐站理由和风险
+          </span>
+        </div>
+        <div id="planAnalysis"></div>
+        <div class="preview-steps">` + tl.map(it => `
+          <div class="preview-step" style="--st:${V5Travel.toneOf(it.category)}">
+            <div class="pst-t">${esc(it.title || '')}
+              <span class="tag">${esc(it.category || '')}</span></div>
+            <div class="pst-m">${esc(it.day_label || '')} · ${esc(it.start_at || '')}-${esc(it.end_at || '')}` +
+              (it.drive_min ? ` · 车程 ${it.drive_min} 分 / ${it.distance_km || 0} km` : '') + `</div>
+            ${it.cost ? `<div class="pst-cost">人均 ${money(it.cost)}</div>` : ''}
+          </div>`).join('') + `</div>
+          <div class="chart-stats">
+            <div class="chart-stat"><div class="cs-label">安排</div><div class="cs-value">${tl.length}</div>
+              <div class="cs-sub">项</div></div>
+            <div class="chart-stat"><div class="cs-label">总花费</div><div class="cs-value">${money(p.total_cost)}</div>
+              <div class="cs-sub">元</div></div>
+            <div class="chart-stat"><div class="cs-label">车程</div><div class="cs-value">${p.total_drive_km || 0}</div>
+              <div class="cs-sub">公里 · ${p.total_drive_min || 0} 分</div></div>
+            <div class="chart-stat"><div class="cs-label">出行工具</div>
+              <div class="cs-value" style="font-size:12.5px">${esc((p.vehicle || {}).name || '不用车')}</div>
+              <div class="cs-sub">${esc((p.vehicle || {}).use || '')}</div></div>
+          </div>`;
+      }
+    }
+  } catch (e) {
+    if (body) body.innerHTML = `<div class="chart-empty">预览失败：${esc(e.message)}</div>`;
+    if (state) state.textContent = '预览失败';
+  }
+
+  // ★ 预览是**异步**渲染的：wireContent() 在视图渲染时绑定过一次，
+  //   而预览里的按钮是后来才创建的 → 必须重新绑定，否则点了没反应。
+  wireContent();
+}
+
+  //   预览里的按钮是**后来才创建**的 → 必须重新绑定，否则点了没反应。
+
+/* ★ 深度方案分析：调模型做「详细到能照着走」的解读 */
+async function doAnalyzePlan() {
+  const box = document.querySelector('#planAnalysis');
+  if (!box) return;
+  const p = S.plan || S.preview;
+  if (!p) return;
+  box.innerHTML = `<div class="card mt12"><div class="section" style="margin-top:0">
+    <div class="section-title">AI 深度分析</div></div>
+    <div class="muted fs11">正在把天气、真实地点、同伴偏好一起算进来…</div></div>`;
+  try {
+    const r = await api('/api/ai/analyze', {
+      method: 'POST',
+      body: { plan: p, city: S.city || '佛山', days: p.days || 2,
+              date_from: p.date_from || '' },
+    });
+    box.innerHTML = renderAnalysis(r);
+  } catch (e) {
+    box.innerHTML = `<div class="card mt12"><div class="muted fs11">分析失败：${esc(e.message)}</div></div>`;
+  }
+}
+
+function renderAnalysis(r) {
+  const d = r.data || {};
+  const w = (r.weather || {});
+  const days = w['逐日'] || [];
+  let out = `<div class="card mt12">
+    <div class="section" style="margin-top:0">
+      <div class="section-title">AI 深度分析</div>
+      <div class="section-desc">基于天气、真实地点数据、同伴偏好综合判断</div>
+    </div>`;
+
+  // 天气
+  if (days.length) {
+    out += `<div class="flex gap9 wrap mb12">`;
+    for (const dd of days.slice(0, 4)) {
+      out += `<div class="an-weather">
+        <div class="an-weather-d">${esc(dd['日期'] || '')}</div>
+        <div class="an-weather-w">${esc(dd['天气'] || '')}</div>
+        <div class="an-weather-t">${esc(dd['气温'] || '')}</div>
+        <div class="muted fs11">降水 ${dd['降水概率'] ?? '—'}%</div>
+      </div>`;
+    }
+    out += `</div>`;
+  }
+  if (w.note) out += `<div class="muted fs11 mb12">${esc(w.note)}</div>`;
+
+  // 结论 + 评分
+  if (d.verdict) {
+    out += `<div class="an-verdict">
+      <div class="an-score"><div class="an-score-n">${d.score ?? '—'}</div><div class="an-score-l">方案评分</div></div>
+      <div class="an-verdict-t">${esc(d.verdict)}</div>
+    </div>`;
+  }
+
+  // 亮点
+  if ((d.highlights || []).length) {
+    out += `<div class="section-title mt12 mb6">亮点</div><div class="an-list">`;
+    for (const h of d.highlights) {
+      out += `<div class="an-item ok">
+        <div class="an-item-t">${esc(h.title || '')}</div>
+        <div class="muted fs11">${esc(h.detail || '')}</div></div>`;
+    }
+    out += `</div>`;
+  }
+
+  // 风险
+  if ((d.risks || []).length) {
+    out += `<div class="section-title mt12 mb6">风险与提醒</div><div class="an-list">`;
+    for (const r2 of d.risks) {
+      const lv = r2.level || 'medium';
+      out += `<div class="an-item ${esc(lv)}">
+        <div class="an-item-t">${esc(r2.title || '')}</div>
+        <div class="muted fs11">${esc(r2.detail || '')}</div></div>`;
+    }
+    out += `</div>`;
+  }
+
+  // 逐日
+  for (const dp of (d.day_plans || [])) {
+    out += `<div class="section-title mt12 mb6">第 ${esc(dp.date || '')} 天 · ${esc(dp.theme || '')}
+      <span class="muted fs11" style="margin-left:8px">${esc(dp.weather || '')}</span></div>`;
+    out += `<div class="an-timeline">`;
+    for (const it of (dp.timeline || [])) {
+      out += `<div class="an-tl">
+        <div class="an-tl-time">${esc(it.time || '')}</div>
+        <div class="an-tl-main">
+          <div class="an-tl-p">${esc(it.place || '')}
+            <span class="tag">${esc(it.category || '')}</span>
+            ${it.cost ? `<span class="tag sun">${esc(it.cost)}</span>` : ''}
+          </div>
+          <div class="fs12">${esc(it.why || '')}</div>
+          ${it.tip ? `<div class="an-tip">💡 ${esc(it.tip)}</div>` : ''}
+          ${it.stay ? `<div class="muted fs11">停留 ${esc(it.stay)}${it.source ? ' · 来源 ' + esc(it.source) : ''}</div>` : ''}
+        </div>
+      </div>`;
+    }
+    out += `</div>`;
+  }
+
+  // 提示
+  if ((d.tips || []).length) {
+    out += `<div class="section-title mt12 mb6">给出行人的提示</div><ul class="an-tips">`;
+    for (const t of d.tips) out += `<li>${esc(t)}</li>`;
+    out += `</ul>`;
+  }
+
+  // 备选
+  if ((d.alternatives || []).length) {
+    out += `<div class="section-title mt12 mb6">备选</div><div class="an-list">`;
+    for (const a of d.alternatives) {
+      out += `<div class="an-item"><div class="an-item-t">${esc(a.name || '')}</div>
+        <div class="muted fs11">${esc(a.why || '')}</div></div>`;
+    }
+    out += `</div>`;
+  }
+
+  out += `</div>`;
+  return out;
+}
+
+
+function renderPlanResult(p) {
+  const tl = p.timeline || [];
+  let out = `<div class="plan-head mt12">
+    <div class="flex gap9 mt12 wrap">
+      <button class="btn primary" data-act="plan-analyze">🧠 让 AI 深度分析这个方案</button>
+      <span class="muted fs11" style="align-self:center">
+        会带上天气、真实地点数据、同伴偏好一起算，给出逐站理由和风险
+      </span>
+    </div>
+    <div id="planAnalysis"></div>
+    <div class="plan-title">${esc(p.title)}</div>
+    <div class="plan-summary">${esc(p.summary)}</div>
+    <div class="plan-kpis">
+      <div class="plan-kpi"><div class="plan-kpi-n">${tl.length}</div><div class="plan-kpi-l">个安排</div></div>
+      <div class="plan-kpi"><div class="plan-kpi-n">${money(p.total_cost / Math.max(1, tl.length ? (p.companions || []).length : 1))}</div><div class="plan-kpi-l">人均</div></div>
+      <div class="plan-kpi"><div class="plan-kpi-n">${p.total_drive_min}</div><div class="plan-kpi-l">分钟车程</div></div>
+      <div class="plan-kpi"><div class="plan-kpi-n">${p.total_drive_km}</div><div class="plan-kpi-l">公里</div></div>
+      <div class="plan-kpi"><div class="plan-kpi-n" style="font-size:12px">${esc((p.vehicle || {}).name || '不用车')}</div><div class="plan-kpi-l">出行工具</div></div>
+    </div>
+  </div>`;
+
+  if ((p.warnings || []).length) {
+    out += `<div class="warn-list mb12">`;
+    for (const w of p.warnings) {
+      const isInfo = /🍽️|🧸|📌/.test(w);
+      out += `<div class="warn ${isInfo ? 'info' : ''}">${esc(w)}</div>`;
+    }
+    out += `</div>`;
+  }
+
+  // 时间线
+  out += `<div class="timeline">`;
+  let lastDay = 0;
+  for (const it of tl) {
+    if (it.day !== lastDay) {
+      lastDay = it.day;
+      out += `<div class="day-sep"><div class="day-badge">第 ${it.day} 天</div>
+        <div class="day-line"></div>
+        <div class="fs11 muted">${esc(it.day_label || '')}</div></div>`;
+    }
+    out += `<div class="tl-item">
+      <div class="tl-dot"></div>
+      <div class="tl-card">
+        <div class="tl-top">
+          <span class="tl-time">${esc(it.start_at)}-${esc(it.end_at)}</span>
+          <span class="tl-icon">${it.icon || catIcon(it.category)}</span>
+          <span class="tl-title">${esc(it.title)}</span>
+          <span class="tag">${esc(it.category)}</span>
+          <span class="tag sun">${money(it.cost)}</span>
+          ${it.booking_needed ? '<span class="tag purple">要预订</span>' : ''}
+        </div>
+        ${it.district || it.address ? `<div class="fs11 muted">${esc([it.district, it.address].filter(Boolean).join(' · '))}</div>` : ''}
+        ${it.drive_min ? `<div class="tl-drive">车程 ${it.drive_min} 分钟${it.distance_km ? ' · ' + it.distance_km + ' km' : ''}</div>` : ''}
+        ${it.why ? `<div class="tl-why">${esc(it.why)}</div>` : ''}
+      </div>
+    </div>`;
+  }
+  out += `</div>`;
+
+  // ★ 图表：行程甘特 + 费用构成 + 品类雷达
+  out += `<div class="section" style="margin:16px 0 8px">
+    <span class="section-title">📐 行程可视化</span>
+    <span class="section-desc">时间占用 · 花费构成 · 品类配比</span></div>`;
+  out += `<div class="chart-card">
+    <div class="chart-head"><span class="chart-title">行程时间轴</span>
+      <span class="chart-sub">横轴 = 一天里的时刻 · 颜色 = 品类</span></div>
+    <div class="chart lg" id="chGantt"></div>
+  </div>`;
+  out += `<div class="chart-split">
+    <div class="chart-card">
+      <div class="chart-head"><span class="chart-title">费用构成</span>
+        <span class="chart-sub">按品类</span></div>
+      <div class="chart chart-legend-col md" id="chCostPie"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-head"><span class="chart-title">品类时间配比</span>
+        <span class="chart-sub">各品类占多少小时</span></div>
+      <div class="chart lg chart-square" id="chCatRadar"></div>
+    </div>
+  </div>`;
+
+  // ★ 图表：同行人偏好对比
+  out += `<div class="section" style="margin:16px 0 8px">
+    <span class="section-title">👥 同行人偏好对比</span>
+    <span class="section-desc">谁偏好什么，叠在一起看</span></div>`;
+  out += `<div class="chart-card">
+    <div class="chart-head"><span class="chart-title">偏好雷达</span>
+      <span class="chart-sub">每条线 = 一个人</span></div>
+    <div class="chart lg chart-square" id="chPrefRadar"></div>
+  </div>`;
+
+  out += `<div class="section"><span class="section-title">🧠 AI 点评</span>
+    <span class="section-desc">这套方案怎么样</span></div>
+    <div class="card">
+      <div class="flex gap9" style="flex-wrap:wrap">
+        <button class="btn primary sm" data-act="ai-comment">让 AI 点评</button>
+        <button class="btn sm" data-act="ai-alt">给几个备选</button>
+        <button class="btn sm" data-act="save-plan">保存方案</button>
+      </div>
+      <div id="aiBox"></div>
+    </div>`;
+  return out;
+}
+
+/* ---------------- 同行人 ---------------- */
+function renderPeople() {
+  let out = `<div class="section"><span class="section-title">☺ 核心人员</span>
+    <span class="section-desc">档案决定推荐偏好</span>
+    <div class="section-action"><button class="btn sm primary" data-act="add-person">＋ 新增</button></div>
+  </div><div class="card-grid">`;
+  for (const c of S.companions) {
+    const on = S.picked.includes(c.id);
+    out += `<div class="person">
+      <div class="person-top">
+        <div class="person-av">${esc(String(c.name || '?').slice(0, 1))}</div>
+        <div style="flex:1;min-width:0">
+          <div class="person-name">${esc(c.name)}
+            ${c.is_core ? '<span class="tag cyan">核心</span>' : ''}
+            ${c.is_default ? '<span class="tag sun">默认同行</span>' : ''}</div>
+          <div class="person-rel">${esc(c.relation || '')}${c.city ? ' · ' + esc(c.city) : ''}</div>
+        </div>
+        <div class="pick-check" data-act="toggle-person" data-id="${c.id}">${on ? '✓' : ''}</div>
+      </div>
+      <div class="person-tags">
+        ${c.pace ? `<span class="tag">${esc(c.pace)}节奏</span>` : ''}
+        ${c.budget_level ? `<span class="tag">${esc(c.budget_level)}档</span>` : ''}
+        ${c.bedtime ? `<span class="tag">${esc(c.bedtime)}睡</span>` : ''}
+        ${c.energy_limit ? `<span class="tag">体力 ${c.energy_limit}h</span>` : ''}
+        ${c.dietary ? `<span class="tag red">忌口 ${esc(c.dietary)}</span>` : ''}
+      </div>
+      ${c.interests ? `<div class="fs11 muted" style="margin-bottom:6px">兴趣：${esc(c.interests)}</div>` : ''}
+      ${c.note ? `<div class="person-note">${esc(c.note)}</div>` : ''}
+      <div class="person-acts">
+        <button class="btn sm" data-act="edit-person" data-id="${c.id}">编辑</button>
+        <button class="btn sm ${c.is_default ? 'ok' : ''}" data-act="default-person" data-id="${c.id}">${c.is_default ? '默认同行 ✓' : '设为默认'}</button>
+        <button class="btn sm danger" data-act="del-person" data-id="${c.id}">删除</button>
+      </div>
+    </div>`;
+  }
+  out += `</div>`;
+  return out;
+}
+
+/* ---------------- 地点库 ---------------- */
+function renderPlaces() {
+  const cats = (S.meta?.category_order) || [];
+  const items = S.placeFilter
+    ? S.places.filter(p => p.category === S.placeFilter)
+    : S.places;
+
+  let out = `<div class="section"><span class="section-title">📍 地点库</span>
+    <span class="section-desc">${S.places.length} 个地方</span>
+    <div class="section-action">
+      <button class="btn sm" data-act="collect">⇣ 采集</button>
+      <button class="btn sm primary" data-act="add-place">＋ 加地方</button>
+    </div>
+  </div>`;
+
+  out += `<div class="flex gap9 wrap mb12">
+    <div class="pick ${!S.placeFilter ? 'on' : ''}" data-act="filter-place" data-cat="">
+      <span class="pick-name">全部</span></div>`;
+  for (const c of cats) {
+    const n = S.counts[c] || 0;
+    if (!n) continue;
+    out += `<div class="pick ${S.placeFilter === c ? 'on' : ''}" data-act="filter-place" data-cat="${esc(c)}">
+      <span class="pick-name">${catIcon(c)} ${esc(c)}</span>
+      <span class="pick-sub">${n}</span></div>`;
+  }
+  out += `</div>`;
+
+  out += `<div class="card-grid">`;
+  for (const p of items) {
+    out += `<div class="place">
+      <div class="place-top">
+        <span class="place-cat">${catIcon(p.category)}</span>
+        <span class="place-name">${esc(p.name)}</span>
+        <span class="tag">${esc(p.category)}</span>
+        ${p.score ? `<span class="tag cyan">${p.score}分</span>` : ''}
+      </div>
+      <div class="place-meta">
+        ${p.avg_cost ? `<span class="tag sun">人均 ${money(p.avg_cost)}</span>` : '<span class="tag green">免费</span>'}
+        ${p.duration_min ? `<span class="tag">${p.duration_min}分钟</span>` : ''}
+        ${p.drive_min ? `<span class="tag blue">车程 ${p.drive_min}分</span>` : ''}
+        ${p.distance_km ? `<span class="tag">${p.distance_km}km</span>` : ''}
+        ${p.district ? `<span class="tag">${esc(p.district)}</span>` : ''}
+        ${p.booking_needed ? '<span class="tag purple">要预订</span>' : ''}
+      </div>
+      ${p.tags ? `<div class="fs11 muted" style="margin-top:5px">${esc(p.tags)}</div>` : ''}
+      ${p.note ? `<div class="place-note">${esc(p.note)}</div>` : ''}
+      <div class="place-acts">
+        <button class="btn sm" data-act="edit-place" data-id="${p.id}">编辑</button>
+        <button class="btn sm ok" data-act="wish-place" data-id="${p.id}">★ 收藏</button>
+        <button class="btn sm danger" data-act="del-place" data-id="${p.id}">删</button>
+      </div>
+    </div>`;
+  }
+  out += `</div>`;
+
+  // ★ 图表：地点分布 + 品类结构
+  out += `<div class="section" style="margin:16px 0 8px">
+    <span class="section-title">📊 地点结构</span>
+    <span class="section-desc">品类分布与地理位置</span></div>`;
+  out += `<div class="chart-split">
+    <div class="chart-card">
+      <div class="chart-head"><span class="chart-title">地点分布</span>
+        <span class="chart-sub">距离 × 人均花费 · 气泡 = 评分</span></div>
+      <div class="chart md" id="chPlaceScatter"></div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-head"><span class="chart-title">品类结构</span>
+        <span class="chart-sub">各品类有多少个地方</span></div>
+      <div class="chart md" id="chCatPie"></div>
+    </div>
+  </div>`;
+
+  // ★ 图表：天气
+  out += `<div class="section" style="margin:16px 0 8px">
+    <span class="section-title">🌤 出行天气</span>
+    <span class="section-desc">实时数据 · 影响户外安排</span>
+    <div class="section-action"><button class="btn sm" data-act="reload-weather">↻ 刷新</button></div>
+    </div>`;
+  out += `<div class="chart-card">
+    <div class="chart-head"><span class="chart-title">${esc(S.city || '佛山')} 未来几天</span>
+      <span class="chart-sub" id="weatherSub">温度 + 降水概率</span>
+      <span class="chart-note" id="weatherNote">${esc(S.weatherSummary || '')}</span></div>
+    <div class="chart md" id="chWeather"></div>
+  </div>`;
+
+  if (!items.length) {
+    out = `<div class="card"><div class="empty"><div class="empty-emoji">📍</div>
+      地点库还是空的。<br><span class="fs12">点「采集」灌入种子库，或者手工添加你常去的地方。</span>
+      </div></div>`;
+  }
+  return out;
+}
+
+/* ---------------- 出行工具 ---------------- */
+function renderVehicles() {
+  let out = `<div class="section"><span class="section-title">🚗 出行工具</span>
+    <span class="section-desc">按用途自动选，不猜</span>
+    <div class="section-action"><button class="btn sm primary" data-act="add-vehicle">＋ 新增</button></div>
+  </div>`;
+  const icons = { "极氪 7X": "🚙", "问界 M9": "🚐", "台铃电动车": "🛵" };
+  for (const v of S.vehicles) {
+    out += `<div class="veh">
+      <div class="veh-icon">${icons[v.name] || (v.kind === 'ebike' ? '🛵' : '🚗')}</div>
+      <div class="veh-main">
+        <div class="veh-name">${esc(v.name)}
+          <span class="tag sun">${esc(v.use_for || '')}</span>
+          ${v.color ? `<span class="tag">${esc(v.color)}</span>` : ''}</div>
+        <div class="veh-specs">
+          <span class="tag cyan">${v.energy}</span>
+          <span class="tag">续航 ${v.range_km}km</span>
+          <span class="tag">${v.seats} 座</span>
+          <span class="tag blue">单程上限 ${v.max_trip_km}km</span>
+          <span class="tag">日均 ${money(v.daily_cost)}</span>
+        </div>
+        ${v.notes ? `<div class="veh-note">${esc(v.notes)}</div>` : ''}
+      </div>
+      <div class="flex gap9" style="flex-direction:column">
+        <button class="btn sm" data-act="edit-vehicle" data-id="${v.id}">编辑</button>
+        <button class="btn sm danger" data-act="del-vehicle" data-id="${v.id}">删</button>
+      </div>
+    </div>`;
+  }
+  return out;
+}
+
+/* ---------------- 目标 ---------------- */
+function renderGoals() {
+  let out = `<div class="section"><span class="section-title">◎ 游玩目标</span>
+    <span class="section-desc">决定品类和时间窗</span>
+    <div class="section-action"><button class="btn sm primary" data-act="add-goal">＋ 新增</button></div>
+  </div>`;
+  for (const g of S.goals) {
+    out += `<div class="goal ${S.goalId === g.id ? 'on' : ''}" data-act="pick-goal" data-id="${g.id}">
+      <div class="goal-icon">${g.icon || '🎯'}</div>
+      <div class="goal-main">
+        <div class="goal-name">${esc(g.name)}</div>
+        <div class="goal-desc">${esc(g.desc || '')}</div>
+        <div class="goal-meta">
+          <span class="tag cyan">${g.start_hour}:00 - ${g.end_hour}:00</span>
+          <span class="tag">${g.days} 天</span>
+          <span class="tag">${esc(g.pace)}节奏</span>
+          <span class="tag">${esc(g.budget_level)}档</span>
+          ${g.needs_car ? '<span class="tag sun">要开车</span>' : ''}
+          ${g.needs_hotel ? '<span class="tag purple">过夜</span>' : ''}
+        </div>
+      </div>
+      <div class="flex gap9" style="flex-direction:column">
+        <button class="btn sm" data-act="edit-goal" data-id="${g.id}">编辑</button>
+        <button class="btn sm danger" data-act="del-goal" data-id="${g.id}">删</button>
+      </div>
+    </div>`;
+  }
+  return out;
+}
+
+/* ---------------- 历史 ---------------- */
+function renderHistory() {
+  if (!S.plans.length) {
+    return `<div class="card"><div class="empty"><div class="empty-emoji">☰</div>
+      还没有保存的方案。<br><span class="fs12">出方案后点「保存方案」就会存在这儿。</span></div></div>`;
+  }
+  let out = `<div class="section"><span class="section-title">☰ 历史方案</span>
+    <span class="section-desc">${S.plans.length} 份</span></div><div class="card">`;
+  out += `<table class="tbl"><thead><tr>
+    <th>方案</th><th>日期</th><th>同行</th><th class="num">费用</th><th></th>
+    </tr></thead><tbody>`;
+  for (const p of S.plans) {
+    out += `<tr>
+      <td>${esc(p.title)}</td>
+      <td class="mono fs11">${esc(p.date_from || '')}</td>
+      <td class="fs11 muted">${esc(p.companions || '')}</td>
+      <td class="num">${money(p.total_cost)}</td>
+      <td><button class="btn sm" data-act="open-plan" data-id="${p.id}">看</button>
+        <button class="btn sm danger" data-act="del-plan" data-id="${p.id}">删</button></td>
+    </tr>`;
+  }
+  out += `</tbody></table></div>`;
+  return out;
+}
+
+/* ---------------- 收藏 ---------------- */
+function renderWish() {
+  if (!S.wish.length) {
+    return `<div class="card"><div class="empty"><div class="empty-emoji">★</div>
+      还没有收藏。<br><span class="fs12">在地点库里点「★ 收藏」，去过的地方标「去过」，不想去的标「不去」。</span>
+      </div></div>`;
+  }
+  let out = `<div class="section"><span class="section-title">★ 收藏</span>
+    <span class="section-desc">${S.wish.length} 个</span></div><div class="card-grid">`;
+  for (const w of S.wish) {
+    const p = w.place || {};
+    out += `<div class="place">
+      <div class="place-top">
+        <span class="place-cat">${catIcon(p.category)}</span>
+        <span class="place-name">${esc(p.name)}</span>
+        <span class="tag ${w.status === 'been' ? 'green' : w.status === 'disliked' ? 'red' : 'sun'}">
+          ${w.status === 'been' ? '去过' : w.status === 'disliked' ? '不去' : '想去'}</span>
+      </div>
+      <div class="place-meta">
+        ${p.avg_cost ? `<span class="tag sun">人均 ${money(p.avg_cost)}</span>` : ''}
+        ${p.district ? `<span class="tag">${esc(p.district)}</span>` : ''}
+      </div>
+      ${w.note ? `<div class="place-note">${esc(w.note)}</div>` : ''}
+      <div class="place-acts">
+        <button class="btn sm" data-act="edit-wish" data-id="${w.id}">改</button>
+        <button class="btn sm danger" data-act="del-wish" data-id="${w.id}">删</button>
+      </div>
+    </div>`;
+  }
+  out += `</div>`;
+  return out;
+}
+
+// ================================================================
+// 交互
+// ================================================================
+function wireContent() {
+  $$('#content [data-act]').forEach(el => {
+    el.onclick = (ev) => { ev.stopPropagation(); onAction(el.dataset.act, el); };
+  });
+  const df = $('#dateFrom');
+  if (df) df.onchange = (e) => { S.dateFrom = e.target.value; };
+  mountTravelCharts();
+}
+
+/* ================================================================
+   图表挂载
+   ================================================================ */
+function mountTravelCharts() {
+  if (!window.V5Travel || !window.V5Chart) return;
+
+  // ---- 行程甘特 ----
+  const gantt = $('#chGantt');
+  if (gantt) V5Travel.itineraryGantt(gantt, (S.plan && S.plan.timeline) || []);
+
+  // ---- 费用构成 ----
+  const pie = $('#chCostPie');
+  if (pie) V5Travel.costPie(pie, (S.plan && S.plan.timeline) || []);
+
+  // ---- 品类雷达 ----
+  const radar = $('#chCatRadar');
+  if (radar) V5Travel.categoryRadar(radar, (S.plan && S.plan.timeline) || []);
+
+  // ---- 同行人偏好对比 ----
+  const pref = $('#chPrefRadar');
+  if (pref) {
+    const picked = (S.companions || []).filter(c => S.picked.includes(c.id));
+    // 偏好来自真实的档案字段：interests（逗号分隔）+ pace + budget_level
+    const profiles = picked.map(c => {
+      const items = [];
+      for (const s of String(c.interests || '').split(/[,，、]/)) {
+        const t = s.trim();
+        if (t) items.push({ category: t, score: 1 });
+      }
+      if (c.pace) items.push({ category: `${c.pace}节奏`, score: .8 });
+      if (c.budget_level) items.push({ category: `${c.budget_level}预算`, score: .7 });
+      return { name: c.name, prefs: items };
+    });
+    V5Travel.preferenceRadar(pref, profiles);
+  }
+
+  // ---- 地点散点（有经纬度的用真坐标，没有的用距离×花费）----
+  const sc = $('#chPlaceScatter');
+  if (sc) {
+    const items = S.placeFilter
+      ? (S.places || []).filter(p => p.category === S.placeFilter)
+      : (S.places || []);
+    const withGeo = items.filter(p => Number(p.lat) && Number(p.lng));
+    if (withGeo.length >= 2) {
+      V5Travel.geoScatter(sc, items);
+    } else {
+      V5Travel.placeScatter(sc, items);
+    }
+  }
+
+  // ---- 品类结构饼 ----
+  const cp = $('#chCatPie');
+  if (cp) {
+    const byCat = {};
+    for (const p of (S.places || [])) {
+      byCat[p.category] = (byCat[p.category] || 0) + 1;
+    }
+    const data = Object.keys(byCat).map((k, i) => ({
+      name: k, value: byCat[k],
+      itemStyle: { color: V5Travel.toneOf(k) },
+    }));
+    V5Chart.init(cp, {
+      tooltip: { trigger: 'item', formatter: (p) => `${p.name}<br/>${p.value} 个地方` },
+      legend: { orient: 'vertical', right: 4, top: 'middle', itemGap: 8 },
+      series: [{
+        type: 'pie',
+        radius: ['48%', '74%'],
+        center: ['38%', '50%'],
+        itemStyle: { borderRadius: 4, borderWidth: 0 },
+        label: { show: false }, labelLine: { show: false },
+        data,
+      }],
+    });
+  }
+
+  // ---- 天气 ----
+  const w = $('#chWeather');
+  if (w) {
+    if (S.weather && S.weather.length) V5Travel.weatherChart(w, S.weather);
+    else V5Chart.showEmpty(w, '正在拿天气…');
+  }
+}
+
+async function onAction(act, el) {
+  const id = el.dataset.id;
+  switch (act) {
+    case 'plan-analyze': {
+      doAnalyzePlan();
+      break;
+    }
+    case 'search-clear': {
+      S.searchQ = '';
+      S.searchResult = null;
+      const si = $('#searchInput');
+      if (si) si.value = '';
+      const sc = $('#searchClear');
+      if (sc) sc.hidden = true;
+      render();
+      break;
+    }
+    case 'reload-weather':
+      await loadWeather();
+      mountTravelCharts();
+      break;
+    case 'preview-refresh':
+      await refreshPreview();
+      break;
+    case 'toggle-person': {
+      const cid = Number(id);
+      if (S.picked.includes(cid)) S.picked = S.picked.filter(x => x !== cid);
+      else S.picked.push(cid);
+      render();
+      break;
+    }
+    case 'pick-goal': S.goalId = Number(id); render(); break;
+    case 'go-people': switchView('people'); break;
+    case 'go-targets': switchView('target'); break;
+    case 'gen': await genPlan(); break;
+    case 'ai-comment': await aiComment(); break;
+    case 'ai-alt': await aiAlt(); break;
+    case 'save-plan': await savePlan(); break;
+    case 'filter-place': S.placeFilter = el.dataset.cat || ''; render(); break;
+    case 'collect': await doCollect(); break;
+    case 'wish-place': {
+      await api('/api/wishlist', { method: 'POST', body: { place_id: Number(id) } });
+      toast('已收藏', 'ok');
+      await load();
+      break;
+    }
+    case 'del-place':
+      if (confirm('确定删除这个地方？')) {
+        await api('/api/places/' + id, { method: 'DELETE' });
+        await load();
+      }
+      break;
+    case 'add-place': openPlace(null); break;
+    case 'edit-place': {
+      const p = S.places.find(x => String(x.id) === String(id));
+      openPlace(p); break;
+    }
+    case 'add-person': openPerson(null); break;
+    case 'edit-person': {
+      const c = S.companions.find(x => String(x.id) === String(id));
+      openPerson(c); break;
+    }
+    case 'del-person':
+      if (confirm('确定删除这个人？')) {
+        await api('/api/companions/' + id, { method: 'DELETE' });
+        S.picked = S.picked.filter(x => x !== Number(id));
+        await load();
+      }
+      break;
+    case 'default-person': {
+      const c = S.companions.find(x => String(x.id) === String(id));
+      await api(`/api/companions/${id}/default`, { method: 'POST', body: { value: !c.is_default } });
+      await load();
+      break;
+    }
+    case 'add-vehicle': openVehicle(null); break;
+    case 'edit-vehicle': {
+      const v = S.vehicles.find(x => String(x.id) === String(id));
+      openVehicle(v); break;
+    }
+    case 'del-vehicle':
+      if (confirm('确定删除这台车？')) {
+        await api('/api/vehicles/' + id, { method: 'DELETE' });
+        await load();
+      }
+      break;
+    case 'add-goal': openGoal(null); break;
+    case 'edit-goal': {
+      const g = S.goals.find(x => String(x.id) === String(id));
+      openGoal(g); break;
+    }
+    case 'del-goal':
+      if (confirm('确定删除这个目标？')) {
+        await api('/api/goals/' + id, { method: 'DELETE' });
+        await load();
+      }
+      break;
+    case 'open-plan': {
+      const p = await api('/api/plans/' + id);
+      S.plan = {
+        title: p.title, summary: p.summary, timeline: p.items || [],
+        total_cost: p.total_cost, total_drive_min: p.total_drive_min,
+        total_drive_km: p.total_drive_km, vehicle: {}, companions: [],
+        warnings: [], plan_id: p.id,
+      };
+      switchView('plan');
+      break;
+    }
+    case 'del-plan':
+      await api('/api/plans/' + id, { method: 'DELETE' });
+      await load();
+      break;
+    case 'del-wish':
+      await api('/api/wishlist/' + id, { method: 'DELETE' });
+      await load();
+      break;
+    case 'edit-wish': {
+      const w = S.wish.find(x => String(x.id) === String(id));
+      openWish(w); break;
+    }
+  }
+}
+
+function switchView(v) {
+  S.view = v;
+  $$('.nav-i').forEach(x => x.classList.toggle('on', x.dataset.view === v));
+  render();
+}
+
+// ---------------- 生成 ----------------
+async function genPlan() {
+  if (!S.picked.length) return toast('先选同行人', 'err');
+  if (!S.goalId) return toast('先选目标', 'err');
+  const btn = $('#btnGen');
+  btn.disabled = true; btn.textContent = '生成中…';
+  try {
+    S.plan = await api('/api/plan', { method: 'POST', body: {
+      companions: S.picked, goal_id: S.goalId, date_from: S.dateFrom, save: false,
+    }});
+    toast('方案好了', 'ok');
+    render();
+  } catch (e) {
+    toast('生成失败：' + e.message, 'err');
+  }
+  btn.disabled = false; btn.textContent = '✦ 出方案';
+}
+
+async function savePlan() {
+  if (!S.plan) return;
+  try {
+    const r = await api('/api/plan', { method: 'POST', body: {
+      companions: S.picked, goal_id: S.goalId, date_from: S.dateFrom, save: true,
+    }});
+    S.plan.plan_id = r.plan_id;
+    toast('已保存', 'ok');
+    await load();
+  } catch (e) { toast('保存失败：' + e.message, 'err'); }
+}
+
+async function aiComment() {
+  const box = $('#aiBox');
+  if (!box) return;
+  box.innerHTML = `<div class="muted fs12 mt12">AI 正在看这套方案…</div>`;
+  try {
+    const r = await api('/api/ai/comment', { method: 'POST', body: {
+      companions: S.picked, goal_id: S.goalId, date_from: S.dateFrom,
+      plan_id: S.plan?.plan_id || 0,
+    }});
+    box.innerHTML = `<div class="ai-box">
+      <div class="ai-who">${esc(r.provider || 'AI')}${r.model ? ' · ' + esc(r.model) : ''}</div>
+      <div class="ai-text">${md2html(r.text)}</div></div>`;
+  } catch (e) {
+    box.innerHTML = `<div class="muted fs12 mt12">失败：${esc(e.message)}</div>`;
+  }
+}
+
+async function aiAlt() {
+  const box = $('#aiBox');
+  if (!box) return;
+  box.innerHTML = `<div class="muted fs12 mt12">正在找备选…</div>`;
+  try {
+    const r = await api('/api/ai/alternatives', { method: 'POST', body: {
+      companions: S.picked, goal_id: S.goalId,
+    }});
+    let h = `<div class="ai-box">
+      <div class="ai-who">${esc(r.provider || 'AI')}${r.model ? ' · ' + esc(r.model) : ''}</div>
+      <div class="ai-text">${md2html(r.text)}</div></div>`;
+    if ((r.places || []).length) {
+      h += `<div class="section" style="margin:12px 0 7px"><span class="section-title">备选场所</span></div>
+        <div class="card-grid">`;
+      for (const p of r.places) {
+        h += `<div class="place">
+          <div class="place-top"><span class="place-cat">${catIcon(p.category)}</span>
+            <span class="place-name">${esc(p.name)}</span>
+            <span class="tag">${esc(p.category)}</span>
+            ${p.score ? `<span class="tag cyan">${p.score}分</span>` : ''}</div>
+          <div class="place-meta">
+            ${p.avg_cost ? `<span class="tag sun">人均 ${money(p.avg_cost)}</span>` : ''}
+            ${p.drive_min ? `<span class="tag blue">车程 ${p.drive_min}分</span>` : ''}
+            ${p.district ? `<span class="tag">${esc(p.district)}</span>` : ''}</div>
+          <div class="place-note">${esc(p.why || '')}</div>
+        </div>`;
+      }
+      h += `</div>`;
+    }
+    box.innerHTML = h;
+  } catch (e) {
+    box.innerHTML = `<div class="muted fs12 mt12">失败：${esc(e.message)}</div>`;
+  }
+}
+
+async function doCollect() {
+  const btn = $('#btnCollect');
+  btn.disabled = true; btn.textContent = '采集中…';
+  try {
+    const r = await api('/api/collect', { method: 'POST', body: { city: '佛山' } });
+    toast(`采集完成：找到 ${r.found}，写入 ${r.saved}`, 'ok');
+    await load();
+  } catch (e) { toast('采集失败：' + e.message, 'err'); }
+  btn.disabled = false; btn.textContent = '⇣ 采集地点';
+}
+
+// ---------------- 弹层 ----------------
+function openModal(title, body, foot) {
+  $('#modalTitle').textContent = title;
+  $('#modalBody').innerHTML = body;
+  $('#modalFoot').innerHTML = foot || '<button class="btn" data-act="close">关闭</button>';
+  $('#modal').classList.add('open');
+  $$('#modalFoot [data-act]').forEach(b => {
+    if (b.dataset.act === 'close') b.onclick = closeModal;
+  });
+}
+function closeModal() { $('#modal').classList.remove('open'); }
+
+function openPerson(c) {
+  c = c || {};
+  const interestPresets = ['自驾', '美食', '咖啡', '放松', '唱歌', '按摩', '夜生活',
+                           '购物', '自然', '亲子', '运动', '夜宵', '电竞', '摄影'];
+  openModal(c.id ? '编辑人员' : '新增人员', `
+    <div class="form-grid">
+      <div class="field"><label class="field-label">姓名 *</label>
+        <input class="input" id="pName" value="${esc(c.name || '')}"></div>
+      <div class="field"><label class="field-label">关系</label>
+        <input class="input" id="pRel" value="${esc(c.relation || '')}"
+          placeholder="本人/妻子/女儿/好友/母亲"></div>
+      <div class="field"><label class="field-label">常住地</label>
+        <input class="input" id="pCity" value="${esc(c.city || '')}" placeholder="佛山顺德北滘"></div>
+      <div class="field"><label class="field-label">电话</label>
+        <input class="input" id="pPhone" value="${esc(c.phone || '')}"></div>
+      <div class="field"><label class="field-label">节奏</label>
+        <select class="select" id="pPace">
+          ${['慢', '中', '快'].map(x => `<option ${c.pace === x ? 'selected' : ''}>${x}</option>`).join('')}
+        </select><div class="field-hint">慢 = 一天少排几个点，留足休息</div></div>
+      <div class="field"><label class="field-label">预算档</label>
+        <select class="select" id="pBudget">
+          ${['实惠', '中', '高档'].map(x => `<option ${c.budget_level === x ? 'selected' : ''}>${x}</option>`).join('')}
+        </select></div>
+      <div class="field"><label class="field-label">睡觉时间</label>
+        <input class="input" id="pBed" value="${esc(c.bedtime || '')}" placeholder="23:30"></div>
+      <div class="field"><label class="field-label">体力上限（小时）</label>
+        <input class="input" id="pEnergy" type="number" step="0.5" value="${c.energy_limit || ''}"
+          placeholder="0 = 不限"><div class="field-hint">超过这个时长就少排点</div></div>
+      <div class="field full"><label class="field-label">忌口</label>
+        <input class="input" id="pDiet" value="${esc(c.dietary || '')}" placeholder="不吃辣 / 素食">
+        <div class="field-hint">会自动避开踩雷的馆子</div></div>
+      <div class="field full"><label class="field-label">兴趣（逗号分隔）</label>
+        <input class="input" id="pInt" value="${esc(c.interests || '')}">
+        <div class="field-hint">可选：${interestPresets.join('、')}</div></div>
+      <div class="field full"><label class="field-label">备注</label>
+        <textarea class="textarea" id="pNote" rows="2">${esc(c.note || '')}</textarea></div>
+      <div class="field"><label class="field-label">核心人员</label>
+        <select class="select" id="pCore"><option value="0">否</option>
+          <option value="1" ${c.is_core ? 'selected' : ''}>是</option></select></div>
+      <div class="field"><label class="field-label">默认同行</label>
+        <select class="select" id="pDef"><option value="0">否</option>
+          <option value="1" ${c.is_default ? 'selected' : ''}>是</option></select></div>
+    </div>
+  `, `<button class="btn" data-act="close">取消</button>
+      <button class="btn primary" data-act="save">保存</button>`);
+  $$('#modalFoot [data-act]').forEach(b => {
+    b.onclick = async () => {
+      if (b.dataset.act === 'close') return closeModal();
+      const name = $('#pName').value.trim();
+      if (!name) return toast('姓名不能为空', 'err');
+      b.disabled = true; b.textContent = '保存中…';
+      try {
+        await api('/api/companions', { method: 'POST', body: {
+          name, relation: $('#pRel').value.trim(), city: $('#pCity').value.trim(),
+          phone: $('#pPhone').value.trim(), pace: $('#pPace').value,
+          budget_level: $('#pBudget').value, bedtime: $('#pBed').value.trim(),
+          energy_limit: parseFloat($('#pEnergy').value || '0'),
+          dietary: $('#pDiet').value.trim(), interests: $('#pInt').value.trim(),
+          note: $('#pNote').value.trim(),
+          is_core: $('#pCore').value === '1' ? 1 : 0,
+          is_default: $('#pDef').value === '1' ? 1 : 0,
+          status: 'active',
+        }});
+        toast('已保存', 'ok');
+        closeModal(); await load();
+      } catch (e) {
+        toast('保存失败：' + e.message, 'err');
+        b.disabled = false; b.textContent = '保存';
+      }
+    };
+  });
+}
+
+function openPlace(p) {
+  p = p || {};
+  const cats = (S.meta?.category_order) || [];
+  openModal(p.id ? '编辑地点' : '新增地点', `
+    <div class="form-grid">
+      <div class="field"><label class="field-label">名称 *</label>
+        <input class="input" id="lName" value="${esc(p.name || '')}"></div>
+      <div class="field"><label class="field-label">品类 *</label>
+        <select class="select" id="lCat">${cats.map(c =>
+          `<option ${p.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+      <div class="field"><label class="field-label">城市</label>
+        <input class="input" id="lCity" value="${esc(p.city || '佛山')}"></div>
+      <div class="field"><label class="field-label">区</label>
+        <input class="input" id="lDist" value="${esc(p.district || '')}"></div>
+      <div class="field full"><label class="field-label">地址</label>
+        <input class="input" id="lAddr" value="${esc(p.address || '')}"></div>
+      <div class="field"><label class="field-label">人均（元）</label>
+        <input class="input" id="lCost" type="number" step="10" value="${p.avg_cost || ''}"></div>
+      <div class="field"><label class="field-label">评分</label>
+        <input class="input" id="lScore" type="number" step="0.1" value="${p.score || ''}"></div>
+      <div class="field"><label class="field-label">建议停留（分钟）</label>
+        <input class="input" id="lDur" type="number" step="15" value="${p.duration_min || ''}"></div>
+      <div class="field"><label class="field-label">车程（分钟）</label>
+        <input class="input" id="lDrive" type="number" step="5" value="${p.drive_min || ''}"></div>
+      <div class="field"><label class="field-label">距离（km）</label>
+        <input class="input" id="lDist2" type="number" step="1" value="${p.distance_km || ''}"></div>
+      <div class="field"><label class="field-label">开始营业（小时）</label>
+        <input class="input" id="lFrom" type="number" step="0.5" value="${p.open_from || ''}"
+          placeholder="18"></div>
+      <div class="field"><label class="field-label">结束营业（小时）</label>
+        <input class="input" id="lTo" type="number" step="0.5" value="${p.open_to || ''}"
+          placeholder="26"><div class="field-hint">跨夜写大于 24，比如 KTV 写 26</div></div>
+      <div class="field full"><label class="field-label">标签（逗号分隔）</label>
+        <input class="input" id="lTags" value="${esc(p.tags || '')}"
+          placeholder="粤菜,鱼生,无辣,适合两个人"></div>
+      <div class="field full"><label class="field-label">适合谁（逗号分隔）</label>
+        <input class="input" id="lSuit" value="${esc(p.suitable_for || '')}"
+          placeholder="情侣,朋友,亲子,长辈"></div>
+      <div class="field"><label class="field-label">节奏</label>
+        <select class="select" id="lPace">${['慢', '中', '快'].map(x =>
+          `<option ${p.best_pace === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div class="field"><label class="field-label">需要预订</label>
+        <select class="select" id="lBook"><option value="0">否</option>
+          <option value="1" ${p.booking_needed ? 'selected' : ''}>是</option></select></div>
+      <div class="field full"><label class="field-label">备注</label>
+        <textarea class="textarea" id="lNote" rows="2">${esc(p.note || '')}</textarea></div>
+    </div>
+  `, `<button class="btn" data-act="close">取消</button>
+      <button class="btn primary" data-act="save">保存</button>`);
+  $$('#modalFoot [data-act]').forEach(b => {
+    b.onclick = async () => {
+      if (b.dataset.act === 'close') return closeModal();
+      const name = $('#lName').value.trim();
+      if (!name) return toast('名称不能为空', 'err');
+      b.disabled = true; b.textContent = '保存中…';
+      try {
+        await api('/api/places', { method: 'POST', body: {
+          name, category: $('#lCat').value, city: $('#lCity').value.trim(),
+          district: $('#lDist').value.trim(), address: $('#lAddr').value.trim(),
+          avg_cost: parseFloat($('#lCost').value || '0'),
+          score: parseFloat($('#lScore').value || '0'),
+          duration_min: parseInt($('#lDur').value || '0'),
+          drive_min: parseInt($('#lDrive').value || '0'),
+          distance_km: parseFloat($('#lDist2').value || '0'),
+          open_from: parseFloat($('#lFrom').value || '0'),
+          open_to: parseFloat($('#lTo').value || '0'),
+          tags: $('#lTags').value.trim(), suitable_for: $('#lSuit').value.trim(),
+          best_pace: $('#lPace').value,
+          booking_needed: $('#lBook').value === '1' ? 1 : 0,
+          note: $('#lNote').value.trim(),
+          status: 'active', source: 'manual',
+        }});
+        toast('已保存', 'ok');
+        closeModal(); await load();
+      } catch (e) {
+        toast('保存失败：' + e.message, 'err');
+        b.disabled = false; b.textContent = '保存';
+      }
+    };
+  });
+}
+
+function openVehicle(v) {
+  v = v || {};
+  openModal(v.id ? '编辑车辆' : '新增车辆', `
+    <div class="form-grid">
+      <div class="field"><label class="field-label">车型 *</label>
+        <input class="input" id="vName" value="${esc(v.name || '')}"></div>
+      <div class="field"><label class="field-label">类型</label>
+        <select class="select" id="vKind">
+          ${[['car', '汽车'], ['ebike', '电动车'], ['train', '火车'], ['flight', '飞机']]
+            .map(([k, n]) => `<option value="${k}" ${v.kind === k ? 'selected' : ''}>${n}</option>`).join('')}
+        </select></div>
+      <div class="field"><label class="field-label">颜色</label>
+        <input class="input" id="vColor" value="${esc(v.color || '')}"></div>
+      <div class="field"><label class="field-label">座位</label>
+        <input class="input" id="vSeats" type="number" value="${v.seats || 5}"></div>
+      <div class="field"><label class="field-label">续航 km</label>
+        <input class="input" id="vRange" type="number" value="${v.range_km || ''}"></div>
+      <div class="field"><label class="field-label">能源</label>
+        <input class="input" id="vEnergy" value="${esc(v.energy || '')}" placeholder="纯电/混动"></div>
+      <div class="field full"><label class="field-label">用途（逗号分隔）</label>
+        <input class="input" id="vUse" value="${esc(v.use_for || '')}"
+          placeholder="市内/近郊"><div class="field-hint">规则会按用途选车，比如「市内/近郊」「长途」「短程代步」</div></div>
+      <div class="field"><label class="field-label">单程上限 km</label>
+        <input class="input" id="vMax" type="number" value="${v.max_trip_km || ''}"></div>
+      <div class="field"><label class="field-label">日均成本（元）</label>
+        <input class="input" id="vCost" type="number" value="${v.daily_cost || ''}"></div>
+      <div class="field full"><label class="field-label">备注</label>
+        <textarea class="textarea" id="vNote" rows="2">${esc(v.notes || '')}</textarea></div>
+    </div>
+  `, `<button class="btn" data-act="close">取消</button>
+      <button class="btn primary" data-act="save">保存</button>`);
+  $$('#modalFoot [data-act]').forEach(b => {
+    b.onclick = async () => {
+      if (b.dataset.act === 'close') return closeModal();
+      const name = $('#vName').value.trim();
+      if (!name) return toast('车型不能为空', 'err');
+      b.disabled = true; b.textContent = '保存中…';
+      try {
+        await api('/api/vehicles', { method: 'POST', body: {
+          name, kind: $('#vKind').value, color: $('#vColor').value.trim(),
+          seats: parseInt($('#vSeats').value || '5'),
+          range_km: parseFloat($('#vRange').value || '0'),
+          energy: $('#vEnergy').value.trim(), use_for: $('#vUse').value.trim(),
+          max_trip_km: parseFloat($('#vMax').value || '0'),
+          daily_cost: parseFloat($('#vCost').value || '0'),
+          notes: $('#vNote').value.trim(), source: 'manual',
+        }});
+        toast('已保存', 'ok');
+        closeModal(); await load();
+      } catch (e) {
+        toast('保存失败：' + e.message, 'err');
+        b.disabled = false; b.textContent = '保存';
+      }
+    };
+  });
+}
+
+function openGoal(g) {
+  g = g || {};
+  const cats = (S.meta?.category_order) || [];
+  openModal(g.id ? '编辑目标' : '新增目标', `
+    <div class="form-grid">
+      <div class="field"><label class="field-label">名称 *</label>
+        <input class="input" id="gName" value="${esc(g.name || '')}"></div>
+      <div class="field"><label class="field-label">图标</label>
+        <input class="input" id="gIcon" value="${esc(g.icon || '🎯')}"></div>
+      <div class="field"><label class="field-label">开始时间（小时）</label>
+        <input class="input" id="gFrom" type="number" step="0.5" value="${g.start_hour !== undefined ? g.start_hour : 18}"></div>
+      <div class="field"><label class="field-label">结束时间（小时）</label>
+        <input class="input" id="gTo" type="number" step="0.5" value="${g.end_hour !== undefined ? g.end_hour : 22}"></div>
+      <div class="field"><label class="field-label">天数</label>
+        <input class="input" id="gDays" type="number" value="${g.days || 1}"></div>
+      <div class="field"><label class="field-label">节奏</label>
+        <select class="select" id="gPace">${['慢', '中', '快'].map(x =>
+          `<option ${g.pace === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div class="field"><label class="field-label">预算档</label>
+        <select class="select" id="gBudget">${['实惠', '中', '高档'].map(x =>
+          `<option ${g.budget_level === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div class="field"><label class="field-label">需要开车</label>
+        <select class="select" id="gCar"><option value="0">否</option>
+          <option value="1" ${g.needs_car ? 'selected' : ''}>是</option></select></div>
+      <div class="field full"><label class="field-label">品类顺序（逗号分隔，按先后）</label>
+        <input class="input" id="gCats" value="${esc(g.categories || '')}"
+          placeholder="餐饮,按摩,KTV,夜宵"><div class="field-hint">顺序就是行程先后。晚场写「餐饮」在前。</div></div>
+      <div class="field full"><label class="field-label">说明</label>
+        <input class="input" id="gDesc" value="${esc(g.desc || '')}"></div>
+    </div>
+  `, `<button class="btn" data-act="close">取消</button>
+      <button class="btn primary" data-act="save">保存</button>`);
+  $$('#modalFoot [data-act]').forEach(b => {
+    b.onclick = async () => {
+      if (b.dataset.act === 'close') return closeModal();
+      const name = $('#gName').value.trim();
+      if (!name) return toast('名称不能为空', 'err');
+      b.disabled = true; b.textContent = '保存中…';
+      try {
+        await api('/api/goals', { method: 'POST', body: {
+          name, icon: $('#gIcon').value.trim(),
+          start_hour: parseFloat($('#gFrom').value || '0'),
+          end_hour: parseFloat($('#gTo').value || '24'),
+          days: parseInt($('#gDays').value || '1'),
+          pace: $('#gPace').value, budget_level: $('#gBudget').value,
+          needs_car: $('#gCar').value === '1' ? 1 : 0,
+          needs_hotel: 0, duration_hours: 0,
+          categories: $('#gCats').value.trim(), desc: $('#gDesc').value.trim(),
+          status: 'active',
+        }});
+        toast('已保存', 'ok');
+        closeModal(); await load();
+      } catch (e) {
+        toast('保存失败：' + e.message, 'err');
+        b.disabled = false; b.textContent = '保存';
+      }
+    };
+  });
+}
+
+function openWish(w) {
+  w = w || {};
+  openModal('收藏', `
+    <div class="form-grid">
+      <div class="field"><label class="field-label">状态</label>
+        <select class="select" id="wStatus">
+          ${[['want', '想去'], ['been', '去过'], ['disliked', '不去']].map(([k, n]) =>
+            `<option value="${k}" ${w.status === k ? 'selected' : ''}>${n}</option>`).join('')}
+        </select></div>
+      <div class="field"><label class="field-label">评分</label>
+        <input class="input" id="wRating" type="number" step="0.5" value="${w.rating || ''}"></div>
+      <div class="field full"><label class="field-label">备注</label>
+        <input class="input" id="wNote" value="${esc(w.note || '')}"></div>
+    </div>
+  `, `<button class="btn" data-act="close">取消</button>
+      <button class="btn primary" data-act="save">保存</button>`);
+  $$('#modalFoot [data-act]').forEach(b => {
+    b.onclick = async () => {
+      if (b.dataset.act === 'close') return closeModal();
+      try {
+        await api('/api/wishlist', { method: 'POST', body: {
+          place_id: w.place_id, companion_id: w.companion_id || 0,
+          status: $('#wStatus').value,
+          rating: parseFloat($('#wRating').value || '0'),
+          note: $('#wNote').value.trim(),
+        }});
+        toast('已保存', 'ok');
+        closeModal(); await load();
+      } catch (e) { toast('保存失败：' + e.message, 'err'); }
+    };
+  });
+}
+
+/* ★ 流式 AI 问答（逐字渲染 + 停止按钮）
+   —— 统一组件 v5-ai.js，各模块共用一套体验 */
+async function askAI() {
+  const q = $('#askInput').value.trim();
+  if (!q) return toast('先写个问题', 'err');
+  openModal('AI 回答', `<div class="ai-box">
+    <div class="ai-text" id="streamText"></div>
+    <div class="v5ai-bar" id="streamBar"></div>
+  </div>`, '');
+  const textEl = $('#streamText');
+  const barEl = $('#streamBar');
+  const think = V5AI.thinking('正在结合你的偏好和地点库思考…');
+  textEl.appendChild(think);
+
+  let handle = null;
+  let acc = '';
+  const stop = V5AI.stopButton(() => { if (handle) handle.abort(); });
+  barEl.appendChild(stop);
+
+  try {
+    handle = await V5AI.stream(document.body, {
+      url: '/api/ai/ask/stream',
+      payload: { question: q },
+      onChunk: (piece, all) => {
+        if (think.parentNode) think.remove();
+        acc = all;
+        V5AI.render(textEl, all, { markdown: md2html });
+      },
+      onRetry: (n) => {
+        const t = document.createElement('span');
+        t.className = 'v5ai-retry';
+        t.textContent = `连接中断，正在重试（第 ${n} 次）…`;
+        barEl.appendChild(t);
+      },
+      onDone: () => {
+        if (think.parentNode) think.remove();
+        V5AI.render(textEl, acc, { markdown: md2html, cursor: false });
+      },
+      onError: (msg) => {
+        if (think.parentNode) think.remove();
+        V5AI.render(textEl, acc || ('失败：' + msg), { markdown: md2html, cursor: false });
+      },
+    });
+    await handle.done;
+  } catch (e) {
+    if (think.parentNode) think.remove();
+    V5AI.render(textEl, acc || ('失败：' + e.message), { markdown: md2html, cursor: false });
+  }
+}
+
+// ================================================================
+// 启动
+// ================================================================
+function boot() {
+  $$('.nav-i').forEach(b => {
+    b.onclick = () => switchView(b.dataset.view);
+  });
+  $('#btnGen').onclick = genPlan;
+  $('#btnCollect').onclick = doCollect;
+  $('#modalClose').onclick = closeModal;
+  $('#modal').querySelector('.modal-bg').onclick = closeModal;
+  $('#askInput').onkeydown = (e) => { if (e.key === 'Enter') askAI(); };
+  $('#btnAsk').onclick = askAI;
+  // ★ 搜索
+  const si = $('#searchInput');
+  if (si) {
+    si.onkeydown = (e) => { if (e.key === 'Enter') doSearch(); };
+    si.oninput = () => { const sc = $('#searchClear'); if (sc) sc.hidden = !si.value; };
+  }
+  const sb = $('#btnSearch');
+  if (sb) sb.onclick = doSearch;
+  const sc = $('#searchClear');
+  if (sc) sc.onclick = () => {
+    if (si) si.value = '';
+    sc.hidden = true;
+    S.searchQ = '';
+    S.searchResult = null;
+    render();
+  };
+  load();
+}
+
+document.addEventListener('DOMContentLoaded', boot);
+
+/* ============================================================
+   v5 · 背景初始化
+   ============================================================ */
+(function () {
+  if (!window.V5) return;
+  V5.init({
+    bg: '/assets/bg-travel.jpg',
+    accent: '#5FC9C0',
+    scrim: 0.34, bright: 0.92, sat: 0.78,
+  });
+  // 内容渲染后补入场动画 + 卡片光晕
+  const enhance = () => {
+    V5.stagger('.card, .risk-hero, .team-card, .find, .skill, .tier, .pick, .goal, .place, .person, .veh, .kpi', 38, 460);
+    V5.glow('.card, .team-card, .find, .skill, .pick, .goal, .place, .person, .veh');
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(enhance, 60));
+  } else {
+    setTimeout(enhance, 60);
+  }
+  // 内容区变化后重新增强（模块用 innerHTML 重绘）
+  const obs = new MutationObserver(() => {
+    clearTimeout(window.__v5t);
+    window.__v5t = setTimeout(enhance, 80);
+  });
+  const c = document.getElementById('content');
+  if (c) obs.observe(c, { childList: true, subtree: false });
+})();

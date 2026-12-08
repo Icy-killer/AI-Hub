@@ -1,0 +1,163 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>0b4b9191a0_初始文档.pptx</title><style>
+:root {
+  --c-primary: #1F3864;
+  --c-secondary: #2E5C8A;
+  --c-accent: #C9A227;
+  --c-bg: #FFFFFF;
+  --c-bg-alt: #F4F6FA;
+  --c-text: #1A1F2E;
+  --c-text2: #5A6478;
+  --c-line: #D8DEE9;
+  --f-title: "Georgia", "Source Han Serif SC", sans-serif;
+  --f-body: "Arial", "PingFang SC", sans-serif;
+  --radius: 0px;
+  --margin: 5%;
+  /* ★ 2026-12-04：字号也要跟 --s 一起缩放（否则框缩了字没缩 → 溢出） */
+  --title-size: calc(28px * var(--s));
+  --body-size: calc(12.0px * var(--s));
+  --kpi-size: calc(38px * var(--s));
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--c-bg); color: var(--c-text);
+  font-family: var(--f-body); font-size: var(--body-size); line-height: 1.6;
+}
+/* ★★ 2026-12-04：画布固定 960×540（= PPT 标准 13.333×7.5in）。
+   ★★★ 为什么**不用** transform: scale()：
+     转换脚本的 JS 读的是 getBoundingClientRect()（**含 transform 缩放**），
+     而字号读的是 getComputedStyle()（**不含缩放**）→
+     ★ 框高被缩了 0.889、字号没缩 → 框装不下字 → 验收器报「文字溢出」。
+   → 正确做法：**所有尺寸都从 --s 变量算**，字号和框一起缩放。
+   --s = 960 / 1080 = 0.8889（设计稿按 1080 宽排版，落到 960 画布）
+   ================================================================ */
+:root {
+  --s: 0.888889;                  /* 整体缩放系数 */
+  --kpi-size: calc(38px * var(--s));
+}
+.page-wrap {
+  /* ★ 画布**不缩放** —— 它就是最终尺寸 960×540（= PPT 13.333×7.5in） */
+  width: 960px; height: 540px;
+  overflow: hidden; position: relative;
+  margin: 0 auto 24px; background: var(--c-bg);
+}
+.page {
+  /* ★★ 2026-12-04：改成**固定 16:9 画布**（1080×607.5）。
+     原来只有 max-width，高度随内容伸缩 →
+     浏览器量出来的高矮不一 → 转成 PPTX 时画布尺寸五花八门
+     （实测 15×5.026 inch，而 PPT 标准是 13.333×7.5）→
+     ★★ 文字被压缩/错位 = 用户说的「文字相互压塌」。
+     → 固定宽高 + overflow:hidden，内容超出由验收器兜底。 */
+  /* ★★ 2026-12-04：**设计尺寸 1080×607.5**（16:9），渲染时整体缩放到 960×540。
+     · 转换脚本按「1 CSS px = 1 pt」映射 → 960×calc(540px * var(--s)) = 13.333×7.5in = PPT 标准。
+     · 为什么不在 960 画布上直接排版：
+       字号是按 PPT 点的尺寸设计的（body 14pt / title 28pt），
+       画布缩小 11% 后同样的字号相对更大 → 内容溢出（实测 136 处出界）。
+       → ★ 用 transform: scale() **整体等比缩放**，排版比例一分不变。 */
+  /* ★ .page 尺寸 = 画布尺寸（960×540）——
+     里面所有字号/间距/内边距都已经各自乘了 --s（0.889），
+     所以内容是「按 1080 设计稿的排版比例」缩小后放进 960 画布，
+     ★ 横向不溢出、纵向也不溢出（因为缩放是等比的）。 */
+  width: 960px; height: 540px;
+  max-width: 960px;
+  margin: 0 auto; padding: var(--margin);
+  border-bottom: calc(1px * var(--s)) solid var(--c-line); position: relative;
+  overflow: hidden; box-sizing: border-box;
+  background: var(--c-bg);
+}
+.page::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; height: calc(4px * var(--s));
+  background: var(--c-accent);
+}
+.page.cover::before { display: none; }
+h1.page-title {
+  font-family: var(--f-title); font-size: var(--title-size); color: var(--c-primary);
+  margin: 0 0 calc(6px * var(--s)); line-height: 1.25;
+}
+.rule { height: calc(3px * var(--s)); width: calc(90px * var(--s)); background: var(--c-accent); margin: calc(10px * var(--s)) 0 calc(18px * var(--s)); }
+.lead { color: var(--c-text2); font-size: calc(var(--body-size) + calc(1px * var(--s))); margin: 0 0 calc(20px * var(--s)); }
+.cover { background: linear-gradient(120deg, var(--c-primary), var(--c-secondary)); }
+.cover .inner { color: #fff; padding: calc(90px * var(--s)) 0 calc(60px * var(--s)); }
+.cover h1.page-title { color: #fff; font-size: calc(var(--title-size) * 1.8); }
+.cover .meta { margin-top: calc(30px * var(--s)); opacity: .85; }
+.cover .meta div { margin: calc(4px * var(--s)) 0; }
+.kpis { display: flex; gap: calc(16px * var(--s)); flex-wrap: wrap; margin: calc(20px * var(--s)) 0; }
+.kpi { flex: 1 1 calc(180px * var(--s)); background: var(--c-bg-alt); border-top: calc(3px * var(--s)) solid var(--c-accent);
+        padding: calc(16px * var(--s)) calc(18px * var(--s)); border-radius: var(--radius); }
+.kpi .name { color: var(--c-text2); font-size: calc(var(--body-size) - calc(1px * var(--s))); }
+.kpi .value { font-family: var(--f-title); font-size: var(--kpi-size); font-weight: 700;
+               color: var(--c-primary); line-height: 1.1; }
+.kpi .note { color: var(--c-text2); font-size: calc(var(--body-size) - calc(2px * var(--s))); }
+.conclusion { background: var(--c-bg-alt); border-left: calc(4px * var(--s)) solid var(--c-accent);
+               padding: calc(26px * var(--s)) calc(30px * var(--s)); border-radius: var(--radius); }
+.conclusion .big { font-family: var(--f-title); font-size: calc(var(--kpi-size) * .62);
+                    font-weight: 700; color: var(--c-primary); line-height: 1.35; }
+ul.bullets { list-style: none; padding: 0; margin: 0; }
+ul.bullets li { padding: calc(10px * var(--s)) 0 calc(10px * var(--s)) calc(18px * var(--s)); border-left: calc(3px * var(--s)) solid var(--c-accent);
+                  margin-bottom: calc(10px * var(--s)); background: var(--c-bg-alt); border-radius: var(--radius); }
+ul.bullets li .head { font-weight: 700; color: var(--c-primary); }
+ul.bullets li .text { color: var(--c-text2); }
+ul.check li { border-left-color: var(--c-accent); }
+ul.check li::before { content: '☐ '; color: var(--c-accent); }
+table { border-collapse: collapse; width: 100%; margin: calc(16px * var(--s)) 0; font-size: calc(var(--body-size) - calc(1px * var(--s))); }
+th { background: var(--c-primary); color: #fff; padding: calc(10px * var(--s)) calc(12px * var(--s)); text-align: left; }
+td { padding: calc(8px * var(--s)) calc(12px * var(--s)); border: calc(1px * var(--s)) solid var(--c-line); }
+tr:nth-child(even) td { background: var(--c-bg-alt); }
+.chart { background: var(--c-bg-alt); border-radius: var(--radius); padding: calc(18px * var(--s)); margin: calc(16px * var(--s)) 0; }
+.chart .ct { font-weight: 700; color: var(--c-primary); margin-bottom: calc(12px * var(--s)); }
+.bars { display: flex; align-items: flex-end; gap: calc(10px * var(--s)); height: calc(190px * var(--s)); }
+.bars .bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
+              align-items: center; height: 100%; }
+.bars .bar .v { width: 100%; background: var(--c-primary); border-radius: calc(3px * var(--s)) calc(3px * var(--s)) 0 0; }
+.bars .bar .k { font-size: calc(var(--body-size) - calc(3px * var(--s))); color: var(--c-text2);
+                 margin-top: calc(6px * var(--s)); text-align: center; word-break: break-all; }
+.gantt { margin: calc(16px * var(--s)) 0; }
+.gantt .row { display: flex; align-items: center; gap: calc(8px * var(--s)); margin-bottom: calc(8px * var(--s)); }
+.gantt .task { width: calc(210px * var(--s)); font-size: calc(var(--body-size) - calc(1px * var(--s))); }
+.gantt .owner { width: calc(80px * var(--s)); font-size: calc(var(--body-size) - calc(2px * var(--s))); color: var(--c-text2); }
+.gantt .track { flex: 1; background: var(--c-bg-alt); height: calc(22px * var(--s)); border-radius: calc(11px * var(--s));
+                position: relative; }
+.gantt .span { position: absolute; top: 0; bottom: 0; background: var(--c-accent);
+                border-radius: calc(11px * var(--s)); }
+.rules { display: flex; gap: calc(18px * var(--s)); margin: calc(16px * var(--s)) 0; }
+.rules .col { flex: 1; background: var(--c-bg-alt); border-radius: var(--radius);
+               overflow: hidden; border-top: calc(4px * var(--s)) solid var(--c-primary); }
+.rules .col.bad { border-top-color: #A23B3B; }
+.rules .col h3 { margin: 0; padding: calc(10px * var(--s)) calc(16px * var(--s)); color: #fff; background: var(--c-primary);
+                  font-size: var(--body-size); }
+.rules .col.bad h3 { background: #A23B3B; }
+.rules .col ul { list-style: none; margin: 0; padding: calc(12px * var(--s)) calc(16px * var(--s)); }
+.rules .col.bad li { color: #8A3A3A; }
+ol.steps { padding-left: 0; list-style: none; counter-reset: s; }
+ol.steps li { counter-increment: s; margin-bottom: calc(12px * var(--s)); padding-left: calc(46px * var(--s)); position: relative; }
+ol.steps li::before { content: counter(s); position: absolute; left: 0; top: 0;
+  width: calc(32px * var(--s)); height: calc(32px * var(--s)); border-radius: 50%; background: var(--c-accent); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 700; }
+ol.steps li .out { color: var(--c-text2); font-size: calc(var(--body-size) - calc(1px * var(--s))); }
+.example { display: flex; gap: calc(18px * var(--s)); }
+.example .box { flex: 1; background: var(--c-bg-alt); border-radius: var(--radius);
+                 padding: calc(16px * var(--s)) calc(18px * var(--s)); }
+.example .box h3 { margin: 0 0 calc(10px * var(--s)); color: var(--c-primary); font-size: var(--body-size); }
+.example pre { white-space: pre-wrap; margin: 0; font-family: var(--f-body); }
+.pagenum { text-align: right; color: var(--c-text2); font-size: calc(var(--body-size) - calc(3px * var(--s)));
+            margin-top: calc(18px * var(--s)); }
+/* ★ v15 追加配图（本地模型生成的图，路径转成相对）*/
+.illus { display: flex; gap: calc(14px * var(--s)); margin: calc(16px * var(--s)) 0; flex-wrap: wrap; }
+.illus img { flex: 1 1 calc(260px * var(--s)); min-width: calc(240px * var(--s)); max-width: 100%;
+               border-radius: var(--radius); border: calc(1px * var(--s)) solid var(--c-line);
+               display: block; object-fit: cover; }
+.illus.single img { flex: 1 1 100%; }
+@media print { .page { page-break-after: always; border: none; } }
+</style></head><body><div class="page-wrap"><section class="page cover"><div class="inner"><h1 class="page-title">0b4b9191a0_初始文档.pptx</h1><div class="meta"><div>来源　0b4b9191a0_初始文档.pptx</div><div>篇幅　2 页</div></div></div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">一句话结论</h1><div class="rule"></div><p class="lead">27年定位与目标</p><div class="conclusion"><div class="big">27年定位与目标</div></div><div class="kpis"><div class="kpi"><div class="name">千基本盘</div><div class="value">53.4 亿</div><div class="note">5-6 千基本盘 53.4 亿，降本&amp;降费提升利润率</div></div><div class="kpi"><div class="name">全盘利润率</div><div class="value">17.1%</div><div class="note">空气机＋COLMO 同攻高端，政策与提成配比调整到位；校正参数倒挂、产品数据全面领先；衡量：高端同比 +70%，全盘利润</div></div><div class="kpi"><div class="name">同时把利润率</div><div class="value">17.1%</div><div class="note">一句话结论：27 年不赌大盘回暖，靠价位段补档（三系列零售口径 +24.3 亿）与结构上行，同时把利润率 17.1% 做</div></div></div><div class="pagenum">2 / 8</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">关键成果</h1><div class="rule"></div><div class="kpis"><div class="kpi"><div class="name">千基本盘</div><div class="value">53.4 亿</div><div class="note">5-6 千基本盘 53.4 亿，降本&amp;降费提升利润率</div></div><div class="kpi"><div class="name">全盘利润率</div><div class="value">17.1%</div><div class="note">空气机＋COLMO 同攻高端，政策与提成配比调整到位；校正参数倒挂、产品数据全面领先；衡量：高端同比 +70%，全盘利润</div></div><div class="kpi"><div class="name">同时把利润率</div><div class="value">17.1%</div><div class="note">一句话结论：27 年不赌大盘回暖，靠价位段补档（三系列零售口径 +24.3 亿）与结构上行，同时把利润率 17.1% 做</div></div><div class="kpi"><div class="name">做到</div><div class="value">18.6%</div><div class="note">一句话结论：27 年不赌大盘回暖，靠价位段补档（三系列零售口径 +24.3 亿）与结构上行，同时把利润率 17.1% 做</div></div></div><div class="pagenum">3 / 8</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">趋势对比</h1><div class="rule"></div><p class="lead">26年截至11月22日，累计141.5亿元。预算进度65.0%，同比下降24.0%，利润率17.1%。27年预算405.3万套、164.6亿元。按不含税净收、发货口径统计。</p><div class="pagenum">4 / 8</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">投入产出</h1><div class="rule"></div><p class="lead">26年截至11/22，累计收入141.5亿元。
+
+预算完成率65.0%，同比下降24.0%，利润率17.1%。
+
+27年预算405.3万套，收入164.6亿元。
+
+收入按不含税净收、发货口径统计。</p><div class="pagenum">5 / 8</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">里程碑</h1><div class="rule"></div><table><thead><tr><th>项目</th><th>内容</th></tr></thead><tbody></tbody></table><ul class="bullets"><li><div class='head'>日销品价格保持稳定，节奏有序。</div><div class='text'>产品与参数、资源框架逐一对应。
+促销品日常保持高挂，关键节点集中出击。</div></li></ul><div class="pagenum">6 / 8</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">风险</h1><div class="rule"></div><ul class="bullets"><li><div class='head'>原文未提供具体内容，仅有数字“1”，无法在不新增信息的前提下改写。</div><div class='text'>原文仅包含序号“1”，未提供可改写的内容。</div></li><li><div class='head'>请按上述要求改写。</div><div class='text'>【读者】重目标、关键成果、投入产出。风险、决策项；图表要多，关键数字放大，每页一句话结论
+
+【风格】商务汇报
+
+【原文】
+
+1</div></li><li><div class='head'>产品系列</div><div class='text'>产品系列</div></li><li><div class='head'>原文未提供具体内容，仅有页码“26”，无法改写。</div><div class='text'>年规模（亿元）</div></li><li><div class='head'>26</div><div class='text'>同比数据缺失，暂无法判断年同比情况。</div></li><li><div class='head'>原文未提供具体内容，仅有页码“26”。</div><div class='text'>年利润率</div></li></ul><div class="pagenum">7 / 8</div></section></div><div class="page-wrap"><section class="page "><h1 class="page-title">需要决策的事项</h1><div class="rule"></div><div class="kpis"><div class="kpi"><div class="name">千基本盘</div><div class="value">53.4 亿</div><div class="note">5-6 千基本盘 53.4 亿，降本&amp;降费提升利润率</div></div><div class="kpi"><div class="name">全盘利润率</div><div class="value">17.1%</div><div class="note">空气机＋COLMO 同攻高端，政策与提成配比调整到位；校正参数倒挂、产品数据全面领先；衡量：高端同比 +70%，全盘利润</div></div></div><div class="pagenum">8 / 8</div></section></div></body></html>

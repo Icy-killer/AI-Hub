@@ -1,0 +1,452 @@
+/* ============================================================
+ * E书与壁纸下载中心 · 前端
+ * ------------------------------------------------------------
+ * ★ 四个视图：搜索 / 下载队列 / 已下载库 / 环境与来源
+ * ★ 纯扁平 + 素白（★ 无拟物/光晕/渐变/重投影/毛玻璃）
+ * ★ 零 emoji（★ 图标走 iconSvg）
+ * ★ 文字一律走 --ui-* 令牌（★ 明暗双主题自动跟随）
+ * ============================================================ */
+
+const EW = {
+  view: 'search',
+  kind: 'epub',
+  q: '',
+  sources: '',
+  items: [],
+  errors: [],
+  tasks: [],
+  lib: [],
+  libStats: {},
+  srcInfo: { sources: [], limits: {}, scanners: [], scanner_note: '' },
+  busy: false,
+  detail: null,
+};
+
+const EW_VIEWS = {
+  search: '搜索下载',
+  queue: '下载队列',
+  library: '已下载库',
+  env: '环境与来源',
+};
+
+function ewIco(k, size = 16) {
+  return (window.iconSvg ? iconSvg(k, size) : '');
+}
+
+function ewEsc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function ewApi(path, opts = {}) {
+  const o = { ...opts };
+  if (o.body && typeof o.body !== 'string') {
+    o.headers = { 'Content-Type': 'application/json', ...(o.headers || {}) };
+    o.body = JSON.stringify(o.body);
+  }
+  const r = await fetch(path, o);
+  if (!r.ok) {
+    let m = r.statusText;
+    try { const j = await r.json(); m = j.detail || m; } catch (e) { /* 无 */ }
+    throw new Error(m);
+  }
+  return r.json();
+}
+
+function ewToast(msg, kind) {
+  let box = document.getElementById('ewToast');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'ewToast';
+    box.className = 'ew-toast';
+    document.body.appendChild(box);
+  }
+  box.textContent = msg;
+  box.className = 'ew-toast on' + (kind ? ' ' + kind : '');
+  clearTimeout(box.__t);
+  box.__t = setTimeout(() => { box.className = 'ew-toast'; }, 2600);
+}
+
+/* ============================================================
+ * 搜索
+ * ============================================================ */
+async function ewSearch() {
+  if (!EW.q.trim()) { ewToast('先输入关键词', 'err'); return; }
+  EW.busy = true;
+  ewRender();
+  try {
+    const d = await ewApi('/api/search?q=' + encodeURIComponent(EW.q.trim()) +
+      '&kind=' + EW.kind + '&sources=' + encodeURIComponent(EW.sources) + '&limit=40');
+    EW.items = d.items || d.results || [];
+    EW.errors = d.errors || [];
+    if (!EW.items.length) {
+      ewToast(EW.errors.length ? '没搜到（部分源不可达）' : '没搜到结果', 'err');
+    } else {
+      ewToast('搜到 ' + EW.items.length + ' 条');
+    }
+  } catch (e) {
+    ewToast('搜索失败：' + e.message, 'err');
+  }
+  EW.busy = false;
+  ewRender();
+}
+
+async function ewDownload(item) {
+  try {
+    await ewApi('/api/downloads', { method: 'POST', body: item });
+    ewToast('已加入下载队列');
+    EW.view = 'queue';
+    await ewLoadQueue();
+  } catch (e) {
+    ewToast('加入失败：' + e.message, 'err');
+  }
+  ewRender();
+}
+
+function ewResultCard(it) {
+  const lic = it.license || '许可未标注';
+  const licCls = /public domain|公有领域|CC0/i.test(lic) ? 'ok'
+    : (/未标注|未知|混合/.test(lic) ? 'warn' : 'info');
+  const thumb = it.thumb || it.thumbnail || it.cover || '';
+  return `<div class="ew-card">
+    ${thumb ? `<div class="ew-thumb"><img src="${ewEsc(thumb)}" alt="" loading="lazy"></div>`
+      : `<div class="ew-thumb ew-thumb-ph">${ewIco(it.kind === 'epub' ? 'books' : 'camera', 26)}</div>`}
+    <div class="ew-card-main">
+      <div class="ew-card-title" title="${ewEsc(it.title)}">${ewEsc(it.title || '未命名')}</div>
+      ${it.authors ? `<div class="ew-card-sub">${ewEsc(it.authors)}</div>` : ''}
+      <div class="ew-card-tags">
+        <span class="ew-tag ${licCls}">${ewEsc(lic)}</span>
+        <span class="ew-tag soft">${ewEsc(it.source_name || it.source || '')}</span>
+        ${it.language ? `<span class="ew-tag soft">${ewEsc(it.language)}</span>` : ''}
+        ${it.size ? `<span class="ew-tag soft">${ewEsc(it.size)}</span>` : ''}
+      </div>
+    </div>
+    <button class="ew-btn pri" onclick='ewDownload(${ewJson(it)})'>${ewIco('download', 14)} 下载</button>
+  </div>`;
+}
+
+function ewJson(o) {
+  return ewEsc(JSON.stringify(o)).replace(/'/g, '&#39;');
+}
+
+/* ============================================================
+ * 下载队列
+ * ============================================================ */
+async function ewLoadQueue() {
+  try {
+    const d = await ewApi('/api/downloads');
+    EW.tasks = d.tasks || [];
+  } catch (e) { /* 无 */ }
+}
+
+async function ewQueueAction(id, action) {
+  try {
+    await ewApi(`/api/downloads/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+    await ewLoadQueue();
+    ewRender();
+  } catch (e) {
+    ewToast('操作失败：' + e.message, 'err');
+  }
+}
+
+function ewTaskRow(t) {
+  /* ★ 字段名：★ 后端是 **status**（不是 state）★ 且进度是 **percent**（不是 progress） */
+  const pct = Math.max(0, Math.min(100, Number(t.percent || 0)));
+  const st = t.status || t.state || 'queued';
+  const stCn = { queued: '排队', running: '下载中', done: '完成', error: '失败', paused: '已暂停', cancelled: '已取消' };
+  const stCls = { done: 'ok', error: 'bad', running: 'run' };
+  return `<div class="ew-task">
+    <span class="ew-task-ico">${ewIco(t.kind === 'epub' ? 'books' : 'camera', 15)}</span>
+    <div class="ew-task-main">
+      <div class="ew-task-title">${ewEsc(t.title || '未命名')}</div>
+      <div class="ew-task-meta">
+        <span class="ew-tag ${stCls[st] || 'soft'}">${ewEsc(stCn[st] || st)}</span>
+        <span class="ew-task-src">${ewEsc(t.source_name || t.source || '')}</span>
+        ${t.size ? `<span class="ew-task-src">${ewEsc(t.size)}</span>` : ''}
+        ${t.error ? `<span class="ew-task-err">${ewEsc(t.error)}</span>` : ''}
+      </div>
+      <div class="ew-bar"><i style="width:${pct}%"></i></div>
+    </div>
+    <div class="ew-task-act">
+      ${st === 'running' || st === 'paused'
+        ? `<button class="ew-btn sm" onclick="ewQueueAction('${ewEsc(t.id)}','${st === 'paused' ? 'resume' : 'pause'}')">${st === 'paused' ? '继续' : '暂停'}</button>` : ''}
+      ${st === 'error' || st === 'cancelled'
+        ? `<button class="ew-btn sm" onclick="ewQueueAction('${ewEsc(t.id)}','retry')">重试</button>` : ''}
+      <button class="ew-btn sm ghost" onclick="ewQueueAction('${ewEsc(t.id)}','cancel')">取消</button>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+ * 已下载库
+ * ============================================================ */
+async function ewLoadLibrary() {
+  try {
+    const d = await ewApi('/api/library');
+    EW.lib = d.items || [];
+    EW.libStats = d;
+  } catch (e) { /* 无 */ }
+}
+
+async function ewDelete(path) {
+  if (!confirm('删除这个文件？')) return;
+  try {
+    await ewApi('/api/library/delete', { method: 'POST', body: { path } });
+    ewToast('已删除');
+    await ewLoadLibrary();
+    ewRender();
+  } catch (e) {
+    ewToast('删除失败：' + e.message, 'err');
+  }
+}
+
+async function ewToc(path) {
+  try {
+    const d = await ewApi('/api/library/epub-toc?path=' + encodeURIComponent(path));
+    EW.detail = d;
+    ewRender();
+  } catch (e) {
+    ewToast('读取目录失败：' + e.message, 'err');
+  }
+}
+
+function ewSafetyBadge(s) {
+  const lv = String(s || '').toLowerCase();
+  const map = {
+    safe: ['ok', '安全'], low: ['ok', '安全'], clean: ['ok', '安全'],
+    notice: ['warn', '注意'], warn: ['warn', '注意'],
+    suspicious: ['bad', '可疑'], medium: ['warn', '可疑'],
+    danger: ['bad', '高危'], high: ['bad', '高危'], danger_high: ['bad', '高危'],
+  };
+  const m = map[lv] || ['soft', s || '未评估'];
+  return `<span class="ew-tag ${m[0]}">${ewEsc(m[1])}</span>`;
+}
+
+function ewLibCard(it) {
+  const thumb = it.thumb || it.cover || '';
+  /* ★ 安全评级在 safety 子对象里（★ 后端结构：it.safety.{level,score,reasons,checks}） */
+  const sf = it.safety || {};
+  const reasons = (sf.reasons || it.reasons || []).slice(0, 3);
+  return `<div class="ew-lib">
+    ${thumb ? `<div class="ew-lib-thumb"><img src="${ewEsc(thumb)}" alt="" loading="lazy"></div>`
+      : `<div class="ew-lib-thumb ew-thumb-ph">${ewIco(it.kind === 'epub' ? 'books' : 'camera', 24)}</div>`}
+    <div class="ew-lib-main">
+      <div class="ew-lib-title" title="${ewEsc(it.title)}">${ewEsc(it.title || '未命名')}</div>
+      <div class="ew-lib-meta">
+        ${ewSafetyBadge(sf.level || it.level || it.safety_level)}
+        <span class="ew-tag soft">${ewEsc(it.kind === 'epub' ? 'EPUB' : '图片')}</span>
+        ${it.size ? `<span class="ew-tag soft">${ewEsc(it.size)}</span>` : ''}
+        ${it.license ? `<span class="ew-tag soft">${ewEsc(it.license)}</span>` : ''}
+      </div>
+      ${reasons.length ? `<div class="ew-lib-reasons">${reasons.map(r =>
+        `<span class="ew-reason">${ewEsc(typeof r === 'string' ? r
+          : ((r[0] ? r[0] + '：' : '') + (r[1] || r.detail || r.reason || '')))}</span>`).join('')}</div>` : ''}
+      ${sf.scanner_note ? `<div class="ew-lib-reasons"><span class="ew-reason">${ewEsc(sf.scanner_note)}</span></div>` : ''}
+    </div>
+    <div class="ew-lib-act">
+      ${it.kind === 'epub' ? `<button class="ew-btn sm" onclick="ewToc('${ewEsc(it.path)}')">目录</button>` : ''}
+      <button class="ew-btn sm ghost" onclick="ewDelete('${ewEsc(it.path)}')">删除</button>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+ * 环境与来源
+ * ============================================================ */
+async function ewLoadSources() {
+  try {
+    EW.srcInfo = await ewApi('/api/sources');
+  } catch (e) { /* 无 */ }
+}
+
+function ewSrcRow(s) {
+  return `<div class="ew-src">
+    <span class="ew-src-kind ${s.kind === 'epub' ? 'ep' : 'im'}">${s.kind === 'epub' ? 'EPUB' : '图片'}</span>
+    <div class="ew-src-main">
+      <div class="ew-src-name">${ewEsc(s.name)}${s.needs_key ? '<span class="ew-tag warn">需要 key</span>' : ''}</div>
+      <div class="ew-src-lic">${ewEsc(s.license || '')}</div>
+      ${s.note ? `<div class="ew-src-note">${ewEsc(s.note)}</div>` : ''}
+    </div>
+    ${s.home ? `<a class="ew-src-link" href="${ewEsc(s.home)}" target="_blank" rel="noopener">${ewIco('arrow', 13)}</a>` : ''}
+  </div>`;
+}
+
+/* ============================================================
+ * 渲染
+ * ============================================================ */
+function ewRender() {
+  const root = document.getElementById('ewRoot');
+  if (!root) return;
+  const t = document.getElementById('ewTitle');
+  if (t) t.textContent = EW_VIEWS[EW.view] || EW.view;
+
+  const nav = document.getElementById('ewNav');
+  if (nav) {
+    nav.innerHTML = Object.keys(EW_VIEWS).map(k =>
+      `<button class="ew-nav-i${EW.view === k ? ' on' : ''}" data-view="${k}">
+        ${ewIco({ search: 'search', queue: 'download', library: 'books', env: 'info' }[k] || 'dot', 15)}
+        <span>${EW_VIEWS[k]}</span>
+        ${k === 'queue' && EW.tasks.length ? `<em class="ew-nav-n">${EW.tasks.length}</em>` : ''}
+        ${k === 'library' && EW.lib.length ? `<em class="ew-nav-n">${EW.lib.length}</em>` : ''}
+      </button>`).join('');
+    nav.querySelectorAll('.ew-nav-i').forEach(b => {
+      b.onclick = () => {
+        EW.view = b.dataset.view;
+        if (EW.view === 'queue') ewLoadQueue();
+        if (EW.view === 'library') ewLoadLibrary();
+        if (EW.view === 'env') ewLoadSources();
+        ewRender();
+      };
+    });
+  }
+
+  let body = '';
+  if (EW.view === 'search') body = ewViewSearch();
+  else if (EW.view === 'queue') body = ewViewQueue();
+  else if (EW.view === 'library') body = ewViewLibrary();
+  else body = ewViewEnv();
+
+  root.innerHTML = body;
+
+  // 绑定
+  const si = document.getElementById('ewKind');
+  if (si) si.onchange = () => { EW.kind = si.value; };
+  const ss = document.getElementById('ewSrcSel');
+  if (ss) {
+    ss.innerHTML = '<option value="">全部来源</option>' +
+      (EW.srcInfo.sources || []).filter(s => s.kind === EW.kind)
+        .map(s => `<option value="${ewEsc(s.id)}">${ewEsc(s.name)}</option>`).join('');
+    ss.value = EW.sources;
+    ss.onchange = () => { EW.sources = ss.value; };
+  }
+  const sb = document.getElementById('ewSearchBtn');
+  if (sb) sb.onclick = ewSearch;
+  const inp = document.getElementById('ewQ');
+  if (inp) {
+    inp.value = EW.q;
+    inp.onkeydown = (e) => { if (e.key === 'Enter') { EW.q = inp.value; ewSearch(); } };
+  }
+  const cl = document.getElementById('ewCloseDetail');
+  if (cl) cl.onclick = () => { EW.detail = null; ewRender(); };
+}
+
+function ewViewSearch() {
+  return `<div class="ew-search">
+    <div class="ew-search-bar">
+      <div class="ew-kind">
+        <button class="ew-kind-i${EW.kind === 'epub' ? ' on' : ''}" onclick="EW.kind='epub';ewRender()">
+          ${ewIco('books', 15)} 电子书
+        </button>
+        <button class="ew-kind-i${EW.kind === 'image' ? ' on' : ''}" onclick="EW.kind='image';ewRender()">
+          ${ewIco('camera', 15)} 壁纸图片
+        </button>
+      </div>
+      <input id="ewQ" class="ew-inp" placeholder="书名 / 作者 / 关键词" value="${ewEsc(EW.q)}">
+      <select id="ewSrcSel" class="ew-sel"></select>
+      <button id="ewSearchBtn" class="ew-btn pri">${ewIco('search', 14)} 搜索</button>
+    </div>
+    ${EW.errors && EW.errors.length ? `<div class="ew-warn">
+      ${ewIco('warning', 14)} 部分来源本次不可达：${EW.errors.map(e => ewEsc(typeof e === 'string' ? e : (e.source || JSON.stringify(e)))).join('、')}
+    </div>` : ''}
+    ${EW.busy ? `<div class="ew-empty">搜索中…</div>` : ''}
+    ${!EW.busy && EW.items.length ? `<div class="ew-results">
+      ${EW.items.map(ewResultCard).join('')}
+    </div>` : ''}
+    ${!EW.busy && !EW.items.length && !EW.errors.length ? `<div class="ew-empty">
+      <div class="ew-empty-ico">${ewIco('search', 28)}</div>
+      <div>输入关键词开始搜索</div>
+      <div class="ew-empty-s">全部来源均为公有领域或自由许可，下载前请留意许可标注</div>
+    </div>` : ''}
+  </div>`;
+}
+
+function ewViewQueue() {
+  const done = EW.tasks.filter(t => (t.status || t.state) === 'done');
+  const run = EW.tasks.filter(t => ['running', 'queued', 'paused'].includes(t.status || t.state));
+  return `<div class="ew-queue">
+    <div class="ew-sec-h">进行中 <span class="ew-n">${run.length}</span></div>
+    ${run.length ? run.map(ewTaskRow).join('') : '<div class="ew-empty sm">没有进行中的任务</div>'}
+    <div class="ew-sec-h">已完成 <span class="ew-n">${done.length}</span></div>
+    ${done.length ? done.map(ewTaskRow).join('') : '<div class="ew-empty sm">还没有完成的下载</div>'}
+  </div>`;
+}
+
+function ewViewLibrary() {
+  const s = EW.libStats || {};
+  let detail = '';
+  if (EW.detail) {
+    const ch = EW.detail.chapters || EW.detail.toc || [];
+    detail = `<div class="ew-detail">
+      <div class="ew-detail-h">
+        <span>${ewIco('books', 15)} ${ewEsc(EW.detail.title || '目录')}</span>
+        <button id="ewCloseDetail" class="ew-btn sm ghost">关闭</button>
+      </div>
+      <div class="ew-detail-list">
+        ${ch.length ? ch.map((c, i) =>
+          `<div class="ew-ch"><span class="ew-ch-i">${i + 1}</span><span>${ewEsc(c.title || c.name || '')}</span></div>`).join('')
+          : '<div class="ew-empty sm">没解析到章节</div>'}
+      </div>
+    </div>`;
+  }
+  return `<div class="ew-lib-wrap">
+    <div class="ew-lib-stats">
+      <span class="ew-tag">共 ${s.total || 0}</span>
+      <span class="ew-tag">EPUB ${s.epub_count || 0}</span>
+      <span class="ew-tag">图片 ${s.image_count || 0}</span>
+      <span class="ew-tag soft">${ewEsc(s.data_dir || '')}</span>
+    </div>
+    ${detail}
+    ${EW.lib.length ? `<div class="ew-libs">${EW.lib.map(ewLibCard).join('')}</div>`
+      : `<div class="ew-empty"><div class="ew-empty-ico">${ewIco('books', 28)}</div>
+         <div>还没有下载任何文件</div>
+         <div class="ew-empty-s">去「搜索下载」找一本公版书试试</div></div>`}
+  </div>`;
+}
+
+function ewViewEnv() {
+  const l = EW.srcInfo.limits || {};
+  return `<div class="ew-env">
+    <div class="ew-sec-h">来源</div>
+    <div class="ew-srcs">${(EW.srcInfo.sources || []).map(ewSrcRow).join('')}</div>
+    <div class="ew-sec-h">安全检查</div>
+    <div class="ew-note">
+      ${ewIco('shield', 14)} ${ewEsc(EW.srcInfo.scanner_note || '本模块只做静态检查')}
+    </div>
+    <div class="ew-limits">
+      ${[['EPUB 上限', l.epub_max_mb + ' MB'], ['图片上限', l.image_max_mb + ' MB'],
+         ['压缩炸弹比', l.zip_bomb_ratio], ['解压上限', l.zip_max_uncompressed_mb + ' MB'],
+         ['条目数上限', l.zip_max_entries]].map(x =>
+        `<div class="ew-limit"><span>${ewEsc(x[0])}</span><b>${ewEsc(String(x[1] ?? '—'))}</b></div>`).join('')}
+    </div>
+    <div class="ew-sec-h">外部扫描器</div>
+    <div class="ew-note">
+      ${(EW.srcInfo.scanners || []).length
+        ? '环境里检测到：' + EW.srcInfo.scanners.map(ewEsc).join('、') + '（本模块未调用它们）'
+        : '环境里没有 clamav / yara —— 这里的判断只是初级静态检查，不是杀毒结果'}
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+ * 启动
+ * ============================================================ */
+async function ewBoot() {
+  ewLoadSources();
+  ewLoadQueue();
+  ewRender();
+  setInterval(() => {
+    if (EW.view === 'queue') { ewLoadQueue().then(ewRender); }
+  }, 2500);
+}
+
+window.EW = EW;
+window.ewSearch = ewSearch;
+window.ewDownload = ewDownload;
+window.ewQueueAction = ewQueueAction;
+window.ewDelete = ewDelete;
+window.ewToc = ewToc;
+window.ewRender = ewRender;
+window.ewBoot = ewBoot;
+
+document.addEventListener('DOMContentLoaded', () => setTimeout(ewBoot, 40));

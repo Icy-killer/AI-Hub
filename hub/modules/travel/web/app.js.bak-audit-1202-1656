@@ -1,0 +1,418 @@
+/* ============================================================
+   出行游玩 · v2 前端（2026-12-02 重写）
+   ------------------------------------------------------------
+   v1 的问题（用户原话）：
+   > 「现在的我非常不满意，到处打补丁倒是整个 UI 都不太可见了，
+   >  非常的复杂和繁琐」
+   → 1659 行 JS + 1016 行 CSS，视图 6 个、规则引擎 + 预览 + 分析三套并行。
+
+   v2 的逻辑（用户原话）：
+   > 「选择时间、人物、区域、娱乐方式（如美食、沐足、按摩、唱歌、爬山等
+   >  不同种），然后 AI 出详细的旅行报告，
+   >  涉及到的饭店、酒店、景点等信息要精准」
+   → 四步选择器 → 一份报告。**没有第二个视图。**
+   ============================================================ */
+
+const S = {
+  view: 'plan',
+  meta: null,          // /api/v2/meta
+  companions: [],
+  picked: [],
+  city: '佛山',
+  area: '',
+  activities: [],
+  dateFrom: '',
+  dateTo: '',
+  startHour: 9,
+  endHour: 21,
+  report: null,
+  busy: false,
+  err: '',
+};
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function api(path, opts = {}) {
+  const o = { ...opts };
+  if (o.body && typeof o.body !== 'string') {
+    o.headers = { 'Content-Type': 'application/json', ...(o.headers || {}) };
+    o.body = JSON.stringify(o.body);
+  }
+  const r = await fetch(path, o);
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { msg = (await r.json()).detail || msg; } catch (e) { /* 兜底 */ }
+    throw new Error(msg);
+  }
+  return r.json();
+}
+
+function toast(msg, kind = '') {
+  const el = document.createElement('div');
+  el.className = 'tv-toast' + (kind ? ' ' + kind : '');
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+function money(n) {
+  const v = Number(n || 0);
+  if (!v) return '免费';
+  return '¥' + v.toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+}
+
+/* ============================================================
+   加载
+   ============================================================ */
+async function boot() {
+  const [meta, comps] = await Promise.all([
+    api('/api/v2/meta'),
+    api('/api/companions').catch(() => ({ items: [] })),
+  ]);
+  S.meta = meta;
+  S.companions = (comps.items || []).filter(c => c.status !== 'cancelled');
+  if (!S.picked.length && S.companions.length) {
+    // 默认选中「核心人物」
+    S.picked = S.companions.filter(c => c.is_core || c.is_default).map(c => c.id);
+    if (!S.picked.length) S.picked = [S.companions[0].id];
+  }
+  if (!S.dateFrom) {
+    const d = new Date();
+    d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7));  // 下周六
+    S.dateFrom = d.toISOString().slice(0, 10);
+    const e = new Date(d);
+    e.setDate(e.getDate() + 0);
+    S.dateTo = e.toISOString().slice(0, 10);
+  }
+  render();
+}
+
+/* ============================================================
+   渲染：唯一视图 —— 四步选择器 + 报告
+   ============================================================ */
+function render() {
+  const c = $('#content');
+  c.innerHTML = `
+    <div class="tv-wrap">
+      ${renderSteps()}
+      ${S.report ? renderReport(S.report) : renderEmpty()}
+    </div>`;
+  bind();
+}
+
+function renderSteps() {
+  const city = (S.meta.cities || []).find(x => x.name === S.city)
+              || { districts: [], hot_areas: [] };
+  const acts = S.meta.activities || [];
+
+  return `
+  <div class="tv-steps">
+  <!-- ① 时间 -->
+  <section class="tv-step">
+    <div class="tv-stepno">1</div>
+    <div class="tv-step-main">
+      <h2 class="tv-stept">什么时候去</h2>
+      <div class="tv-row">
+        <label class="tv-field">
+          <span>出发</span>
+          <input type="date" id="dFrom" value="${esc(S.dateFrom)}">
+        </label>
+        <label class="tv-field">
+          <span>返程</span>
+          <input type="date" id="dTo" value="${esc(S.dateTo)}">
+        </label>
+        <label class="tv-field">
+          <span>每天开始</span>
+          <input type="number" id="hStart" min="0" max="23" value="${S.startHour}">
+        </label>
+        <label class="tv-field">
+          <span>每天结束</span>
+          <input type="number" id="hEnd" min="1" max="24" value="${S.endHour}">
+        </label>
+      </div>
+      <div class="tv-quick">
+        <button class="tv-chip ${S.dateFrom === S.dateTo ? 'on' : ''}" data-days="0">当天往返</button>
+        <button class="tv-chip ${S.dateFrom !== S.dateTo ? 'on' : ''}" data-days="1">住一晚</button>
+        <button class="tv-chip" data-days="2">两天</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ② 人物 -->
+  <section class="tv-step">
+    <div class="tv-stepno">2</div>
+    <div class="tv-step-main">
+      <h2 class="tv-stept">和谁一起去</h2>
+      <div class="tv-people">
+        ${S.companions.map(c => `
+          <button class="tv-person ${S.picked.includes(c.id) ? 'on' : ''}" data-pid="${c.id}">
+            <span class="tv-av">${esc(String(c.name || '?').slice(0, 1))}</span>
+            <span class="tv-pinfo">
+              <span class="tv-pname">${esc(c.name)}</span>
+              <span class="tv-psub">${esc(c.relation || '')}${
+                c.dietary ? ' · 忌' + esc(String(c.dietary).slice(0, 8)) : ''}</span>
+            </span>
+          </button>`).join('')}
+      </div>
+      ${S.picked.length ? '' : '<div class="tv-warn">至少选一个人</div>'}
+    </div>
+  </section>
+
+  <!-- ③ 区域 -->
+  <section class="tv-step">
+    <div class="tv-stepno">3</div>
+    <div class="tv-step-main">
+      <h2 class="tv-stept">去哪儿</h2>
+      <div class="tv-cities">
+        ${(S.meta.cities || []).map(x => `
+          <button class="tv-city ${x.name === S.city ? 'on' : ''}" data-city="${esc(x.name)}">
+            ${esc(x.name)}
+          </button>`).join('')}
+      </div>
+      <div class="tv-areas">
+        <button class="tv-area ${!S.area ? 'on' : ''}" data-area="">全市</button>
+        ${(city.hot_areas || []).map(a => `
+          <button class="tv-area ${a === S.area ? 'on' : ''}" data-area="${esc(a)}">${esc(a)}</button>`).join('')}
+      </div>
+    </div>
+  </section>
+
+  <!-- ④ 娱乐方式 -->
+  <section class="tv-step">
+    <div class="tv-stepno">4</div>
+    <div class="tv-step-main">
+      <h2 class="tv-stept">想玩什么<em>（可多选）</em></h2>
+      <div class="tv-acts">
+        ${acts.map(a => `
+          <button class="tv-act ${S.activities.includes(a.key) ? 'on' : ''}" data-act2="${a.key}"
+                  title="${esc(a.desc)}">
+            <span class="tv-act-i">${a.icon}</span>
+            <span class="tv-act-n">${esc(a.name)}</span>
+            <span class="tv-act-d">${esc(a.desc)}</span>
+          </button>`).join('')}
+      </div>
+      ${S.activities.length ? '' : '<div class="tv-warn">至少选一种娱乐方式</div>'}
+    </div>
+  </section>
+  </div>
+
+  <div class="tv-go">
+    <button class="tv-cta" id="btnGo" ${S.busy ? 'disabled' : ''}>
+      ${S.busy ? 'AI 正在查地点、算行程…' : '✨ 生成旅行报告'}
+    </button>
+    ${S.busy ? `<div class="tv-loading">
+      <div class="tv-ld-dots"><i></i><i></i><i></i></div>
+      <span>正在检索真实地点、读取每个人的档案、逐日排时间线…</span>
+    </div>` : ''}
+    ${S.err ? `<div class="tv-err">${esc(S.err)}</div>` : ''}
+  </div>`;
+}
+
+function renderEmpty() {
+  return `<div class="tv-empty">
+    <div class="tv-empty-i">🧭</div>
+    <div class="tv-empty-t">选好上面四步，AI 出一份能照着走的报告</div>
+    <div class="tv-empty-s">
+      报告会包含：逐日时间轴、每一站为什么去、现场提示、
+      真实的饭店/酒店/景点名称与地址、人均预算、打包清单。
+    </div>
+  </div>`;
+}
+
+/* ============================================================
+   报告渲染
+   ============================================================ */
+function renderReport(r) {
+  let out = `<article class="tvr">`;
+
+  out += `<header class="tvr-head">
+    <div class="tvr-kicker">${esc(r.city)}${r.area ? ' · ' + esc(r.area) : ''} · 旅行报告</div>
+    <h1 class="tvr-title">${esc(r.title || '')}</h1>
+    ${r.headline ? `<p class="tvr-lead">${esc(r.headline)}</p>` : ''}
+    <div class="tvr-facts">
+      <span class="tvf"><b>${(r.days || []).length}</b>天</span>
+      <span class="tvf"><b>${(r.activities || []).length}</b>种玩法</span>
+      ${r.budget && r.budget.total ? `<span class="tvf"><b>${esc(r.budget.total)}</b></span>` : ''}
+      <span class="tvf"><b>${lenPlaces(r)}</b>个真实地点</span>
+    </div>
+  </header>`;
+
+  for (const dy of (r.days || [])) {
+    out += `<section class="tvr-day">
+      <div class="tvday-head">
+        <div class="tvday-date">
+          <span class="tvday-d">${esc(String(dy.date || '').slice(8))}</span>
+          <span class="tvday-m">${esc(String(dy.date || '').slice(0, 7))} ${esc(dy.weekday || '')}</span>
+        </div>
+        <div class="tvday-main">
+          <div class="tvday-theme">${esc(dy.theme || '')}</div>
+          ${dy.weather ? `<div class="tvday-w">${esc(dy.weather)}</div>` : ''}
+        </div>
+        ${dy.day_cost ? `<div class="tvday-c">${esc(dy.day_cost)}</div>` : ''}
+      </div>
+      <ol class="tvtl">
+        ${(dy.timeline || []).map(it => `
+          <li class="tvstop">
+            <div class="tvstop-time">
+              <span class="tvstop-t">${esc(it.time || '')}</span>
+              ${it.end_time ? `<span class="tvstop-e">${esc(it.end_time)}</span>` : ''}
+              ${it.meal ? `<span class="tvstop-meal">${esc(it.meal)}</span>` : ''}
+            </div>
+            <div class="tvstop-body">
+              <div class="tvstop-head">
+                <span class="tvstop-place">${esc(it.place || '')}</span>
+                ${it.category ? `<span class="tvstop-cat">${esc(it.category)}</span>` : ''}
+                ${it.cost ? `<span class="tvstop-cost">${esc(it.cost)}</span>` : ''}
+                ${it.stay ? `<span class="tvstop-stay">${esc(it.stay)}</span>` : ''}
+                ${it._in_list === false ? '<span class="tvstop-warn">未在检索结果中</span>' : ''}
+              </div>
+              ${it.drive ? `<div class="tvstop-drive">🚗 ${esc(it.drive)}</div>` : ''}
+              ${it.address ? `<div class="tvstop-addr">📍 ${esc(it.address)}</div>` : ''}
+              ${it.why ? `<p class="tvstop-why">${esc(it.why)}</p>` : ''}
+              ${it.tip ? `<p class="tvstop-tip"><b>现场提示</b>${esc(it.tip)}</p>` : ''}
+            </div>
+          </li>`).join('')}
+      </ol>
+    </section>`;
+  }
+
+  if ((r.hotels || []).length) {
+    out += `<section class="tvr-box">
+      <h3 class="tvr-box-t">住哪儿</h3>
+      ${r.hotels.map(h => `
+        <div class="tvr-hotel">
+          <div class="tvr-hn">${esc(h.name || '')}</div>
+          ${h.address ? `<div class="tvr-ha">📍 ${esc(h.address)}</div>` : ''}
+          ${h.price ? `<div class="tvr-hp">${esc(h.price)}</div>` : ''}
+          ${h.why ? `<div class="tvr-hw">${esc(h.why)}</div>` : ''}
+        </div>`).join('')}
+    </section>`;
+  }
+
+  if (r.budget && (r.budget.breakdown || []).length) {
+    out += `<section class="tvr-box">
+      <h3 class="tvr-box-t">预算</h3>
+      ${r.budget.total ? `<div class="tvr-btot">${esc(r.budget.total)}</div>` : ''}
+      <ul class="tvr-list">${(r.budget.breakdown || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    </section>`;
+  }
+
+  if ((r.packing || []).length) {
+    out += `<section class="tvr-box">
+      <h3 class="tvr-box-t">要带的东西</h3>
+      <ul class="tvr-chips">${(r.packing || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    </section>`;
+  }
+
+  if ((r.tips || []).length) {
+    out += `<section class="tvr-box">
+      <h3 class="tvr-box-t">提醒</h3>
+      <ul class="tvr-list">${(r.tips || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    </section>`;
+  }
+
+  if ((r.alternatives || []).length) {
+    out += `<section class="tvr-box">
+      <h3 class="tvr-box-t">换个走法</h3>
+      ${r.alternatives.map(a => `
+        <div class="tvr-alt">
+          <div class="tvr-an">${esc(a.name || '')}</div>
+          <div class="tvr-aw">${esc(a.why || '')}</div>
+        </div>`).join('')}
+    </section>`;
+  }
+
+  out += `</article>`;
+  return out;
+}
+
+function lenPlaces(r) {
+  let n = 0;
+  for (const dy of (r.days || [])) n += (dy.timeline || []).length;
+  return n;
+}
+
+/* ============================================================
+   交互
+   ============================================================ */
+function bind() {
+  const df = $('#dFrom'), dt = $('#dTo');
+  if (df) df.onchange = () => { S.dateFrom = df.value; if (S.dateTo < S.dateFrom) S.dateTo = S.dateFrom; render(); };
+  if (dt) dt.onchange = () => { S.dateTo = dt.value; render(); };
+  const hs = $('#hStart'), he = $('#hEnd');
+  if (hs) hs.onchange = () => { S.startHour = Number(hs.value) || 9; };
+  if (he) he.onchange = () => { S.endHour = Number(he.value) || 21; };
+
+  $$('[data-days]').forEach(b => b.onclick = () => {
+    const d = Number(b.dataset.days);
+    const base = S.dateFrom ? new Date(S.dateFrom) : new Date();
+    S.dateTo = new Date(base.getTime() + d * 86400000).toISOString().slice(0, 10);
+    render();
+  });
+
+  $$('[data-pid]').forEach(b => b.onclick = () => {
+    const id = Number(b.dataset.pid);
+    if (S.picked.includes(id)) S.picked = S.picked.filter(x => x !== id);
+    else S.picked.push(id);
+    render();
+  });
+
+  $$('[data-city]').forEach(b => b.onclick = () => {
+    S.city = b.dataset.city;
+    S.area = '';           // 换城市 → 重置区域
+    render();
+  });
+
+  $$('[data-area]').forEach(b => b.onclick = () => {
+    S.area = b.dataset.area;
+    render();
+  });
+
+  $$('[data-act2]').forEach(b => b.onclick = () => {
+    const k = b.dataset.act2;
+    if (S.activities.includes(k)) S.activities = S.activities.filter(x => x !== k);
+    else S.activities.push(k);
+    render();
+  });
+
+  const go = $('#btnGo');
+  if (go) go.onclick = doReport;
+}
+
+async function doReport() {
+  if (!S.picked.length) return toast('至少选一个人', 'err');
+  if (!S.activities.length) return toast('至少选一种娱乐方式', 'err');
+  S.busy = true; S.err = '';
+  render();
+  try {
+    const r = await api('/api/v2/report', { method: 'POST', body: {
+      city: S.city, area: S.area,
+      activities: S.activities,
+      companion_ids: S.picked,
+      date_from: S.dateFrom, date_to: S.dateTo,
+      start_hour: S.startHour, end_hour: S.endHour,
+      needs_hotel: S.dateFrom !== S.dateTo,
+    }});
+    S.report = r;
+    S.busy = false;
+    render();
+    toast('报告出来了', 'ok');
+    const el = document.querySelector('.tvr');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    S.busy = false;
+    S.err = '生成失败：' + e.message;
+    render();
+  }
+}
+
+/* ============================================================
+   启动
+   ============================================================ */
+boot().catch((e) => {
+  $('#content').innerHTML = `<div class="tv-empty"><div class="tv-empty-i">⚠️</div>
+    <div class="tv-empty-t">加载失败：${esc(e.message)}</div></div>`;
+});

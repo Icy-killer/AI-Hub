@@ -1,0 +1,361 @@
+"""出行游玩 · 地点采集层。
+
+**架构：来源可插拔 + 本地库兜底**
+----------------------------------
+- 每个来源实现 ``fetch(city, category, keyword) -> list[dict]``
+- 采集结果统一写进 ``travel_places``（带 ``source`` 标记），下次不用重复采
+- **采集失败不影响使用** —— 本地库里有就直接用
+
+**为什么不内置写死的爬虫**
+------------------------
+高德/大众点评这类站点都有反爬和登录态，硬写一个爬虫今天能用、
+明天封了就得改。所以这里做的是**适配层**：
+真实来源接不进来时，用 ``LocalSource``（内置种子库 + 用户手工录入）兜底，
+方案生成永远能跑。
+
+用户可以往 ``travel_places`` 里手工加地方，也可以让 AI 帮忙补。
+"""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime
+from typing import Any
+
+from hub.modules.travel import knowledge as K
+from hub.modules.travel import store
+
+# ================================================================
+# 来源接口
+# ================================================================
+
+
+class Source:
+    """一个采集来源。"""
+
+    name = "base"
+
+    def available(self) -> bool:
+        return True
+
+    def fetch(self, city: str, category: str, keyword: str = "") -> list[dict[str, Any]]:
+        raise NotImplementedError
+
+
+class LocalSource(Source):
+    """本地种子库 —— 佛山/顺德/北滘周边的已知地点。
+
+    这些是**起点**，不是全部。用户和爬虫会持续补充。
+    """
+
+    name = "seed"
+
+    SEED: list[dict[str, Any]] = [
+        # ---------------- 景点 ----------------
+        {"name": "清晖园", "category": "景点", "city": "佛山", "district": "顺德区",
+         "address": "顺德区大良镇清晖路", "avg_cost": 0, "duration_min": 120,
+         "score": 4.6, "distance_km": 22, "drive_min": 30,
+         "tags": "岭南园林,免费,文化,拍照", "suitable_for": "情侣,朋友,家人,独处",
+         "best_pace": "慢", "open_from": 9, "open_to": 17.5,
+         "note": "岭南四大名园之一，顺德地标。停车位紧张，建议工作日去。"},
+        {"name": "顺峰山公园", "category": "景点", "city": "佛山", "district": "顺德区",
+         "address": "顺德区新桂中路", "avg_cost": 0, "duration_min": 150,
+         "score": 4.7, "distance_km": 8, "drive_min": 12,
+         "tags": "爬山,免费,公园,观景,放风", "suitable_for": "情侣,朋友,亲子,独处",
+         "best_pace": "中", "open_from": 6, "open_to": 21,
+         "note": "顺德人日常爬山的地方。宝林寺在山脚，可以一起看。"},
+        {"name": "宝林寺", "category": "景点", "city": "佛山", "district": "顺德区",
+         "address": "顺德区新桂中路顺峰山公园内", "avg_cost": 0, "duration_min": 60,
+         "score": 4.5, "distance_km": 8, "drive_min": 12,
+         "tags": "古寺,免费,祈福,香火", "suitable_for": "长辈,家人,独处",
+         "best_pace": "慢", "open_from": 8, "open_to": 17},
+        {"name": "陈村花卉世界", "category": "景点", "city": "佛山", "district": "顺德区",
+         "address": "顺德区陈村镇", "avg_cost": 0, "duration_min": 120,
+         "score": 4.3, "distance_km": 12, "drive_min": 18,
+         "tags": "花海,免费,拍照,散步", "suitable_for": "情侣,亲子,家人",
+         "best_pace": "慢", "open_from": 8, "open_to": 18,
+         "note": "超大花海，春天最出片。适合带星宝去看花。"},
+        {"name": "逢简水乡", "category": "景点", "city": "佛山", "district": "顺德区",
+         "address": "顺德区杏坛镇逢简村", "avg_cost": 0, "duration_min": 180,
+         "score": 4.4, "distance_km": 28, "drive_min": 38,
+         "tags": "水乡,古村,免费,岭南,慢生活", "suitable_for": "情侣,朋友,独处",
+         "best_pace": "慢", "open_from": 9, "open_to": 19,
+         "note": "岭南水乡，摇橹船 + 私房菜。半天慢逛刚好。"},
+        {"name": "长鹿旅游休博园", "category": "亲子", "city": "佛山", "district": "番禺区",
+         "address": "广州市番禺区市桥北环路", "avg_cost": 180, "duration_min": 300,
+         "score": 4.3, "distance_km": 45, "drive_min": 55,
+         "tags": "乐园,动物,亲子,游乐场,萌宠", "suitable_for": "亲子",
+         "best_pace": "中", "open_from": 9.5, "open_to": 18,
+         "note": "带星宝的首选。动物 + 游乐设施，够玩一整天。需提前买票。",
+         "booking_needed": 1},
+        {"name": "广东科学中心", "category": "亲子", "city": "广州", "district": "番禺区",
+         "address": "广州市番禺区大学城", "avg_cost": 120, "duration_min": 240,
+         "score": 4.5, "distance_km": 62, "drive_min": 70,
+         "tags": "科技馆,亲子,室内,雨天备选", "suitable_for": "亲子",
+         "best_pace": "中", "open_from": 9.5, "open_to": 17,
+         "note": "室内科技馆，下雨天或太晒时的备选。",
+         "booking_needed": 1},
+        {"name": "西樵山", "category": "景点", "city": "佛山", "district": "南海区",
+         "address": "佛山市南海区西樵镇", "avg_cost": 60, "duration_min": 240,
+         "score": 4.5, "distance_km": 45, "drive_min": 55,
+         "tags": "山,爬山,免费,南国古刹,日落", "suitable_for": "朋友,情侣,独处",
+         "best_pace": "中", "open_from": 8, "open_to": 18,
+         "note": "南海西樵。爬到山顶看日落，是珠三角最经典的周末。"},
+        {"name": "海心沙·广州塔", "category": "景点", "city": "广州", "district": "海珠区",
+         "address": "广州市海珠区阅江西路", "avg_cost": 150, "duration_min": 180,
+         "score": 4.6, "distance_km": 78, "drive_min": 85,
+         "tags": "城市地标,夜景,情侣,夜游", "suitable_for": "情侣,朋友",
+         "best_pace": "中", "open_from": 9.5, "open_to": 22.5,
+         "note": "广州塔看夜景。值得开车一小时过去。需预约。",
+         "booking_needed": 1},
+        # ---------------- 餐饮 ----------------
+        {"name": "顺德私房菜（鱼生）", "category": "餐饮", "city": "佛山", "district": "顺德区",
+         "address": "顺德区大良/容桂", "avg_cost": 180, "duration_min": 90,
+         "score": 4.6, "distance_km": 20, "drive_min": 28,
+         "tags": "粤菜,鱼生,无辣,顺德菜,正餐", "suitable_for": "家人,朋友,情侣",
+         "best_pace": "中", "open_from": 11, "open_to": 22,
+         "note": "顺德鱼生是招牌。几乎不辣，长辈小孩都能吃。"},
+        {"name": "双皮奶专门店", "category": "餐饮", "city": "佛山", "district": "顺德区",
+         "address": "顺德区大良镇", "avg_cost": 45, "duration_min": 45,
+         "score": 4.4, "distance_km": 22, "drive_min": 30,
+         "tags": "甜品,双皮奶,无辣,下午茶,小吃", "suitable_for": "情侣,亲子,家人",
+         "best_pace": "慢", "open_from": 10, "open_to": 22,
+         "note": "饭后甜品。仁信老铺、南记那类。"},
+        {"name": "烧鹅濑粉（早茶）", "category": "餐饮", "city": "佛山", "district": "顺德区",
+         "address": "顺德区各镇", "avg_cost": 60, "duration_min": 75,
+         "score": 4.5, "distance_km": 18, "drive_min": 25,
+         "tags": "早茶,烧鹅,无辣,早餐,粤式", "suitable_for": "家人,朋友,情侣",
+         "best_pace": "中", "open_from": 7, "open_to": 14,
+         "note": "周末早茶是顺德人的固定节目。一盅两件坐一上午。"},
+        {"name": "牛肉火锅", "category": "餐饮", "city": "佛山", "district": "顺德区",
+         "address": "顺德区容桂/大良", "avg_cost": 150, "duration_min": 90,
+         "score": 4.5, "distance_km": 18, "drive_min": 25,
+         "tags": "火锅,牛肉,微辣可调,正餐", "suitable_for": "朋友,家人,情侣",
+         "best_pace": "中", "open_from": 11, "open_to": 23},
+        {"name": "烧鹅濑粉（早茶）", "category": "餐饮", "city": "佛山", "district": "顺德区",
+         "address": "顺德区各镇", "avg_cost": 60, "duration_min": 75,
+         "score": 4.5, "distance_km": 18, "drive_min": 25,
+         "tags": "早茶,烧鹅,无辣,早餐,粤式", "suitable_for": "家人,朋友,情侣",
+         "best_pace": "中", "open_from": 7, "open_to": 14,
+         "note": "周末早茶是顺德人的固定节目。一盅两件坐一上午。"},
+        # ---------------- 夜宵 ----------------
+        {"name": "大排档夜宵街", "category": "夜宵", "city": "佛山", "district": "顺德区",
+         "address": "顺德区大良/容桂", "avg_cost": 90, "duration_min": 90,
+         "score": 4.3, "distance_km": 20, "drive_min": 28,
+         "tags": "夜宵,大排档,烧烤,啤酒,宵夜", "suitable_for": "朋友,情侣",
+         "best_pace": "快", "open_from": 18, "open_to": 26},
+        {"name": "砂锅粥·生滚粥", "category": "夜宵", "city": "佛山", "district": "顺德区",
+         "address": "顺德区容桂/北滘", "avg_cost": 80, "duration_min": 75,
+         "score": 4.4, "distance_km": 10, "drive_min": 14,
+         "tags": "粥,宵夜,清淡,夜宵,养胃", "suitable_for": "家人,情侣,朋友",
+         "best_pace": "慢", "open_from": 17, "open_to": 26,
+         "note": "夜宵吃粥，胃不难受。加班完或喝了点酒之后最合适。"},
+        # ---------------- 娱乐 ----------------
+        {"name": "量贩式 KTV", "category": "KTV", "city": "佛山", "district": "顺德区",
+         "address": "顺德区北滘/大良商圈", "avg_cost": 120, "duration_min": 150,
+         "score": 4.3, "distance_km": 6, "drive_min": 10,
+         "tags": "KTV,唱歌,夜生活,包厢,聚会", "suitable_for": "朋友,情侣",
+         "best_pace": "快", "open_from": 14, "open_to": 26,
+         "note": "下午 6 点后正是场。计费按时段，不同时段单价差很多。",
+         "booking_needed": 1},
+        {"name": "连锁按摩 SPA", "category": "按摩", "city": "佛山", "district": "顺德区",
+         "address": "顺德区北滘/大良商圈", "avg_cost": 260, "duration_min": 90,
+         "score": 4.4, "distance_km": 6, "drive_min": 10,
+         "tags": "按摩,泰式,足浴,放松,解压", "suitable_for": "情侣,朋友,独处",
+         "best_pace": "慢", "open_from": 11, "open_to": 25,
+         "note": "跑完一天或者加班后最解乏。踩雷概率低，认准连锁。"},
+        {"name": "清吧·精酿", "category": "酒吧", "city": "佛山", "district": "顺德区",
+         "address": "顺德区北滘/大良", "avg_cost": 160, "duration_min": 120,
+         "score": 4.3, "distance_km": 8, "drive_min": 12,
+         "tags": "酒吧,清吧,精酿,微醺,安静,聊天", "suitable_for": "情侣,朋友,独处",
+         "best_pace": "慢", "open_from": 18, "open_to": 26},
+        {"name": "桌游吧", "category": "娱乐", "city": "佛山", "district": "顺德区",
+         "address": "顺德区北滘/大良商圈", "avg_cost": 80, "duration_min": 180,
+         "score": 4.4, "distance_km": 6, "drive_min": 10,
+         "tags": "桌游,剧本杀,聚会,室内,雨天备选", "suitable_for": "朋友",
+         "best_pace": "中", "open_from": 13, "open_to": 24},
+        {"name": "Livehouse", "category": "娱乐", "city": "佛山", "district": "顺德区",
+         "address": "顺德区大良/容桂", "avg_cost": 200, "duration_min": 150,
+         "score": 4.4, "distance_km": 20, "drive_min": 28,
+         "tags": "Livehouse,摇滚,演出,夜生活,音乐", "suitable_for": "朋友,情侣",
+         "best_pace": "快", "open_from": 19, "open_to": 24,
+         "note": "看演出要看当天排期。"},
+        {"name": "精品咖啡馆", "category": "咖啡", "city": "佛山", "district": "顺德区",
+         "address": "顺德区北滘/大良", "avg_cost": 55, "duration_min": 60,
+         "score": 4.4, "distance_km": 5, "drive_min": 8,
+         "tags": "咖啡,烘焙,下午茶,安静,聊天", "suitable_for": "情侣,独处,朋友",
+         "best_pace": "慢", "open_from": 8, "open_to": 22},
+        {"name": "商场综合体", "category": "商圈", "city": "佛山", "district": "顺德区",
+         "address": "顺德区北滘/大良", "avg_cost": 200, "duration_min": 150,
+         "score": 4.2, "distance_km": 4, "drive_min": 7,
+         "tags": "商场,吃饭,逛街,空调,雨天备选,停车方便",
+         "suitable_for": "家人,情侣,朋友", "best_pace": "中",
+         "open_from": 10, "open_to": 22},
+        {"name": "羽毛球馆", "category": "运动", "city": "佛山", "district": "顺德区",
+         "address": "顺德区北滘/大良", "avg_cost": 80, "duration_min": 90,
+         "score": 4.2, "distance_km": 7, "drive_min": 12,
+         "tags": "羽毛球,运动,出汗,傍晚", "suitable_for": "朋友,情侣",
+         "best_pace": "快", "open_from": 9, "open_to": 22},
+        # ---------------- 酒店 ----------------
+        {"name": "山顶民宿（西樵/桂城方向）", "category": "酒店", "city": "佛山",
+         "district": "南海区", "address": "南海区桂城/西樵周边山地",
+         "avg_cost": 500, "duration_min": 0, "score": 4.5,
+         "distance_km": 40, "drive_min": 50,
+         "tags": "民宿,山顶,过夜,安静,看星星", "suitable_for": "情侣,朋友,家人",
+         "best_pace": "慢", "open_from": 14, "open_to": 24,
+         "note": "你们偏好的山顶民宿方向，约 500/晚。周末要早订。",
+         "booking_needed": 1},
+    ]
+
+    def available(self) -> bool:
+        return True
+
+    def fetch(self, city: str, category: str, keyword: str = "") -> list[dict[str, Any]]:
+        out = []
+        for p in self.SEED:
+            if category and p.get("category") != category:
+                continue
+            if city and p.get("city") != city:
+                continue
+            if keyword and keyword not in (p.get("name", "") + p.get("tags", "")):
+                continue
+            out.append({**p, "source": "seed"})
+        return out
+
+
+class WebSource(Source):
+    """网页采集适配层。
+
+    **默认关闭** —— 因为高德/点评这类站点有反爬和登录态，
+    硬爬今天能用明天就挂。这里的接口留着：用户想接，
+    把 ``fetch`` 填上（或挂一个自己的爬虫脚本进来）就能用。
+
+    提供两种可用路径：
+      1. **用户自带的 JSON** —— 放一个 ``~/AI-Hub/data/travel/source_<name>.json``，
+         本模块会自动读，格式 ``[{"name":..,"category":..,...}]``
+      2. **自定义抓取脚本** —— 放 ``~/AI-Hub/data/travel/scraper_<name>.py``，
+         需要有 ``fetch(city, category, keyword) -> list[dict]`` 函数
+    """
+
+    name = "web"
+
+    def __init__(self) -> None:
+        self._dir = store.__dict__.get("_travel_dir")
+
+    @staticmethod
+    def _dir_path():
+        from pathlib import Path
+        from hub import paths as hub_paths
+        return hub_paths.DATA_DIR / "travel"
+
+    def available(self) -> bool:
+        d = self._dir_path()
+        if not d.exists():
+            return False
+        return any(d.glob("source_*.json")) or any(d.glob("scraper_*.py"))
+
+    def fetch(self, city: str, category: str, keyword: str = "") -> list[dict[str, Any]]:
+        d = self._dir_path()
+        out: list[dict[str, Any]] = []
+        if not d.exists():
+            return out
+        # 1) JSON 源
+        for f in sorted(d.glob("source_*.json")):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            for item in (data if isinstance(data, list) else []):
+                if not isinstance(item, dict):
+                    continue
+                if category and item.get("category") != category:
+                    continue
+                if city and item.get("city") and item["city"] != city:
+                    continue
+                out.append({**item, "source": f.stem.replace("source_", "")})
+        # 2) 自定义脚本
+        for f in sorted(d.glob("scraper_*.py")):
+            try:
+                import importlib.util
+                spec = importlib.util.spec_from_file_location(f"tscraper_{f.stem}", f)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)      # type: ignore[union-attr]
+                fn = getattr(mod, "fetch", None)
+                if fn:
+                    rows = fn(city, category, keyword) or []
+                    for item in rows:
+                        if isinstance(item, dict):
+                            out.append({**item,
+                                        "source": f.stem.replace("scraper_", "")})
+            except Exception as e:       # noqa: BLE001 — 用户脚本出错不该拖垮采集
+                continue
+        return out
+
+
+# ================================================================
+# 来源注册表
+# ================================================================
+SOURCES: dict[str, Source] = {
+    "seed": LocalSource(),
+    "web": WebSource(),
+}
+
+
+def list_sources() -> list[dict[str, Any]]:
+    return [{"name": k, "available": v.available(),
+             "desc": (v.__doc__ or "").strip().split("\n")[0]}
+            for k, v in SOURCES.items()]
+
+
+# ================================================================
+# 采集入口
+# ================================================================
+
+
+def collect(city: str = "佛山", categories: list[str] | None = None,
+            keyword: str = "", sources: list[str] | None = None,
+            save: bool = True) -> dict[str, Any]:
+    """采集地点并写入库。
+
+    ★ 失败不影响使用 —— 每个来源独立 try，失败只记日志。
+    """
+    cats = categories or K.CATEGORY_ORDER
+    use = sources or list(SOURCES.keys())
+    started = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    found = saved = 0
+    msgs: list[str] = []
+
+    for src_name in use:
+        src = SOURCES.get(src_name)
+        if not src:
+            continue
+        for cat in cats:
+            try:
+                rows = src.fetch(city, cat, keyword)
+            except Exception as e:       # noqa: BLE001
+                msgs.append(f"{src_name}/{cat}: {e}")
+                continue
+            found += len(rows)
+            if not save:
+                continue
+            for r in rows:
+                try:
+                    pid = store.upsert_place(r)
+                    saved += 1
+                except Exception as e:   # noqa: BLE001
+                    msgs.append(f"写入失败 {r.get('name')}: {e}")
+
+    if save:
+        store.add_crawl_log(city, ",".join(cats), ",".join(use), "ok",
+                            found, saved, "; ".join(msgs[:3])[:400], started)
+
+    return {"ok": True, "found": found, "saved": saved,
+            "city": city, "categories": cats,
+            "counts": store.places_count(),
+            "messages": msgs[:5]}
+
+
+def seed_places() -> dict[str, Any]:
+    """只灌种子库（不联网）。"""
+    return collect(city="佛山", categories=K.CATEGORY_ORDER, sources=["seed"],
+                   save=True)

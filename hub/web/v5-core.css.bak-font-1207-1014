@@ -1,0 +1,776 @@
+/* ============================================================
+   AI-Hub · 视觉系统 v6（共享层）· iOS 设计语言
+   —— 全站统一的「高清大图 + iOS 毛玻璃 + 互动」语言
+   —— 各模块只需覆盖 --accent / --bg-* / --ink 三个变量
+   ============================================================
+
+   ★ 三层结构（这是「有质感」的关键）
+   ┌─────────────────────────────────────────┐
+   │ layer 3  内容（卡片、文字）                │  ← 最亮
+   ├─────────────────────────────────────────┤
+   │ layer 2  毛玻璃面板 backdrop-filter        │  ← 半透 + 强模糊
+   ├─────────────────────────────────────────┤
+   │ layer 1  高清背景图（fixed, cover）          │  ← 压住但不闷
+   └─────────────────────────────────────────┘
+
+   ★ v6 的核心改动（对应用户原话）
+   ─────────────────────────────────────────────────
+   1. 「不能这么暗了」
+      · 蒙版从 .46/.52 降到 **.32/.36**
+      · 背景层加**冷色光晕**（radial-gradient）→ 冷调层次，不是死黑
+      · 玻璃底**更透**、高光**更亮** → 「透」而不是「糊」
+
+   2. 「字体颜色配套没有跟上」（亮色）
+      · 亮色不再是暗色反转：**文字色按 WCAG 重算**（见 v5-tokens.css）
+      · 内容区不再铺白纱（原来 .34→.52 的白纱把卡片糊成一片灰）
+      · 卡片用 `rgba(255,255,255,.78)` + 细边框 + 冷调阴影浮在纸上
+
+   3. 「逻辑元素参考 iPhone」
+      · 圆角：卡片 16-22 / 按钮 12-14 / 胶囊全圆
+      · 缓动：`cubic-bezier(.32,.72,0,1)`（--ui-ease）
+      · 按下反馈：scale(.96) + 阴影收紧
+      · 页面切换：淡入 + 轻微上移
+
+   ★ 玻璃三件套（缺一个就变成"发白的色块"）
+   1. 顶部亮边  inset 0 1px 0 rgba(255,255,255,.16)
+   2. 底部暗边  inset 0 -1px 0 rgba(0,0,0,.26)
+   3. 内部斜向渐变 ::before 135° linear-gradient
+   ============================================================ */
+
+:root {
+  /* ---- 模块主题（各模块覆盖；默认值来自 v5-tokens.css）---- */
+  --accent:      var(--ui-accent, #6ED6A8);
+  --accent-hi:   var(--ui-accent-hi, #8CE6BF);
+  --accent-lo:   var(--ui-accent-lo, #45B487);
+  --accent-soft: var(--ui-accent-soft, rgba(110, 214, 168, .16));
+  --accent-glow: var(--ui-accent-glow, rgba(110, 214, 168, .38));
+  --accent-ink:  var(--ui-on-accent, #06120D);
+
+  /* ★ v6：--bg-1/--bg-2 改走语义层（跟随主题），不再锁死 --t-bg-*.
+     —— 原因：模块的 style.css 常常加载在 v5-core.css **之前**
+        （trading 就是 tq-style.css → tq-v5.css → v5-tokens → v5-core），
+        于是 v5-core 的 `--bg-2: var(--t-bg-2)` 会把模块自己的
+        `--bg-2: var(--ui-bg-elev)` 覆盖掉 → 亮色主题下
+        .acct-kpi / .idx-item / .radar-verdict 仍然是深色块（实测 rgb 6,15,23）。
+     —— 语义层 --ui-bg-elev / --ui-bg-sunken 本来就随主题走，用它才对。 */
+  --bg-1: var(--ui-bg-elev, var(--t-bg-1, #101A18));
+  --bg-2: var(--ui-bg-elev, var(--t-bg-2, #080F0E));
+  /* ★ --ink 走语义层，不走 --t-ink ——
+     --t-ink 是「模块品牌色的配套文字色」，它是固定值（暗色系），
+     亮色主题下会变成「浅底浅字」。
+     --ui-text 才是真正随主题变的那个。
+     （v5-core.css 加载在模块样式之后，会覆盖模块自己的定义，
+       所以这里必须用 var() 而不是字面值） */
+  --ink:   var(--ui-text, #EEF3F6);
+  --ink-2: var(--ui-text-2, #B4C2CA);
+  --ink-3: var(--ui-text-3, #9EADB6);
+  --ink-4: var(--ui-text-4, #8A99A3);
+
+  /* ---- 语义状态色（独立于主题色）---- */
+  /* ★ 状态色引用语义层 —— 全站同语义 = 同色，
+     亮色主题下也自动跟着变深（浅底上的红要更深才够对比） */
+  /* ★★★ 2026-12-06 对比度修复（★ 全站）：
+   *   `--ok` 等是**状态色本身**（★ 当底色用，★ 或当图标色），
+   *   ★ 但当**文字色**压在同一色系的浅底上时，★ 对比度不够
+   *   （★ 实测 imagegen `.tag.ok`：--ok #0B8159 压 rgba(46,212,126,.13) 合成底
+   *   = 4.36:1，★ 差一点点不到 4.5；★ 换深一档的「文字版」就够）。
+   * ⇒ 新增 **`--*-text` 文字版**：★ 浅底用压深版、★ 深底用提亮版，
+   *   ★ 文字一律走文字版，★ 底色/描边仍走状态色本身。 */
+  --ok:      var(--ui-ok, #4FD1A0);      --ok-soft:   var(--ui-ok-soft, rgba(79,209,160,.15));
+  --err:     var(--ui-err, #F08A7C);     --err-soft:  var(--ui-err-soft, rgba(240,138,124,.15));
+  --warn:    var(--ui-warn, #EDBB63);    --warn-soft: var(--ui-warn-soft, rgba(237,187,99,.15));
+  --info:    var(--ui-info, #6BB8E8);    --info-soft: var(--ui-info-soft, rgba(107,184,232,.15));
+  --purple:  var(--ui-purple, #B49AEC);  --purple-soft: var(--ui-purple-soft, rgba(180,154,236,.15));
+
+  /* ---- 文字版状态色（★ 浅底用这一档）---- */
+  --ok-text:   var(--ui-ok-text,   #0A7A45);
+  --err-text:  var(--ui-err-text,  #A8321F);
+  --warn-text: var(--ui-warn-text, #8A6420);
+  --info-text: var(--ui-info-text, #17629A);
+  --purple-text: var(--ui-purple-text, #5B3FA8);
+
+  /* ---- 玻璃三层（v6：更透 + 更高光）----
+     ★ 侧栏/顶栏是 chrome，承载小字 —— 必须比内容卡片更实。
+       .46 太透：背后的大图（健康图左侧 RGB 39,139,129）透上来，
+       浅色文字直接糊掉（实测侧栏像素 RGB 190/195/195 vs 正文 30/44/43）。
+       → 提到 .72：保留毛玻璃的"透"，但保证文字可读。 */
+  --glass-nav:   rgba(10, 17, 21, .72);   /* 侧栏 / 顶栏 */
+  --glass-panel: rgba(255, 255, 255, .048); /* 卡片 —— 透 */
+  --glass-panel-2: rgba(255, 255, 255, .078);
+  --glass-pop:   rgba(13, 20, 24, .90);   /* 弹层 */
+  --glass-hover: rgba(255, 255, 255, .11);
+
+  --line-1: rgba(255, 255, 255, .10);
+  --line-2: rgba(255, 255, 255, .16);
+  --line-3: rgba(255, 255, 255, .26);
+
+  /* ---- 阴影（v6：带冷调，不是死黑）---- */
+  --shadow-1: 0 1px 2px rgba(0,0,0,.32);
+  --shadow-2: 0 2px 10px rgba(0,0,0,.36), 0 1px 2px rgba(0,0,0,.26);
+  --shadow-3: 0 10px 32px rgba(0,0,0,.44), 0 2px 8px rgba(0,0,0,.28);
+  --shadow-4: 0 26px 70px rgba(0,0,0,.62), 0 8px 22px rgba(0,0,0,.36);
+  --shadow-accent: 0 6px 22px var(--accent-glow);
+
+  /* ---- 模糊（v6：iOS 强模糊 + 高饱和）---- */
+  --blur: saturate(180%) blur(30px);
+  --blur-strong: saturate(190%) blur(42px);
+
+  /* ---- 圆角（v6：iOS 大圆角）---- */
+  --radius:    16px;
+  --radius-sm: 12px;
+  --radius-lg: 22px;
+
+  /* ---- 字体 ---- */
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC",
+          "Helvetica Neue", "Microsoft YaHei", "Source Han Sans SC", sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  /* ---- 动效曲线（v6：iOS 弹性）---- */
+  --ease: cubic-bezier(.32, .72, 0, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+  --press: cubic-bezier(.4, 0, .2, 1);
+  --dur: .22s;
+  --dur-slow: .38s;
+}
+
+/* ================================================================
+   1. 背景层 —— 高清大图 + 压暗 + 呼吸 + 冷色光晕
+   ================================================================ */
+.v5-backdrop {
+  /* ★ z-index 必须是 0（不是负数）：
+        body 的背景是不透明的，负 z-index 的子元素会被它盖住 → 背景图看不见。
+        正确方案：背景层 z-index:0，各模块的 .app/.side/.main 等内容 z-index:1。 */
+  position: fixed; inset: 0; z-index: 0;
+  background-color: var(--t-bg-2, var(--ui-bg-elev));
+  background-image: var(--v5-bg, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  /* ★ v6：大图要「透」出来，但文字必须能读 —— 亮度/饱和度在这里调 */
+  filter: brightness(var(--v5-bright, .90)) saturate(var(--v5-sat, .80));
+  transition: background-image .8s var(--ease), filter .6s var(--ease);
+}
+
+/* 压暗层（v6：比原来薄很多 —— .38 → .32）
+   ★ 「高大上」不是盖黑，是「压住 + 留光」：
+     上半部只轻压（让大图出效果），下半部略重（内容密集区保可读）。 */
+.v5-backdrop::after {
+  content: ""; position: absolute; inset: 0;
+  background:
+    linear-gradient(180deg,
+      rgba(0,0,0,calc(var(--v5-scrim, .32) * .55)) 0%,
+      rgba(0,0,0,var(--v5-scrim, .32)) 44%,
+      rgba(0,0,0,calc(var(--v5-scrim, .32) * 1.45)) 100%),
+    /* ★ 左侧加深：侧栏是 chrome，小字要压得住背后的大图 */
+    linear-gradient(90deg,
+      rgba(0,0,0,calc(var(--v5-scrim, .32) * .55)) 0%,
+      rgba(0,0,0,calc(var(--v5-scrim, .32) * .22)) 22%,
+      rgba(0,0,0,0) 40%),
+    radial-gradient(130% 92% at 50% 6%,
+      rgba(0,0,0,0) 0%, rgba(0,0,0,.12) 64%, rgba(0,0,0,.34) 100%);
+  pointer-events: none;
+}
+
+/* 缓慢漂移，让静止的背景「活」起来 */
+.v5-backdrop::before {
+  content: ""; position: absolute;
+  inset: -6%;
+  background-image: inherit;
+  background-size: cover;
+  background-position: center;
+  animation: v5-drift 42s var(--ease) infinite alternate;
+  opacity: .92;
+}
+@keyframes v5-drift {
+  0%   { transform: scale(1.04) translate3d(0, 0, 0); }
+  50%  { transform: scale(1.09) translate3d(-1.2%, -1.6%, 0); }
+  100% { transform: scale(1.05) translate3d(1.4%, 1.2%, 0); }
+}
+
+/* ================================================================
+   ★ v6 新增：**冷色光晕层** —— 暗色「高大上」的关键
+   ─────────────────────────────────────────────────────────────
+   纯黑底 + 一层灰玻璃 = 闷。
+   iOS 的暗色是「深蓝墨色」：顶部偏冷、腰部发青、角落有一点暖。
+   这一层用两层极淡的 radial-gradient 叠出体积感，
+   强度很低（.16 / .10），不会污染文字对比度。
+   ================================================================ */
+.v5-glow {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  background:
+    radial-gradient(78% 46% at 16% -8%,  var(--ui-glow-cool) 0%, transparent 62%),
+    radial-gradient(64% 40% at 92% 4%,   var(--ui-glow-cool-2) 0%, transparent 66%),
+    radial-gradient(90% 50% at 50% 108%, var(--ui-glow-warm) 0%, transparent 68%);
+  mix-blend-mode: screen;
+}
+
+/* 网格纹理（给玻璃一点可折射的材质） */
+.v5-grid {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255,255,255,.026) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.026) 1px, transparent 1px);
+  background-size: 52px 52px;
+  mask-image: radial-gradient(120% 90% at 50% 25%, #000 0%, transparent 78%);
+  -webkit-mask-image: radial-gradient(120% 90% at 50% 25%, #000 0%, transparent 78%);
+}
+
+/* 顶部与底部渐晕，让内容区更聚焦（v6：从 .34/.42 降到 .26/.34 —— 不再压死） */
+.v5-vignette {
+  position: fixed; inset: 0; z-index: 2; pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(0,0,0,.26) 0%, transparent 22%, transparent 76%, rgba(0,0,0,.34) 100%);
+}
+
+/* ================================================================
+   2. 玻璃拟物 —— 三件套（v6：iOS 厚玻璃）
+   ================================================================ */
+.v5-glass {
+  position: relative;
+  background: var(--glass-panel);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+  border: 1px solid var(--line-1);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-2),
+              var(--ui-glass-edge);
+  isolation: isolate;
+}
+.v5-glass::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  border-radius: inherit; pointer-events: none;
+  background: var(--ui-glass-sheen);
+}
+.v5-glass:hover {
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-3),
+              inset 0 1px 0 rgba(255,255,255,.20),
+              inset 0 -1px 0 rgba(0,0,0,.26);
+}
+
+/* 顶栏 / 侧栏（更实的玻璃 —— iOS 侧栏是半透明大面板） */
+.v5-chrome {
+  background: var(--glass-nav);
+  backdrop-filter: var(--blur-strong);
+  -webkit-backdrop-filter: var(--blur-strong);
+  border-color: var(--line-1);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
+}
+
+/* 弹层 */
+.v5-pop {
+  background: var(--glass-pop);
+  backdrop-filter: var(--blur-strong);
+  -webkit-backdrop-filter: var(--blur-strong);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow-4), inset 0 1px 0 rgba(255,255,255,.14);
+}
+
+/* ================================================================
+   3. 互动动效（iOS 手感）
+   ================================================================ */
+
+/* 卡片入场（逐个延迟，形成瀑布感）—— v6：淡入 + 轻微上移 */
+@keyframes v5-rise {
+  from { opacity: 0; transform: translateY(14px) scale(.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.v5-rise { animation: v5-rise .5s var(--ease-out) both; }
+
+/* 卡片悬停浮起 */
+.v5-lift { transition: transform var(--dur) var(--ease),
+                     box-shadow var(--dur) var(--ease),
+                     border-color var(--dur) var(--ease); }
+.v5-lift:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-3),
+              inset 0 1px 0 rgba(255,255,255,.20),
+              inset 0 -1px 0 rgba(0,0,0,.26);
+}
+
+/* 主按钮：光泽扫过 */
+@keyframes v5-sheen {
+  0%   { transform: translateX(-120%) skewX(-18deg); }
+  60%  { transform: translateX(240%) skewX(-18deg); }
+  100% { transform: translateX(240%) skewX(-18deg); }
+}
+.v5-sheen { position: relative; overflow: hidden; }
+.v5-sheen::after {
+  content: ""; position: absolute; top: 0; left: 0;
+  width: 42%; height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.30), transparent);
+  animation: v5-sheen 4.5s var(--ease) infinite;
+}
+
+/* 呼吸光晕（主视觉元素） */
+@keyframes v5-pulse {
+  0%, 100% { opacity: .55; transform: scale(1); }
+  50%      { opacity: 1;   transform: scale(1.06); }
+}
+.v5-pulse { animation: v5-pulse 4.2s var(--ease) infinite; }
+
+/* 数字滚动占位 */
+@keyframes v5-blink {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: .42; }
+}
+.v5-blink { animation: v5-blink 1.3s ease-in-out infinite; }
+
+/* 加载点 */
+@keyframes v5-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: .35; }
+  30%           { transform: translateY(-5px); opacity: 1; }
+}
+.v5-dots { display: inline-flex; gap: 3px; }
+.v5-dots i {
+  width: 4px; height: 4px; border-radius: 50%;
+  background: var(--accent); display: block;
+  animation: v5-dot 1.1s ease-in-out infinite;
+}
+.v5-dots i:nth-child(2) { animation-delay: .16s; }
+.v5-dots i:nth-child(3) { animation-delay: .32s; }
+
+/* 数字滚动进场 */
+@keyframes v5-count {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ================================================================
+   4. 玻璃输入控件
+   ================================================================ */
+.v5-input, .v5-select, .v5-textarea {
+  padding: 8px 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line-2);
+  background: rgba(0, 0, 0, .26);
+  color: var(--ink);
+  font-family: inherit; font-size: 13px;
+  outline: none;
+  transition: border-color var(--dur) var(--ease),
+              box-shadow var(--dur) var(--ease),
+              background var(--dur) var(--ease);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.v5-input:focus, .v5-select:focus, .v5-textarea:focus {
+  border-color: var(--accent);
+  background: rgba(0, 0, 0, .34);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.v5-textarea { resize: vertical; width: 100%; line-height: 1.75; }
+.v5-select option { background: #16211E; color: var(--ink); }
+
+/* ================================================================
+   5. 玻璃按钮 —— iOS 胶囊 + 按压反馈
+   ================================================================ */
+.v5-btn {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 15px; border-radius: var(--radius-sm);
+  border: 1px solid var(--line-2);
+  background: var(--glass-panel-2);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--ink); font-family: inherit; font-size: 12.5px;
+  cursor: pointer; white-space: nowrap;
+  transition: transform .12s var(--press),
+              background var(--dur) var(--ease),
+              border-color var(--dur) var(--ease),
+              box-shadow var(--dur) var(--ease);
+  box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.14);
+}
+.v5-btn:hover {
+  background: var(--glass-hover);
+  border-color: var(--line-3);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-2), inset 0 1px 0 rgba(255,255,255,.18);
+}
+/* ★ iOS 按下：轻微缩小 + 阴影收紧（而不是"按下去更深"） */
+.v5-btn:active {
+  transform: scale(.96);
+  box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255,255,255,.08);
+  transition-duration: .08s;
+}
+.v5-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+
+.v5-btn.primary {
+  background: linear-gradient(145deg, var(--accent-hi), var(--accent-lo));
+  color: var(--accent-ink); border-color: transparent; font-weight: 700;
+  box-shadow: var(--shadow-accent), inset 0 1px 0 rgba(255,255,255,.32);
+}
+.v5-btn.primary:hover { filter: brightness(1.08); }
+.v5-btn.primary:active { filter: brightness(.96); }
+
+/* ================================================================
+   6. 标签 / 徽章
+   ================================================================ */
+.v5-tag {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: var(--ui-r-sm);
+  font-size: 10.5px; line-height: 1.6;
+  background: var(--glass-panel-2);
+  border: 1px solid var(--line-1);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.v5-tag.ok     { background: var(--ok-soft);     border-color: var(--ui-ok-line);     color: var(--ok); }
+.v5-tag.err    { background: var(--err-soft);    border-color: var(--ui-err-line);    color: var(--err); }
+.v5-tag.warn   { background: var(--warn-soft);   border-color: var(--ui-warn-line);   color: var(--warn); }
+.v5-tag.info   { background: var(--info-soft);   border-color: var(--ui-info-line);   color: var(--info); }
+.v5-tag.purple { background: var(--purple-soft); border-color: var(--ui-purple-line); color: var(--purple); }
+
+/* ================================================================
+   7. 滚动条（iOS：细、圆、半透明）
+   ================================================================ */
+.v5-scroll { overflow-y: auto; scrollbar-width: thin;
+             scrollbar-color: var(--line-2) transparent; }
+.v5-scroll::-webkit-scrollbar { width: 9px; height: 9px; }
+.v5-scroll::-webkit-scrollbar-track { background: transparent; }
+.v5-scroll::-webkit-scrollbar-thumb {
+  background: var(--line-2); border-radius: 5px;
+  border: 2px solid transparent; background-clip: content-box;
+}
+.v5-scroll::-webkit-scrollbar-thumb:hover { background: var(--line-3); background-clip: content-box; }
+
+/* ================================================================
+   8. 无障碍 —— 尊重「减少动态效果」
+   ================================================================ */
+@media (prefers-reduced-motion: reduce) {
+  .v5-backdrop::before,
+  .v5-sheen::after,
+  .v5-pulse,
+  .v5-dots i,
+  .v5-rise { animation: none !important; }
+  .v5-lift:hover, .v5-btn:hover { transform: none; }
+}
+
+/* ============================================================
+   ★ 内容层必须浮在背景之上
+   —— 背景层改成 z-index:0 之后，所有内容都要抬到 z-index:2 以上
+   —— 否则内容会被背景图盖住（这是 v5 第一版的真实事故）
+   ============================================================ */
+/* ★ #stage / #detail / #mask 不能在这里 ——
+   它们是 position:fixed 的浮层，被改成 relative + z-index:3 之后：
+     · 舞台从 fixed 变成 relative → 被文档流推到 1000+ px 处（屏幕外）
+     · z-index 从 100 掉到 3 → 和正文同层，被内容盖住
+   表现就是「点开全屏按钮，界面毫无反应」。
+   —— 这条规则只管「内容层」，浮层各有各的定位。 */
+.v5-app, .app, #app, .main, #main, .side, .top, #sidebar, #topbar,
+/* ★ .modal 不能在这里 —— 它是 position:fixed 的对话框遮罩，
+   被改成 relative 之后：模态框会脱离视口、插进正文流里，
+   对话框不再浮在最上层（各模块的 .modal{z-index:100} 被压成 3）。
+   .toast-wrap 要留 —— 它是提示条容器，本来就该跟着内容层。 */
+.toast-wrap {
+  position: relative;
+  z-index: 3;
+}
+/* body 自身背景让给背景层
+   ★ 2026-12-05：保留 transparent（背景层要透出来），
+     但**必须有兜底** —— 否则 html/body 背景全透明，
+     一旦 .v5-backdrop 没铺满（overscroll / 打印 / 被隐藏），
+     **浅色文字直接落在白底上 → 完全看不清**（用户报的玄学命理问题）。
+   → 兜底放在 html 上（html 在 body 之下，视觉上被 backdrop 盖住，零副作用）。 */
+body.v5-on { background: transparent !important; }
+
+/* ★★★ 2026-12-05 修「背景和文字还是一致的，看不清」
+   ------------------------------------------------------------
+   背景层（.v5-backdrop）是 position:fixed 的装饰层，body 本身透明。
+   ★ 只要它没铺满（overscroll 区域 / 打印 / 某些浏览器 / 被隐藏），
+     **浅色文字就直接落在 html 的默认白底上** → 完全看不清。
+
+   ✓ 修法：给 **html** 一个主题底色作为**兜底**。
+   ★ html 的背景在 body 之下，视觉上被 .v5-backdrop 盖住 → 不影响现有观感；
+   ★ 但一旦 backdrop 缺失，露出来的就是**正确的深/浅底色**，而不是白底。
+   ★ 用共享层的主题令牌（--t-bg-1），跟随主题/氛围自动变。 */
+/* ★ ★ 用 --ui-bg（**页面底色令牌**，随 light/dark 变）
+   —— ★ 不要用 --t-bg-1：那是**模块品牌底色**（每个模块一个固定深色），
+     跟 light/dark 主题无关 → 亮色主题下 html 会是深色 → 整页配色乱掉。 */
+html {
+  background: var(--ui-bg, #0B1013);
+}
+/* ★ 只提升层级，绝不改 position ——
+   把 fixed 的元素改成 relative 会让它占掉正常流高度，把整个布局顶下去。 */
+/* ★ 排除浮层 —— #stage（模块全屏舞台）和 #detail（详情抽屉）是
+   body 的直接子元素，且**自己带 position: fixed**。
+   这条通用规则会把它们的 z-index 改成 3、position 改成 relative：
+     · z-index 从 100 掉到 3 → 和正文同层，被内容盖住
+     · position 从 fixed 变成 relative → 舞台被文档流推到 1047px 处（屏幕外！）
+   表现就是「点开了但根本进不去」。
+   —— 教训：给 body 的子元素批量加 position/z-index 时，
+      必须先排除所有 fixed 浮层。 */
+/* ★ 排除所有 fixed 浮层 —— 这条规则会给 body 的直接子元素统一加
+   position:relative + z-index:3。body 的直接子元素里混着：
+     · 内容层：#app #sidebar #main #topbar #content .toast-wrap
+     · 浮  层：#stage #detail #mask .modal .wizard .toast .search-box …
+   浮层被改成 relative 就会脱离视口、插进正文流（表现为「点了没反应」）。
+   —— 通用解法：改用「只处理内容层」的白名单，而不是黑名单。
+   —— 白名单更安全：以后模块再加新的 fixed 浮层也不会被误伤。 */
+body.v5-on > #app,
+body.v5-on > #sidebar,
+body.v5-on > #main,
+body.v5-on > #topbar,
+body.v5-on > #content,
+/* ★ 2026-12-02：class 版的布局容器（travel v2 用的是 .app/.main/.content，
+   不是 #app/#main/#content）—— 一起进白名单，否则浮层会被压成 relative。 */
+body.v5-on > .app,
+body.v5-on > .main,
+body.v5-on > .content,
+body.v5-on > .sidebar {
+  position: relative;
+  z-index: 3;
+}
+/* ★ .toast-wrap 也是浮层（fixed，z-index 300 的提示条）→ 不进白名单。
+   提示条必须浮在最上层，不能跟着内容层走。 */
+
+/* ============================================================
+   ★ 玻璃卡片 —— 由模块在 :root 上设 --v5-glass-sel 覆盖选择器
+   —— 用变量存选择器，比每个模块各写一份 CSS 好维护
+   —— 例：--v5-glass-sel: ".card, .kpi, .find";
+   ============================================================ */
+:root {
+  --v5-glass-sel: ".card, .risk-hero, .team-card, .find, .skill, .tier, .pick, .goal, .place, .person, .veh, .kpi";
+}
+
+.v5-glass-sel { }
+
+/* 用 :is() 把变量里的选择器包起来 —— 浏览器支持 CSS 自定义属性 + :is() */
+:is(var(--v5-glass-sel)) {
+  position: relative;
+  background: var(--glass-panel, rgba(255, 255, 255, .048));
+  backdrop-filter: saturate(180%) blur(30px);
+  -webkit-backdrop-filter: saturate(180%) blur(30px);
+  border: 1px solid var(--line-1, rgba(255, 255, 255, .10));
+  box-shadow: var(--shadow-2),
+              inset 0 1px 0 rgba(255,255,255,.16),
+              inset 0 -1px 0 rgba(0,0,0,.26);
+  transition: transform .26s cubic-bezier(.32,.72,0,1),
+              box-shadow .26s cubic-bezier(.32,.72,0,1),
+              border-color .26s cubic-bezier(.32,.72,0,1);
+}
+:is(var(--v5-glass-sel))::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  border-radius: inherit; pointer-events: none;
+  background: var(--ui-glass-sheen);
+}
+:is(var(--v5-glass-sel)):hover {
+  border-color: var(--line-2, rgba(255, 255, 255, .16));
+  box-shadow: var(--shadow-3),
+              inset 0 1px 0 rgba(255,255,255,.20),
+              inset 0 -1px 0 rgba(0,0,0,.26);
+  transform: translateY(-2px);
+}
+
+/* 侧栏 / 顶栏 */
+:is(.side, .top, #sidebar, #topbar, .sidebar, .topbar) {
+  background: var(--glass-nav, rgba(10, 17, 21, .72));
+  backdrop-filter: saturate(185%) blur(38px);
+  -webkit-backdrop-filter: saturate(185%) blur(38px);
+}
+
+/* 弹层 */
+:is(.modal-box, .modal-card) {
+  background: var(--glass-pop, rgba(13, 20, 24, .90));
+  backdrop-filter: saturate(190%) blur(42px);
+  -webkit-backdrop-filter: saturate(190%) blur(42px);
+}
+
+/* 滚动条 */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--line-2); border-radius: 5px;
+  border: 2px solid transparent; background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--line-3); background-clip: content-box;
+}
+
+/* ============================================================
+   ★ 内容区底衬
+   —— 大图在内容后面时，密集文字区需要一层极淡的暗底
+   —— 不是「盖住」，是「沉下去」—— 图的纹理还在
+   —— ★ v6：从 .22/.30/.34 降到 .14/.20/.24（更透）
+   ============================================================ */
+body.v5-on .content,
+body.v5-on #content,
+body.v5-on .main {
+  background: linear-gradient(180deg,
+    rgba(0,0,0,.14) 0%,
+    rgba(0,0,0,.20) 30%,
+    rgba(0,0,0,.24) 100%);
+}
+
+/* ============================================================
+   ★ 亮色主题下的背景大图处理 —— v6 重做
+   ─────────────────────────────────────────────────────────────
+   旧做法：白纱 .34→.62 压在内容上 → 卡片（也是白）整个糊成一片灰。
+   新做法（三步）：
+   1. 大图**退到纸后面**：提亮 + 降饱和 + 提对比
+   2. 加一层**更薄的白纱**（.22→.42），只做"柔化"，不做"盖白"
+   3. 内容区**不再叠白纱** —— 让卡片靠自身的 rgba(255,255,255,.78) 浮起来
+   ============================================================ */
+/* ★ v10（2026-12-02）：亮色背景不要再"漂白"。
+   原来 brightness(1.34) saturate(.26) 把大图几乎变成纯白 —— 失去了
+   「高清大图 + 毛玻璃」的层次感，看起来像空白页。
+   改成：保留一点色彩与明暗（saturate .52 / brightness 1.12），
+   靠上面那层白纱（.20→.44）来做雾化，而不是把图本身洗掉。 */
+:root[data-theme="light"] .v5-backdrop {
+  filter: brightness(1.12) saturate(.52) contrast(.96);
+}
+:root[data-theme="light"] .v5-backdrop::after {
+  background:
+    linear-gradient(180deg,
+      rgba(255,255,255,.20) 0%, rgba(255,255,255,.32) 45%, rgba(255,255,255,.44) 100%),
+    radial-gradient(130% 92% at 50% 6%,
+      rgba(255,255,255,.14) 0%, rgba(255,255,255,.26) 60%, rgba(255,255,255,.40) 100%);
+}
+/* ★ 亮色下的光晕层：不能用 screen 混合（会发灰）→ 改成普通叠加，强度极低 */
+:root[data-theme="light"] .v5-glow {
+  mix-blend-mode: normal;
+  opacity: .8;
+}
+/* 内容区底衬：亮色下改成提亮（原来那套是压暗） */
+:root[data-theme="light"] body.v5-on .content,
+:root[data-theme="light"] body.v5-on #content,
+:root[data-theme="light"] body.v5-on .main {
+  background: linear-gradient(180deg,
+    rgba(255,255,255,.16) 0%, rgba(255,255,255,.22) 30%, rgba(255,255,255,.28) 100%);
+}
+/* 侧栏/顶栏：亮色下要是不透明底，否则大图透上来文字读不清 */
+/* ★ 特异性必须压过模块自己的 `.side { background: rgba(8,15,14,.55) }`
+   —— 模块的 style.css 加载在 v5-core.css **之后**，
+   同特异性的规则按加载顺序决胜 → 模块的暗色底会赢。
+   所以这里用 `html[data-theme="light"]`（多一个元素 → 特异性更高）
+   加上 `!important` 兜底，确保亮色主题下侧栏/顶栏一定是不透明的浅色。 */
+html[data-theme="light"] body.v5-on .side,
+html[data-theme="light"] body.v5-on .top,
+html[data-theme="light"] body.v5-on #sidebar,
+html[data-theme="light"] body.v5-on #topbar,
+html[data-theme="light"] body.v5-on .sidebar,
+html[data-theme="light"] body.v5-on .topbar {
+  background: rgba(250, 251, 253, .86) !important;
+  backdrop-filter: saturate(180%) blur(34px);
+  -webkit-backdrop-filter: saturate(180%) blur(34px);
+}
+/* 侧栏里的次要文字在亮色下也要跟着变深 */
+html[data-theme="light"] body.v5-on .side,
+html[data-theme="light"] body.v5-on .sidebar {
+  --glass-panel: rgba(255, 255, 255, .80);
+  --glass-nav: rgba(250, 251, 253, .82);
+}
+
+/* ============================================================
+   ★ v6 · 亮色下的玻璃卡片修正
+   ─────────────────────────────────────────────────────────────
+   亮色玻璃如果还用暗色的底（rgba(255,255,255,.048)），在白纸上
+   等于「没有卡片」→ 整个界面塌成一张纸。
+   亮色必须换成：白卡 + 细边框 + 冷调阴影。
+   ============================================================ */
+html[data-theme="light"] :is(var(--v5-glass-sel)) {
+  background: rgba(255, 255, 255, .80);
+  border-color: rgba(16, 28, 38, .085);
+  box-shadow: 0 2px 12px rgba(28, 42, 54, .09), 0 1px 2px rgba(28, 42, 54, .05),
+              inset 0 1px 0 rgba(255, 255, 255, .95);
+}
+html[data-theme="light"] :is(var(--v5-glass-sel)):hover {
+  border-color: rgba(16, 28, 38, .14);
+  box-shadow: 0 10px 32px rgba(28, 42, 54, .13), 0 2px 8px rgba(28, 42, 54, .07),
+              inset 0 1px 0 rgba(255, 255, 255, .95);
+}
+html[data-theme="light"] :is(var(--v5-glass-sel))::before {
+  background: linear-gradient(135deg, rgba(255,255,255,.60) 0%,
+                             rgba(255,255,255,.16) 40%, transparent 70%);
+}
+/* 亮色下的标签/徽章底色也不能是暗色 alpha */
+html[data-theme="light"] .v5-tag {
+  background: rgba(16, 28, 38, .045);
+  border-color: rgba(16, 28, 38, .10);
+  color: var(--ui-text-2);
+}
+
+/* ============================================================
+   ★ v6 · 图标质感容器（全局可用类）
+   ─────────────────────────────────────────────────────────────
+   目标：让 emoji 看起来像「一个有材质的 App 图标」，而不是裸 emoji。
+   手法（纯 CSS，无图标库）：
+     · 渐变底（品牌色高光 → 品牌色本体）
+     · 顶部内高光 + 底部内阴影 = 立体感
+     · 品牌色投影 = 图标「发着光」
+     · 伪元素做玻璃罩（sheen）= 材质反光
+   用法：<div class="ios-icon" style="--app-c:#6ED6A8">📰</div>
+   ============================================================ */
+.ios-icon {
+  position: relative;
+  width: 56px; height: 56px;
+  border-radius: 16px;
+  display: grid; place-items: center;
+  font-size: 26px;
+  line-height: 1;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    linear-gradient(155deg,
+      color-mix(in srgb, var(--app-c, #6ED6A8) 86%, white 14%),
+      color-mix(in srgb, var(--app-c, #6ED6A8) 100%, black 6%) 58%,
+      color-mix(in srgb, var(--app-c, #6ED6A8) 88%, black 14%));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .45),            /* 顶部高光 */
+    inset 0 -8px 16px rgba(0, 0, 0, .22),              /* 底部内阴影 */
+    0 6px 18px color-mix(in srgb, var(--app-c, #6ED6A8) 32%, transparent); /* 品牌色投影 */
+  transition: transform .38s cubic-bezier(.32,.72,0,1),
+              box-shadow .38s cubic-bezier(.32,.72,0,1);
+}
+/* 玻璃罩：一道斜向反光（材质感的关键） */
+.ios-icon::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  border-radius: inherit; pointer-events: none;
+  background: linear-gradient(150deg,
+    rgba(255,255,255,.34) 0%,
+    rgba(255,255,255,.10) 34%,
+    transparent 58%,
+    rgba(0,0,0,.10) 100%);
+}
+/* 顶缘的一小条镜面高光 */
+.ios-icon::after {
+  content: ""; position: absolute;
+  left: 8%; right: 8%; top: 6%; height: 38%;
+  border-radius: 999px 999px 60% 60% / 999px 999px 999px 999px;
+  background: linear-gradient(180deg, rgba(255,255,255,.28), transparent);
+  pointer-events: none;
+}
+.ios-icon > * { position: relative; z-index: 1; }
+
+/* 小尺寸变体（导航项 / 标签） */
+.ios-icon.sm { width: 30px; height: 30px; border-radius: 9px; font-size: 15px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.42),
+              inset 0 -4px 9px rgba(0,0,0,.20),
+              0 3px 9px color-mix(in srgb, var(--app-c, #6ED6A8) 30%, transparent); }
+.ios-icon.lg { width: 76px; height: 76px; border-radius: 21px; font-size: 36px; }
+
+/* ============================================================
+   ★ v6 · iOS 交互细节（全局）
+   ============================================================ */
+/* 按下反馈：所有可点元素统一 */
+button:active:not(:disabled),
+[role="button"]:active,
+.onclick:active {
+  transform: scale(.96);
+}
+/* 焦点环：iOS 是一圈柔和的蓝/品牌色光环 */
+:focus-visible {
+  outline: 2px solid var(--ui-accent, #6ED6A8);
+  outline-offset: 2px;
+  border-radius: var(--ui-r-sm, 10px);
+}
+/* 选中文本：品牌色淡底 */
+::selection {
+  background: color-mix(in srgb, var(--ui-accent, #6ED6A8) 28%, transparent);
+  color: var(--ui-text, #EEF3F6);
+}
+/* 页面切换：淡入 + 轻微上移 */
+@keyframes v5-page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.v5-page { animation: v5-page-in .34s cubic-bezier(.32,.72,0,1) both; }

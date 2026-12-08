@@ -1,0 +1,1 @@
+photorealistic, hyperrealistic live-action photograph, cinematic photography, natural skin texture and pores, realistic lighting with soft shadows, 85mm lens, shallow depth of field, fine film grain, color graded, high detail, 8k

@@ -1,0 +1,1704 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-module="manju" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>本地漫剧 · 贾虎 AI 工作台</title>
+<!-- ★ v5 统一令牌（配色唯一真源）-->
+<link rel="stylesheet" href="/v5-tokens.css?v=7">
+<link rel="stylesheet" href="/v5-themes.css?v=7">
+<link rel="stylesheet" href="/v5-core.css?v=7">
+<style><style>
+/* ============================================================
+   ★ v5 L2 主题层 —— 本模块的品牌色
+   —— 语义层（--ui-*）在 v5-tokens.css，这里只覆盖品牌色
+   ============================================================ */
+:root{
+  --t-accent:#FFA94D; --t-accent-hi:#FFBE7A; --t-accent-lo:#D17F2E;
+  --t-bg-1:#241608; --t-bg-2:#140C04; --t-ink:#FFF1E2;
+}
+/* ============================================================
+   ★ 模块自有令牌 —— 全部改引用 L1 语义层
+   —— 亮/暗切换自动跟随，模块不再维护第二套颜色
+   ============================================================ */
+:root{
+  --bg1:var(--t-bg-1); --bg2:var(--t-bg-2);
+  --accent:var(--t-accent); --accent-hi:var(--t-accent-hi); --accent-lo:var(--t-accent-lo);
+  --ink:var(--ui-text);
+  --panel:var(--ui-surface); --panel2:var(--ui-surface-2);
+  --line:var(--ui-line); --line2:var(--ui-line-2);
+  --muted:var(--ui-text-3); --dim:var(--ui-text-4);
+  --ok:var(--ui-ok); --warn:var(--ui-warn); --bad:var(--ui-err);
+  --r:var(--ui-r); --ease:var(--ui-ease);
+  --accent-a09:color-mix(in srgb, var(--t-accent) 9%, transparent);
+  --accent-a10:color-mix(in srgb, var(--t-accent) 10%, transparent);
+  --accent-a11:color-mix(in srgb, var(--t-accent) 11%, transparent);
+  --accent-a13:color-mix(in srgb, var(--t-accent) 13%, transparent);
+  --accent-a18:color-mix(in srgb, var(--t-accent) 18%, transparent);
+  --accent-a20:color-mix(in srgb, var(--t-accent) 20%, transparent);
+  --accent-a26:color-mix(in srgb, var(--t-accent) 26%, transparent);
+  --accent-a34:color-mix(in srgb, var(--t-accent) 34%, transparent);
+  --accent-a04:color-mix(in srgb, var(--t-accent) 4%, transparent);
+  --accent-a07:color-mix(in srgb, var(--t-accent) 7%, transparent);
+  --accent-a08:color-mix(in srgb, var(--t-accent) 8%, transparent);
+  --accent-a14:color-mix(in srgb, var(--t-accent) 14%, transparent);
+  --accent-a16:color-mix(in srgb, var(--t-accent) 16%, transparent);
+  --accent-a30:color-mix(in srgb, var(--t-accent) 30%, transparent);
+  --accent-a36:color-mix(in srgb, var(--t-accent) 36%, transparent);
+  --accent-a42:color-mix(in srgb, var(--t-accent) 42%, transparent);
+  --accent-a45:color-mix(in srgb, var(--t-accent) 45%, transparent);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;
+  color:var(--ink); background:var(--bg2); overflow:hidden;
+}
+body::before{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(1100px 620px at 12% -8%, var(--accent-a20), transparent 62%),
+    radial-gradient(900px 560px at 92% 6%, var(--accent-a11), transparent 60%),
+    linear-gradient(168deg, var(--bg1) 0%, var(--bg2) 58%);
+}
+.wrap{position:relative;z-index:1;height:100%;display:flex;flex-direction:column}
+
+/* ---------- 顶栏 ---------- */
+header{
+  display:flex;align-items:center;gap:14px;padding:13px 22px;
+  border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(31,17,8,.74),rgba(31,17,8,.30));
+  backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);
+}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.logo{
+  width:38px;height:38px;border-radius:11px;flex:none;
+  background:linear-gradient(135deg,var(--accent),#B96A1E);
+  display:grid;place-items:center;font-size:19px;
+  box-shadow:0 5px 20px var(--accent-a34),inset 0 1px 0 rgba(255,255,255,.28);
+}
+.brand h1{font-size:17px;font-weight:650;letter-spacing:.4px;white-space:nowrap}
+.brand .sub{font-size:11.5px;color:var(--dim);white-space:nowrap}
+.spacer{flex:1}
+.pill{
+  display:inline-flex;align-items:center;gap:7px;padding:6px 13px;border-radius:999px;
+  background:var(--panel);border:1px solid var(--line);
+  font-size:12px;color:var(--muted);white-space:nowrap;
+}
+.pill.bad{border-color:rgba(255,90,110,.42);color:#FFB0BA}
+.pill.warn{border-color:rgba(255,176,32,.42);color:#FFD98A}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex:none}
+.dot.on{background:var(--ok);box-shadow:0 0 9px var(--ok)}
+.dot.off{background:var(--bad);box-shadow:0 0 9px var(--bad)}
+.dot.warn{background:var(--warn);box-shadow:0 0 9px var(--warn)}
+button.act{
+  padding:7px 14px;border-radius:9px;cursor:pointer;font-size:12.5px;
+  background:var(--panel);border:1px solid var(--line);color:var(--ink);
+  transition:.18s var(--ease);font-family:inherit;white-space:nowrap;
+}
+button.act:hover{background:var(--panel2);border-color:var(--line2);transform:translateY(-1px)}
+button.act.primary{
+  background:linear-gradient(135deg,var(--accent),#C8791F);color:#2A1607;
+  font-weight:650;border-color:transparent;
+  box-shadow:0 4px 16px var(--accent-a30);
+}
+button.act.primary:hover{filter:brightness(1.09);box-shadow:0 7px 22px var(--accent-a42)}
+button.act:disabled{opacity:.45;cursor:not-allowed;transform:none}
+button.act.danger{border-color:rgba(255,90,110,.4);color:#FFB0BA}
+button.act.danger:hover{background:rgba(255,90,110,.14)}
+button.act.tiny{padding:4px 9px;font-size:11px;border-radius:7px}
+
+/* ---------- 标签页 ---------- */
+nav.tabs{
+  display:flex;gap:4px;padding:0 22px;
+  border-bottom:1px solid var(--line);
+  background:rgba(31,17,8,.42);backdrop-filter:blur(14px);
+}
+nav.tabs button{
+  padding:11px 20px;border:none;background:none;cursor:pointer;font-family:inherit;
+  font-size:13.5px;color:var(--dim);position:relative;transition:color .18s var(--ease);
+}
+nav.tabs button:hover{color:var(--muted)}
+nav.tabs button.on{color:var(--accent);font-weight:600}
+nav.tabs button.on::after{
+  content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:2px;
+  background:var(--accent);border-radius:2px 2px 0 0;box-shadow:0 0 12px var(--accent);
+}
+
+/* ---------- 主体：左流程 / 右产出 ---------- */
+main{flex:1;overflow:hidden;position:relative}
+.pane{
+  position:absolute;inset:0;display:none;grid-template-columns:1fr 1fr;gap:0;
+}
+.pane.on{display:grid}
+.col{min-width:0;overflow-y:auto;padding:20px}
+.col.right{border-left:1px solid var(--line);background:rgba(0,0,0,.13)}
+.col::-webkit-scrollbar{width:9px}
+.col::-webkit-scrollbar-thumb{background:var(--accent-a20);border-radius:9px}
+.col::-webkit-scrollbar-thumb:hover{background:var(--accent-a36)}
+
+.card{
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
+  padding:16px 18px;margin-bottom:14px;backdrop-filter:blur(15px);
+}
+.card h3{
+  font-size:12px;font-weight:600;letter-spacing:1.4px;color:var(--accent);
+  margin-bottom:13px;text-transform:uppercase;display:flex;align-items:center;gap:8px;
+}
+.card h3 .hint{font-weight:400;letter-spacing:0;color:var(--muted);text-transform:none;font-size:11.5px}
+.card h3 .right{margin-left:auto;display:flex;gap:6px;align-items:center}
+
+label.f{display:block;margin-bottom:13px}
+label.f > span{display:block;font-size:11.5px;color:var(--muted);margin-bottom:6px;letter-spacing:.3px}
+textarea,input[type=text],input[type=number],select{
+  width:100%;padding:10px 12px;border-radius:9px;font-family:inherit;font-size:13.5px;
+  background:rgba(0,0,0,.30);border:1px solid var(--line);color:var(--ink);
+  transition:.18s var(--ease);outline:none;
+}
+textarea{resize:vertical;min-height:80px;line-height:1.65}
+textarea:focus,input:focus,select:focus{
+  border-color:var(--accent);background:rgba(0,0,0,.42);
+  box-shadow:0 0 0 3px var(--accent-a13);
+}
+select{cursor:pointer}
+select option{background:#221408;color:var(--ink)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:11px}
+.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.muted{color:var(--muted);font-size:12px}
+/* ★ 卡片内的小字：--dim(=--ui-text-4) 实测 3.84:1，改用 --muted(=--ui-text-3) */
+.dim{color:var(--muted);font-size:11.5px}
+
+/* ---------- 档位选择（时间 × 质量） ---------- */
+.tiers{display:grid;gap:9px}
+.tier{
+  border:1px solid var(--line);border-radius:12px;padding:11px 13px;cursor:pointer;
+  background:var(--panel);transition:.2s var(--ease);position:relative;
+}
+.tier:hover{border-color:var(--line2);transform:translateY(-1px)}
+.tier.on{border-color:var(--accent);background:var(--accent-a10);
+  box-shadow:0 0 0 2px var(--accent-a16)}
+.tier .tn{font-size:13.5px;font-weight:650;display:flex;align-items:center;gap:8px}
+.tier .tt{font-size:11.5px;color:var(--muted);margin-top:3px}
+.tier .tq{font-size:11px;color:var(--dim);margin-top:2px}
+.tier .tq b{color:var(--accent);font-weight:600}
+.tier.on .tq b{color:#FFC98A}
+.tier .tech{
+  margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);
+  font-size:10.5px;color:var(--dim);line-height:1.7;display:none;
+}
+.tier.open .tech{display:block}
+.tier .techToggle{
+  margin-top:6px;font-size:10.5px;color:var(--accent);cursor:pointer;
+  opacity:.8;user-select:none;
+}
+.tier .techToggle:hover{opacity:1}
+.tier .degrade{
+  position:absolute;right:10px;top:10px;font-size:9.5px;padding:1px 6px;
+  border-radius:5px;background:rgba(255,176,32,.2);border:1px solid rgba(255,176,32,.45);
+  color:#FFD98A;
+}
+
+/* ---------- 阶段列表（左栏） ---------- */
+.stagelist{display:flex;flex-direction:column;gap:8px}
+.srow{
+  display:grid;grid-template-columns:26px 1fr auto;gap:11px;align-items:center;
+  background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:11px 13px;
+  cursor:pointer;transition:.18s var(--ease);
+}
+.srow:hover{border-color:var(--line2);transform:translateX(2px)}
+.srow.on{border-color:var(--accent);background:var(--accent-a09);
+  box-shadow:0 0 0 2px var(--accent-a14)}
+.srow .mark{
+  width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-size:11px;font-weight:700;border:1px solid transparent;
+}
+.srow .mark.ok{background:rgba(46,212,126,.16);color:var(--ok);border-color:rgba(46,212,126,.4)}
+.srow .mark.running{background:var(--accent-a18);color:var(--accent);border-color:var(--line2)}
+.srow .mark.failed{background:rgba(255,90,110,.16);color:var(--bad);border-color:rgba(255,90,110,.4)}
+.srow .mark.truncated{background:rgba(255,176,32,.16);color:var(--warn);border-color:rgba(255,176,32,.42)}
+.srow .mark.degraded{background:rgba(255,176,32,.13);color:var(--warn);border-color:rgba(255,176,32,.34)}
+.srow .mark.pending{background:rgba(255,255,255,.05);color:var(--dim);border-color:var(--line)}
+.srow .mark.unimplemented{background:rgba(255,255,255,.03);color:var(--dim);
+  border-color:var(--line);border-style:dashed}
+.srow .nm{font-size:13px;font-weight:600}
+.srow .meta{font-size:11px;color:var(--dim);margin-top:2px}
+.srow .badges{display:flex;gap:5px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+
+/* 角标 */
+.badge{
+  display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;
+  font-size:10.5px;white-space:nowrap;border:1px solid;
+}
+.badge.trunc{background:rgba(255,176,32,.15);border-color:rgba(255,176,32,.38);color:#FFD98A}
+.badge.err{background:rgba(255,90,110,.15);border-color:rgba(255,90,110,.4);color:#FFB0BA}
+.badge.ok{background:rgba(46,212,126,.13);border-color:rgba(46,212,126,.32);color:#9CEFC4}
+.badge.muted{background:rgba(255,255,255,.05);border-color:var(--line);color:var(--dim)}
+.badge.accent{background:var(--accent-a13);border-color:var(--line2);color:var(--accent)}
+
+/* ---------- 顶部进度条 ---------- */
+.prog{
+  display:flex;align-items:center;gap:10px;margin-bottom:14px;
+}
+.prog .bar{
+  flex:1;height:7px;border-radius:4px;background:rgba(255,255,255,.08);overflow:hidden;
+  display:flex;gap:2px;
+}
+.prog .bar i{flex:1;background:rgba(255,255,255,.07);position:relative;border-radius:2px}
+.prog .bar i.ok{background:linear-gradient(90deg,var(--accent),#D98A2B);
+  box-shadow:0 0 7px var(--accent-a42)}
+.prog .bar i.truncated{background:repeating-linear-gradient(45deg,
+  rgba(255,176,32,.6),rgba(255,176,32,.24) 4px)}
+.prog .bar i.failed{background:repeating-linear-gradient(45deg,
+  rgba(255,90,110,.65),rgba(255,90,110,.22) 4px)}
+.prog .bar i.running{background:var(--accent-a45);animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.45}50%{opacity:.95}}
+.prog .txt{font-size:11.5px;color:var(--muted);white-space:nowrap}
+
+/* ---------- 截断项 ---------- */
+.truncs{display:flex;flex-direction:column;gap:8px}
+.trunc{
+  border:1px solid rgba(255,176,32,.32);background:rgba(255,176,32,.07);
+  border-radius:11px;padding:11px 13px;
+}
+.trunc.error{border-color:rgba(255,90,110,.38);background:rgba(255,90,110,.08)}
+.trunc .th{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600}
+.trunc .th .tgt{
+  font-size:10.5px;padding:1px 6px;border-radius:5px;
+  background:rgba(255,255,255,.07);border:1px solid var(--line);color:var(--muted);
+}
+.trunc .td{font-size:11.5px;color:var(--muted);margin-top:5px;line-height:1.65}
+.trunc .ta{display:flex;gap:6px;margin-top:9px;flex-wrap:wrap}
+
+/* ---------- 产出网格 ---------- */
+.grid{display:grid;gap:12px}
+.grid.g2{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.grid.g3{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.shot{
+  border:1px solid var(--line);border-radius:12px;overflow:hidden;
+  background:var(--panel);transition:.2s var(--ease);position:relative;
+}
+.shot:hover{border-color:var(--line2);transform:translateY(-2px);box-shadow:0 8px 26px rgba(0,0,0,.3)}
+.shot .thumb{aspect-ratio:9/16;background:rgba(0,0,0,.35);display:grid;place-items:center;overflow:hidden}
+.shot .thumb img,.shot .thumb video{width:100%;height:100%;object-fit:contain;display:block}
+.shot .ph{color:var(--dim);font-size:11.5px;text-align:center;padding:16px}
+.shot .info{padding:9px 11px}
+.shot .info .t{font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px}
+.shot .info .s{font-size:10.5px;color:var(--dim);margin-top:3px}
+.shot .acts{display:flex;gap:5px;margin-top:8px;flex-wrap:wrap}
+.shot .corner{
+  position:absolute;left:8px;top:8px;z-index:2;
+}
+.shot .flag{
+  position:absolute;right:8px;top:8px;z-index:2;font-size:10px;padding:2px 7px;
+  border-radius:6px;background:rgba(0,0,0,.7);border:1px solid var(--line);color:var(--muted);
+}
+.shot .flag.bad{border-color:rgba(255,90,110,.5);color:#FFB0BA}
+.shot .flag.warn{border-color:rgba(255,176,32,.5);color:#FFD98A}
+
+/* ---------- 参考素材 ---------- */
+.refs{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:9px;margin-top:10px}
+.ref{
+  border-radius:9px;overflow:hidden;border:1px solid var(--line);
+  aspect-ratio:1;background:rgba(0,0,0,.3);position:relative;cursor:pointer;
+}
+.ref img{width:100%;height:100%;object-fit:cover;display:block}
+.ref.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-a26)}
+.ref .rk{
+  position:absolute;left:4px;top:4px;font-size:9px;padding:1px 5px;border-radius:4px;
+  background:rgba(0,0,0,.72);border:1px solid var(--line2);color:var(--accent);
+}
+.ref .rm{
+  position:absolute;left:0;right:0;bottom:0;padding:3px 5px;font-size:9.5px;
+  background:rgba(0,0,0,.72);color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+
+/* ---------- 表格 ---------- */
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{
+  text-align:left;padding:8px 9px;color:var(--dim);font-weight:500;font-size:11px;
+  letter-spacing:.7px;border-bottom:1px solid var(--line);text-transform:uppercase;
+}
+td{padding:8px 9px;border-bottom:1px solid var(--accent-a07);vertical-align:top}
+tr:hover td{background:var(--accent-a04)}
+.scroll{max-height:340px;overflow-y:auto}
+.scroll::-webkit-scrollbar{width:8px}
+.scroll::-webkit-scrollbar-thumb{background:var(--accent-a18);border-radius:8px}
+
+/* ---------- 其它 ---------- */
+.empty{padding:44px 20px;text-align:center;color:var(--muted);font-size:12.5px;line-height:1.9}
+.empty .big{font-size:30px;margin-bottom:10px;opacity:.4}
+.sect{margin-bottom:20px}
+.sect > h2{
+  font-size:12px;font-weight:650;color:var(--dim);letter-spacing:1.4px;
+  text-transform:uppercase;margin-bottom:11px;display:flex;align-items:center;gap:9px;
+}
+.sect > h2::after{content:"";flex:1;height:1px;background:var(--line)}
+pre{
+  background:rgba(0,0,0,.30);border:1px solid var(--line);border-radius:9px;
+  padding:13px;overflow:auto;font-size:11.5px;line-height:1.6;color:var(--muted);
+  max-height:340px;margin:0;
+}
+.toast{
+  position:fixed;right:22px;bottom:22px;z-index:40;
+  background:rgba(31,17,8,.94);border:1px solid var(--line2);border-radius:11px;
+  padding:12px 17px;font-size:12.5px;max-width:460px;line-height:1.6;
+  box-shadow:0 12px 40px rgba(0,0,0,.5);backdrop-filter:blur(16px);
+  opacity:0;transform:translateY(12px);transition:.25s var(--ease);pointer-events:none;
+}
+.toast.on{opacity:1;transform:translateY(0)}
+.toast.bad{border-color:rgba(255,90,110,.5)}
+.loading{padding:40px;text-align:center;color:var(--dim);font-size:12.5px}
+.spin{display:inline-block;width:13px;height:13px;border:2px solid var(--line2);
+  border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite;
+  vertical-align:-2px;margin-right:8px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.hidden{display:none !important}
+.banner{
+  padding:10px 13px;border-radius:10px;font-size:12.5px;margin-bottom:13px;
+  border:1px solid;line-height:1.6;
+}
+.banner.warn{background:rgba(255,176,32,.09);border-color:rgba(255,176,32,.3);color:#FFD98A}
+.banner.bad{background:rgba(255,90,110,.09);border-color:rgba(255,90,110,.3);color:#FFB0BA}
+.banner.ok{background:rgba(46,212,126,.09);border-color:rgba(46,212,126,.3);color:#9CEFC4}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:12px;
+  border-bottom:1px solid var(--accent-a08)}
+.kv:last-child{border-bottom:none}
+.kv span{color:var(--dim)}
+.kv b{font-weight:500;text-align:right;word-break:break-all}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:13px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:11px 13px}
+.stat b{display:block;font-size:21px;font-weight:680;line-height:1.2;color:var(--accent)}
+.stat span{font-size:11px;color:var(--dim)}
+.stat.ok b{color:var(--ok)} .stat.warn b{color:var(--warn)} .stat.bad b{color:var(--bad)}
+.film{
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
+  overflow:hidden;backdrop-filter:blur(12px);transition:.2s var(--ease);
+}
+.film:hover{border-color:var(--line2);transform:translateY(-2px);box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.film .thumb{aspect-ratio:9/16;max-height:330px;background:rgba(0,0,0,.35);
+  display:grid;place-items:center;overflow:hidden}
+.film .thumb video,.film .thumb img{width:100%;height:100%;object-fit:contain}
+.film .info{padding:12px 14px}
+.film .info .t{font-size:13px;font-weight:600;margin-bottom:4px;word-break:break-all}
+.film .info .s{font-size:11px;color:var(--dim)}
+.lrow{display:grid;grid-template-columns:26px 1fr auto;gap:12px;align-items:start;
+  background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:12px 15px}
+.lrow .mark{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-size:12px;font-weight:700;margin-top:1px}
+.lrow .mark.yes{background:rgba(46,212,126,.16);color:var(--ok);border:1px solid rgba(46,212,126,.4)}
+.lrow .mark.no{background:rgba(255,90,110,.14);color:var(--bad);border:1px solid rgba(255,90,110,.36)}
+.lrow .nm{font-size:13.5px;font-weight:600}
+.lrow .ev{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.55}
+.lrow .gp{font-size:11.5px;color:var(--dim);margin-top:4px;line-height:1.55}
+.lrow .gp b{color:var(--warn);font-weight:600}
+.chk{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:10px;
+  background:var(--panel);border:1px solid var(--line)}
+.chk .m{width:9px;height:9px;border-radius:50%;flex:none}
+.chk .m.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.chk .m.off{background:var(--bad);box-shadow:0 0 8px var(--bad)}
+.chk .m.warn{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+.chk .n{font-size:13px}
+.chk .d{font-size:11.5px;color:var(--dim);margin-left:auto;text-align:right;word-break:break-all}
+
+/* ============================================================
+   v2 主题覆盖：冷灰放映厅 + 暖金强调
+   —— 沿用 v1 的完整结构与交互，只换视觉语言
+   ============================================================ */
+/* ★ 2026-12-01：这一段原来是一整套「独立配色」（自己的 --accent /
+   自己的状态色 / alpha 化的 --muted），会盖掉上面已经桥接好的语义层：
+   —— --accent #E7B25C 与主题表里的 #FFA94D 不是同一个色；
+   —— --muted 用 alpha 淡化，小字对比度实测只有 3.27:1；
+   —— --ok/--warn/--bad 是第三套状态色。
+   —— 现在统一引用 L1 语义层，品牌色走 L2（--t-accent）。 */
+:root{
+  --bg1:var(--t-bg-1); --bg2:var(--t-bg-2);
+  --accent:var(--t-accent); --ink:var(--ui-text);
+  --panel:var(--ui-surface); --panel2:var(--ui-surface-2);
+  --line:var(--ui-line); --line2:var(--ui-line-2);
+  --muted:var(--ui-text-3); --dim:var(--ui-text-4);
+  --ok:var(--ui-ok); --warn:var(--ui-warn); --bad:var(--ui-err);
+  --r:var(--ui-r); --ease:var(--ui-ease);
+  --shadow-2:var(--ui-shadow-3);
+  --inset-hi:var(--ui-glass-edge);
+}
+body{
+  background:
+    radial-gradient(900px 520px at 8% -6%, rgba(126,150,190,.16), transparent 60%),
+    radial-gradient(760px 460px at 96% 2%, rgba(231,178,92,.11), transparent 62%),
+    radial-gradient(1200px 700px at 50% 120%, rgba(90,110,150,.10), transparent 60%),
+    linear-gradient(180deg,#0A0C11 0%,#08090C 55%,#06070A 100%);
+}
+body::before{ opacity:0 !important; }
+body::after{ opacity:0 !important; }
+header{
+  background:linear-gradient(180deg,rgba(12,14,19,.86),rgba(10,12,16,.52));
+  backdrop-filter:blur(18px) saturate(140%);
+  -webkit-backdrop-filter:blur(18px) saturate(140%);
+  border-bottom:1px solid var(--line);
+  box-shadow:0 10px 30px rgba(0,0,0,.30);
+}
+.tabs{
+  background:linear-gradient(180deg,rgba(12,14,19,.74),rgba(10,12,16,.42));
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border-bottom:1px solid var(--line);
+}
+.card{
+  background:linear-gradient(155deg,rgba(255,255,255,.058),rgba(255,255,255,.022));
+  backdrop-filter:blur(22px) saturate(150%);
+  -webkit-backdrop-filter:blur(22px) saturate(150%);
+  border:1px solid var(--line);
+  box-shadow:var(--shadow-2),var(--inset-hi),inset 0 -1px 0 rgba(0,0,0,.26);
+  transition:transform .24s var(--ease),box-shadow .24s var(--ease),border-color .24s var(--ease);
+}
+.card:hover{
+  border-color:var(--line2);
+  box-shadow:0 14px 34px rgba(0,0,0,.48),var(--inset-hi),inset 0 -1px 0 rgba(0,0,0,.26);
+  transform:translateY(-2px);
+}
+.act{
+  background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.045));
+  border:1px solid var(--line);
+  box-shadow:var(--inset-hi);
+  color:var(--ink);
+}
+.act:hover{background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.07));border-color:var(--line2)}
+.act.primary{
+  background:linear-gradient(180deg,#F6CF8A,#E7B25C 52%,#B8842F);
+  color:#221704;border-color:rgba(255,255,255,.30);font-weight:660;
+  box-shadow:0 6px 18px rgba(231,178,92,.28),inset 0 1px 0 rgba(255,255,255,.55);
+}
+.pill{
+  background:rgba(255,255,255,.05);
+  border:1px solid var(--line);
+  box-shadow:var(--inset-hi);
+}
+.dot{ box-shadow:0 0 0 3px rgba(255,255,255,.04) }
+.dot.ok{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.dot.bad{background:var(--bad);box-shadow:0 0 10px var(--bad)}
+.dot.warn{background:var(--warn);box-shadow:0 0 10px var(--warn)}
+
+/* ================================================================
+   ★★★★★  v6 · iOS 设计语言（本地漫剧）
+   ================================================================
+   本模块的 CSS 全部内联在 index.html 里，chrome 用的是写死的暗色
+   → 亮色主题下顶栏/标签栏仍是黑的。
+   这里补一层 v6 覆盖：iOS 毛玻璃 + 亮色专项 + 图标质感化。
+   ================================================================ */
+header{
+  background:rgba(10,17,21,.68);
+  backdrop-filter:saturate(185%) blur(38px);
+  -webkit-backdrop-filter:saturate(185%) blur(38px);
+  border-bottom:1px solid var(--ui-line);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14), 0 6px 24px rgba(0,0,0,.18);
+}
+nav.tabs{
+  background:rgba(10,17,21,.52);
+  backdrop-filter:saturate(180%) blur(32px);
+  -webkit-backdrop-filter:saturate(180%) blur(32px);
+  border-bottom:1px solid var(--ui-line);
+}
+/* Logo 材质化（渐变 + 内高光 + 品牌色投影） */
+.logo{
+  position:relative;isolation:isolate;overflow:hidden;
+  background:linear-gradient(155deg,
+    color-mix(in srgb, var(--accent) 82%, white 18%),
+    var(--accent) 58%,
+    #B96A1E);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.48),
+    inset 0 -5px 11px rgba(0,0,0,.22),
+    0 4px 14px var(--accent-a34);
+}
+.logo::before{
+  content:"";position:absolute;inset:0;z-index:0;
+  background:linear-gradient(150deg,rgba(255,255,255,.30) 0%,rgba(255,255,255,.06) 38%,transparent 62%);
+}
+.logo > *{position:relative;z-index:1;}
+/* 按钮：iOS 胶囊 + 按压反馈 */
+button.act{
+  border-radius:12px;font-weight:560;
+  transition:transform .12s var(--press, cubic-bezier(.4,0,.2,1)),
+             background .22s var(--ease),border-color .22s var(--ease),
+             box-shadow .22s var(--ease),filter .22s var(--ease);
+}
+button.act:hover{transform:translateY(-1px)}
+button.act:active{transform:scale(.96);transition-duration:.08s}
+/* 卡片：iOS 玻璃 */
+.card,.panel,.stat,.thumb,.box{
+  border-radius:16px;
+  background:var(--ui-surface);
+  backdrop-filter:saturate(180%) blur(30px);
+  -webkit-backdrop-filter:saturate(180%) blur(30px);
+  border:1px solid var(--ui-line);
+  box-shadow:var(--ui-shadow-2),
+              inset 0 1px 0 rgba(255,255,255,.16),
+              inset 0 -1px 0 rgba(0,0,0,.24);
+}
+/* ---- 亮色主题：「看得清」 ---- */
+html[data-theme="light"] header{
+  background:rgba(250,251,253,.84) !important;
+  backdrop-filter:saturate(180%) blur(34px);
+  -webkit-backdrop-filter:saturate(180%) blur(34px);
+  border-bottom-color:rgba(16,28,38,.085);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.96), 0 6px 24px rgba(28,42,54,.07);
+}
+html[data-theme="light"] nav.tabs{
+  background:rgba(250,251,253,.78) !important;
+  border-bottom-color:rgba(16,28,38,.085);
+}
+html[data-theme="light"] :is(.card,.panel,.stat,.thumb,.box){
+  background:rgba(255,255,255,.82);
+  border-color:rgba(16,28,38,.085);
+  box-shadow:0 2px 12px rgba(28,42,54,.09), 0 1px 2px rgba(28,42,54,.05),
+              inset 0 1px 0 rgba(255,255,255,.96);
+}
+html[data-theme="light"] :is(input,select,textarea,.inp){
+  background:rgba(255,255,255,.92);
+  border-color:rgba(16,28,38,.13);
+  color:var(--ui-text);
+  box-shadow:inset 0 1px 2px rgba(28,42,54,.05);
+}
+html[data-theme="light"] button.act:not(.primary):not(.danger){
+  background:rgba(255,255,255,.90);
+  border-color:rgba(16,28,38,.12);
+  color:var(--ui-text);
+  box-shadow:0 1px 2px rgba(28,42,54,.07), inset 0 1px 0 rgba(255,255,255,.96);
+}
+html[data-theme="light"] .pill{
+  background:rgba(255,255,255,.88);
+  border-color:rgba(16,28,38,.11);
+  color:var(--ui-text-2);
+}
+html[data-theme="light"] :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body data-module="manju" data-theme="dark">
+<div class="v5-backdrop"></div>
+<div class="v5-grid"></div>
+<div class="v5-vignette"></div>
+<div class="v5-glow"></div>
+
+
+<div class="wrap">
+
+<header>
+  <div class="brand">
+    <div class="logo">🎬</div>
+    <div>
+      <h1>本地漫剧</h1>
+      <div class="sub">与本地生图同一套工作流 · 档位 · 参考素材 · 截断与修复</div>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <span class="pill" id="pillTrunc"><span class="dot"></span><span>截断</span></span>
+  <span class="pill" id="pillFail"><span class="dot"></span><span>失败</span></span>
+  <span class="pill" id="pillData"><span class="dot"></span><span>载入中…</span></span>
+  <button class="act" id="btnDoctor">阶段检查</button>
+      <button class="v5-theme-btn" data-v5-atmos-btn title="氛围">🎨</button>
+      <button class="v5-theme-btn" data-v5-theme-btn title="切换明暗" aria-label="切换明暗">🌗</button>
+</header>
+
+<nav class="tabs">
+  <button class="on" data-pane="flow">工作流</button>
+  <button data-pane="projects">项目</button>
+  <button data-pane="finals">成片</button>
+  <button data-pane="refs">参考素材</button>
+  <button data-pane="stages">阶段状态</button>
+  <button data-pane="assets">数据</button>
+</nav>
+
+<main>
+  <!-- ============ 工作流（左流程 / 右产出） ============ -->
+  <section class="pane on" id="pane-flow">
+    <div class="col">
+      <div class="card">
+        <h3>项目 <span class="hint" id="flowProjHint">选择一个项目</span>
+          <span class="right"><select id="projSelect" style="width:auto;min-width:150px;padding:6px 10px;font-size:12px"></select></span>
+        </h3>
+        <div class="prog">
+          <div class="bar" id="progBar"></div>
+          <div class="txt" id="progTxt">—</div>
+        </div>
+        <div id="flowBanner"></div>
+      </div>
+
+      <div class="card">
+        <h3>流水线阶段 <span class="hint">点阶段看产出与参数</span></h3>
+        <div class="stagelist" id="stageList"></div>
+      </div>
+
+      <div class="card" id="tierCard">
+        <h3>生成档位 <span class="hint">用时间与质量表达</span></h3>
+        <div class="grid2" style="margin-bottom:11px">
+          <label class="f"><span>出图档位（关键帧 / 角色锚点）</span>
+            <select id="imgTierSel"></select></label>
+          <label class="f"><span>视频档位（镜头片段）</span>
+            <select id="vidTierSel"></select></label>
+        </div>
+        <div class="tiers" id="tierList"></div>
+        <div class="dim" id="tierNote" style="margin-top:9px"></div>
+      </div>
+
+      <div class="card" id="fixCard">
+        <h3>截断与修复 <span class="hint" id="truncCount">—</span></h3>
+        <div id="truncBox"><div class="empty">选择项目后显示</div></div>
+      </div>
+    </div>
+
+    <div class="col right">
+      <div class="card">
+        <h3 id="outTitle">产出预览
+          <span class="right">
+            <button class="act tiny" id="btnResume">补齐缺失</button>
+            <button class="act tiny primary" id="btnRerun">重跑本阶段</button>
+          </span>
+        </h3>
+        <div id="stageMeta" class="row" style="margin-bottom:11px"></div>
+        <div id="outBox"><div class="empty">选择项目后显示</div></div>
+      </div>
+
+      <div class="card">
+        <h3>本阶段参考素材 <span class="hint" id="refHint">—</span></h3>
+        <div id="refBox"><div class="empty">选择项目后显示</div></div>
+      </div>
+
+      <div class="card">
+        <h3>任务记录 <span class="hint">修复 / 续跑 / 重试</span></h3>
+        <div id="taskBox" class="scroll"><div class="empty">暂无任务</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 项目 ============ -->
+  <section class="pane" id="pane-projects">
+    <div class="col">
+      <div class="sect">
+        <h2>已有项目</h2>
+        <div id="projectGrid" class="grid g3"><div class="loading"><span class="spin"></span>载入中…</div></div>
+      </div>
+    </div>
+    <div class="col right">
+      <div class="sect">
+        <h2 id="detailTitle">项目详情</h2>
+        <div id="detailBody"><div class="empty">选一个项目</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 成片 ============ -->
+  <section class="pane" id="pane-finals">
+    <div class="col">
+      <div class="sect">
+        <h2>已产出成片</h2>
+        <div id="filmGrid" class="grid g3"><div class="loading"><span class="spin"></span>载入中…</div></div>
+      </div>
+    </div>
+    <div class="col right">
+      <div class="sect">
+        <h2>其他产出（关键帧 / 片段 / 预览）</h2>
+        <div id="outTable" class="card" style="padding:4px 8px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 参考素材 ============ -->
+  <section class="pane" id="pane-refs">
+    <div class="col">
+      <div class="card">
+        <h3>统一参考素材 <span class="hint">生图 ↔ 漫剧 共用</span>
+          <span class="right"><select id="refsProjSel" style="width:auto;min-width:140px;padding:6px 10px;font-size:12px"></select></span>
+        </h3>
+        <div id="refKinds" class="row" style="margin-bottom:11px"></div>
+        <div id="refAllBox"><div class="empty">选择项目后显示</div></div>
+      </div>
+    </div>
+    <div class="col right">
+      <div class="card">
+        <h3>生图模块角色库 <span class="hint">漫剧直接复用，不另存一套</span></h3>
+        <div id="sharedChars"><div class="empty">载入中…</div></div>
+      </div>
+      <div class="card">
+        <h3>参考素材总览</h3>
+        <div id="refStats" class="stats"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 阶段状态 ============ -->
+  <section class="pane" id="pane-stages">
+    <div class="col">
+      <div class="sect">
+        <h2>阶段检查结果</h2>
+        <div id="chkBox" class="grid" style="gap:9px"></div>
+      </div>
+      <div class="sect">
+        <h2>流水线阶段 · 已完成 / 未完成</h2>
+        <div id="ledger" class="grid" style="gap:9px"></div>
+      </div>
+    </div>
+    <div class="col right">
+      <div class="sect">
+        <h2>最近执行记录</h2>
+        <div id="runTable" class="card" style="padding:4px 8px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 数据 ============ -->
+  <section class="pane" id="pane-assets">
+    <div class="col">
+      <div class="sect">
+        <h2>入库统计</h2>
+        <div id="statBox" class="stats" style="grid-template-columns:repeat(4,1fr)"></div>
+      </div>
+    </div>
+    <div class="col right">
+      <div class="sect">
+        <h2>模块路径与外部依赖</h2>
+        <pre id="metaBox">载入中…</pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+</div>
+<div class="toast" id="toast"></div>
+
+
+<script>
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+
+const STAGE_ORDER = ["script","storyboard","assets","keyframes","video","audio","assemble"];
+const STAGE_NAMES = {
+  script:"生成剧本", storyboard:"生成分镜表", assets:"生成资产层",
+  keyframes:"关键帧出图", video:"视频生成", audio:"配音 / 音轨", assemble:"成片装配"
+};
+const STATUS_MARK = { ok:"✓", running:"⟳", failed:"✕", truncated:"!", degraded:"↓",
+  pending:"·", unimplemented:"—" };
+const REF_KIND_NAMES = {
+  character:"角色锚点", style:"风格参考", scene:"场景参考", composition:"构图参考"
+};
+
+let STATE = {
+  projects:[], stages:null, stats:null, meta:null, outputs:[], runs:[],
+  workflow:null, slug:"", stage:"keyframes", tiers:null, tasks:[], refs:null
+};
+let CUR_TIER = { image:"standard", video:"standard" };
+
+function toast(msg, bad){
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "toast on" + (bad ? " bad" : "");
+  clearTimeout(t._h);
+  t._h = setTimeout(()=>{ t.className = "toast"; }, 4600);
+}
+function esc(s){
+  return String(s==null?"":s).replace(/[&<>"']/g, c => (
+    {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function mb(b){ return ((b||0)/1048576).toFixed(1) + " MB"; }
+function dur(s){ return s ? (+s).toFixed(1) + "s" : "—"; }
+
+/* ---------------- API ---------------- */
+
+async function api(path, opts){
+  const r = await fetch(path, opts);
+  if(!r.ok){
+    let msg = "HTTP " + r.status;
+    try { const j = await r.json(); if(j.error) msg = j.error; } catch(e){}
+    throw new Error(msg);
+  }
+  return r.json();
+}
+async function post(path, body){
+  return api(path, {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body: JSON.stringify(body || {})
+  });
+}
+
+/* ---------------- 档位渲染 ---------------- */
+
+function tierOptions(kind){
+  const t = STATE.tiers && STATE.tiers[kind];
+  if(!t) return "";
+  return t.tiers.map(x =>
+    `<option value="${esc(x.id)}">${esc(x.name)} · ${esc(x.time_label)} · ${esc(x.quality)}</option>`
+  ).join("");
+}
+
+function renderTiers(){
+  const sel = $("#imgTierSel");
+  const vsel = $("#vidTierSel");
+  if(sel){
+    sel.innerHTML = tierOptions("image");
+    sel.value = CUR_TIER.image;
+    sel.onchange = ()=>{ CUR_TIER.image = sel.value; renderTierList(); };
+  }
+  if(vsel){
+    vsel.innerHTML = tierOptions("video");
+    vsel.value = CUR_TIER.video;
+    vsel.onchange = ()=>{ CUR_TIER.video = vsel.value; renderTierList(); };
+  }
+  renderTierList();
+}
+
+function renderTierList(){
+  const box = $("#tierList");
+  if(!box || !STATE.tiers) return;
+  const cur = CUR_TIER[STATE.stage === "video" ? "video" : "image"];
+  const list = STATE.tiers[STATE.stage === "video" ? "video" : "image"].tiers;
+  box.innerHTML = list.map(t => `
+    <div class="tier ${t.id===cur ? "on" : ""}" data-tier="${esc(t.id)}">
+      <div class="tn">${esc(t.name)}
+        <span style="font-size:11px;color:var(--dim);font-weight:400">${esc(t.quality)}级</span>
+      </div>
+      <div class="tt">${esc(t.time_label)}</div>
+      <div class="tq">${esc(t.quality_desc)}</div>
+      <div class="techToggle">技术详情 ▾</div>
+      <div class="tech">
+        底层模型：${esc(t.tech.model_label || t.tech.model_id)}<br>
+        采样步数：${t.tech.steps} 步　CFG：${t.tech.cfg}<br>
+        ${t.tech.width ? "分辨率：" + t.tech.width + "×" + t.tech.height + "<br>" : ""}
+        ${t.tech.lora ? "LoRA：" + esc(t.tech.lora) + "<br>" : ""}
+        许可：${esc(t.tech.license || "—")}<br>
+        依据：${esc(t.tech.note || "—")}
+      </div>
+    </div>`).join("");
+  $$("#tierList .tier").forEach(el => {
+    el.onclick = (ev) => {
+      if(ev.target.classList.contains("techToggle")){
+        el.classList.toggle("open"); ev.stopPropagation(); return;
+      }
+      const id = el.dataset.tier;
+      CUR_TIER[STATE.stage === "video" ? "video" : "image"] = id;
+      if(STATE.stage === "video") $("#vidTierSel").value = id;
+      else $("#imgTierSel").value = id;
+      renderTierList();
+    };
+  });
+  const note = $("#tierNote");
+  if(note){
+    const t = list.find(x=>x.id===cur);
+    note.textContent = t ? ("当前：" + t.name + " —— " + t.quality_desc + "（" + t.time_label + "）") : "";
+  }
+}
+
+/* ---------------- 阶段列表 ---------------- */
+
+function renderStageList(){
+  const wf = STATE.workflow;
+  const box = $("#stageList");
+  if(!wf){ box.innerHTML = '<div class="empty">选择项目后显示</div>'; return; }
+  box.innerHTML = wf.stages.map(s => {
+    const badges = [];
+    if(s.error_count) badges.push(`<span class="badge err">✕ ${s.error_count} 处截断</span>`);
+    if(s.warning_count) badges.push(`<span class="badge trunc">! ${s.warning_count} 处提醒</span>`);
+    if(s.status === "failed") badges.push(`<span class="badge err">失败</span>`);
+    if(s.status === "degraded") badges.push(`<span class="badge trunc">已降级</span>`);
+    if(s.status === "unimplemented") badges.push(`<span class="badge muted">未实现</span>`);
+    if(s.status === "ok" && !badges.length) badges.push(`<span class="badge ok">完成</span>`);
+    const d = s.detail || {};
+    const extra = (d.done != null) ? (d.done + "/" + d.total) : "";
+    return `<div class="srow ${s.stage===STATE.stage ? "on" : ""}" data-stage="${esc(s.stage)}">
+      <div class="mark ${s.status}">${STATUS_MARK[s.status] || "·"}</div>
+      <div>
+        <div class="nm">${esc(s.stage_name)}</div>
+        <div class="meta">${esc(s.status_name)}${extra ? " · " + esc(extra) : ""}${
+          s.elapsed_seconds ? " · " + s.elapsed_seconds + "s" : ""}${
+          s.tier ? " · " + esc(tierName(s.tier)) : ""}</div>
+      </div>
+      <div class="badges">${badges.join("")}</div>
+    </div>`;
+  }).join("");
+  $$("#stageList .srow").forEach(el => {
+    el.onclick = ()=>{ STATE.stage = el.dataset.stage; renderStageList(); renderOutputs(); renderTierList(); };
+  });
+}
+
+function tierName(id){
+  if(!STATE.tiers) return id;
+  const kind = STATE.stage === "video" ? "video" : "image";
+  const t = (STATE.tiers[kind].tiers || []).find(x=>x.id===id);
+  return t ? t.name : id;
+}
+
+/* ---------------- 进度条 ---------------- */
+
+function renderProgress(){
+  const wf = STATE.workflow;
+  const bar = $("#progBar"), txt = $("#progTxt");
+  if(!wf){ bar.innerHTML=""; txt.textContent="—"; return; }
+  const p = wf.progress;
+  bar.innerHTML = p.stages.map(s => `<i class="${esc(s.status)}" title="${esc(STAGE_NAMES[s.stage]||s.stage)}"></i>`).join("");
+  let t = p.ok + "/" + p.total + " 阶段完成";
+  if(p.current_stage_name) t += " · 卡在「" + p.current_stage_name + "」";
+  txt.textContent = t;
+}
+
+/* ---------------- 截断与修复 ---------------- */
+
+function renderTruncations(){
+  const wf = STATE.workflow;
+  const box = $("#truncBox");
+  const cnt = $("#truncCount");
+  if(!wf){ box.innerHTML = '<div class="empty">选择项目后显示</div>'; cnt.textContent="—"; return; }
+  const items = wf.truncations.items || [];
+  const errors = wf.truncations.errors || 0;
+  const warns = wf.truncations.warnings || 0;
+  cnt.textContent = items.length ? (errors ? errors + " 处错误 · " : "") + warns + " 处提醒" : "无问题";
+
+  // 顶部横幅
+  const banner = $("#flowBanner");
+  let html = "";
+  if(errors){
+    html += `<div class="banner bad">⚠️ 有 ${errors} 处截断会影响出片或拼装 —— ` +
+      `每处下面都有可点击的处理方式。</div>`;
+  } else if(warns){
+    html += `<div class="banner warn">有 ${warns} 处提醒（多为可自动处理的小问题）。</div>`;
+  }
+  banner.innerHTML = html;
+
+  if(!items.length){
+    box.innerHTML = '<div class="empty">没有检测到截断<br>各环节长度、帧数、比例都在范围内</div>';
+    return;
+  }
+  const stage = STATE.stage;
+  const mine = items.filter(i => i.stage === stage);
+  const others = items.filter(i => i.stage !== stage);
+  const render = (arr) => arr.map(i => `
+    <div class="trunc ${i.severity==="error" ? "error" : ""}">
+      <div class="th">
+        ${i.severity==="error" ? "✕" : "!"}
+        ${esc(i.title)}
+        <span class="tgt">${esc(i.target || i.stage)}</span>
+      </div>
+      <div class="td">${esc(i.detail)}</div>
+      <div class="ta">
+        ${(i.actions||[]).map(a => `
+          <button class="act tiny ${a.kind==="auto" ? "primary" : ""}"
+            data-fix="${esc(a.id)}" data-target="${esc(i.target)}"
+            data-stage="${esc(i.stage)}" data-arg="${esc(a.arg!=null?a.arg:"")}">
+            ${esc(a.label)}
+          </button>`).join("")}
+      </div>
+    </div>`).join("");
+
+  box.innerHTML =
+    (mine.length ? `<div class="truncs">${render(mine)}</div>` :
+      '<div class="empty" style="padding:20px">本阶段没有截断</div>') +
+    (others.length ? `<div style="margin-top:12px">
+        <div class="dim" style="margin-bottom:7px">其它阶段还有 ${others.length} 处</div>
+        <div class="truncs">${render(others)}</div></div>` : "");
+
+  $$("#truncBox button[data-fix]").forEach(btn => {
+    btn.onclick = async () => {
+      const argRaw = btn.dataset.arg;
+      const body = {
+        slug: STATE.slug,
+        action: btn.dataset.fix,
+        target: btn.dataset.target,
+        stage: btn.dataset.stage,
+        arg: argRaw === "" ? null : (isNaN(+argRaw) ? argRaw : +argRaw)
+      };
+      btn.disabled = true; btn.textContent = "处理中…";
+      try{
+        const r = await post("/api/repair/autofix", body);
+        if(r.ok){
+          const n = r.count || 0;
+          toast(n ? ("已处理 " + n + " 处：" + (r.changed||[]).slice(0,2).join("；"))
+                  : "已处理（没有需要改的地方）");
+          await loadWorkflow();
+        } else {
+          toast("处理失败：" + (r.error||"未知错误"), true);
+        }
+      }catch(e){
+        toast("处理失败：" + e.message, true);
+      }finally{
+        btn.disabled = false;
+        btn.textContent = btn.dataset.label || "处理";
+      }
+    };
+  });
+}
+
+/* ---------------- 产出 ---------------- */
+
+function renderOutputs(){
+  const wf = STATE.workflow;
+  const box = $("#outBox"), meta = $("#stageMeta");
+  if(!wf){ box.innerHTML = '<div class="empty">选择项目后显示</div>'; meta.innerHTML=""; return; }
+  const st = wf.stages.find(s=>s.stage===STATE.stage);
+  $("#outTitle").firstChild.textContent = (st ? st.stage_name : "产出预览") + " ";
+
+  const tierKind = STATE.stage === "video" ? "video" : "image";
+  const tier = (wf.tiers[tierKind + "_options"]||[]).find(t=>t.id===CUR_TIER[tierKind]);
+  const metaBits = [];
+  if(st){
+    metaBits.push(`<span class="badge ${st.tone === "bad" ? "err" : st.tone === "warn" ? "trunc" : st.tone === "ok" ? "ok" : "muted"}">${esc(st.status_name)}</span>`);
+    if(st.elapsed_seconds) metaBits.push(`<span class="badge muted">耗时 ${st.elapsed_seconds}s</span>`);
+  }
+  if(tier) metaBits.push(`<span class="badge accent">${esc(tier.name)} · ${esc(tier.time_label)}</span>`);
+  metaBits.push(`<span class="badge muted">${wf.counts.shots} 镜</span>`);
+  metaBits.push(`<span class="badge muted">关键帧 ${wf.counts.keyframes}/${wf.counts.shots}</span>`);
+  metaBits.push(`<span class="badge muted">片段 ${wf.counts.clips}/${wf.counts.shots}</span>`);
+  meta.innerHTML = metaBits.join("");
+
+  if(STATE.stage === "keyframes") renderShotGrid(box, "keyframes", wf);
+  else if(STATE.stage === "video") renderShotGrid(box, "video", wf);
+  else renderStageInfo(box, wf, st);
+}
+
+/* 产出卡片：每一镜一个，缺失的可单独修 */
+function renderShotGrid(box, kind, wf){
+  const detail = STATE.detailCache || {};
+  const shots = (detail.storyboard_raw && detail.storyboard_raw.shots) || [];
+  if(!shots.length){
+    box.innerHTML = '<div class="empty">还没有分镜表<br>先生成分镜再出图</div>';
+    return;
+  }
+  const keyframes = STATE.kfMap || {};
+  const clips = STATE.clipMap || {};
+  const map = kind === "keyframes" ? keyframes : clips;
+  const isImg = kind === "keyframes";
+
+  const cards = shots.map(s => {
+    const sid = s.id;
+    const rec = map[sid];
+    let media = '<div class="ph">未产出</div>';
+    let flag = "";
+    if(rec){
+      const src = "/media/" + encodeURIComponent(rec.path);
+      media = isImg
+        ? `<img src="${src}" loading="lazy">`
+        : `<video src="${src}" preload="metadata" muted controls></video>`;
+      flag = isImg ? "已出图" : "已生成";
+    } else {
+      flag = kind === "keyframes" ? "缺关键帧" : "缺片段";
+    }
+    const trunc = (wf.truncations.items||[]).filter(i => i.target === sid);
+    const hasErr = trunc.some(t=>t.severity==="error");
+    const hasWarn = trunc.length > 0;
+    const acts = [];
+    if(rec){
+      acts.push(`<button class="act tiny" data-repair="${esc(sid)}" data-kind="${kind}">重跑这一镜</button>`);
+    } else {
+      acts.push(`<button class="act tiny primary" data-repair="${esc(sid)}" data-kind="${kind}">只生成这一镜</button>`);
+    }
+    if(trunc.length){
+      acts.push(`<button class="act tiny" data-goto-trunc="${esc(sid)}">${trunc.length} 处截断</button>`);
+    }
+    return `<div class="shot">
+      ${trunc.length ? `<div class="corner"><span class="badge ${hasErr ? "err" : "trunc"}">${trunc.length}</span></div>` : ""}
+      <div class="flag ${!rec ? "warn" : (hasErr ? "bad" : "")}">${esc(sid)} · ${esc(flag)}</div>
+      <div class="thumb">${media}</div>
+      <div class="info">
+        <div class="t">${esc(sid)} <span class="dim">${s.duration_seconds||""}s</span></div>
+        <div class="s">${esc(s.shot_size||"")} ${esc(s.camera_move||"")}</div>
+        <div class="acts">${acts.join("")}</div>
+      </div>
+    </div>`;
+  }).join("");
+
+  box.innerHTML = `<div class="grid g2">${cards}</div>`;
+
+  $$("#outBox button[data-repair]").forEach(btn => {
+    btn.onclick = async () => {
+      const sid = btn.dataset.repair;
+      const stage = btn.dataset.kind;
+      btn.disabled = true; btn.textContent = "启动中…";
+      try{
+        const r = await post("/api/repair/run", {
+          slug: STATE.slug, stage, only: [sid],
+          tier: stage === "video" ? CUR_TIER.video : CUR_TIER.image,
+          aspect: (STATE.workflow && STATE.workflow.project.aspect) || "vertical"
+        });
+        if(r.ok){
+          toast(sid + " 已重新生成（尝试 " + (r.attempts||1) + " 次）");
+          await loadWorkflow();
+        } else if(r.degraded){
+          toast(r.message || "部分完成，已保留可续跑状态", true);
+          await loadWorkflow();
+        } else {
+          toast(sid + " 生成失败：" + (r.error || "未知错误") +
+                "（已重试 " + (r.attempts||0) + " 次）", true);
+          await loadWorkflow();
+        }
+      }catch(e){
+        toast("生成失败：" + e.message, true);
+      }finally{
+        btn.disabled = false; btn.textContent = "重跑这一镜";
+      }
+    };
+  });
+  $$("#outBox button[data-goto-trunc]").forEach(btn => {
+    btn.onclick = ()=>{
+      const el = $("#truncBox .trunc");
+      if(el) el.scrollIntoView({behavior:"smooth", block:"center"});
+    };
+  });
+}
+
+/* 非图像阶段：展示内容与状态 */
+function renderStageInfo(box, wf, st){
+  const detail = STATE.detailCache || {};
+  const stage = STATE.stage;
+  let html = "";
+  if(stage === "script"){
+    const sc = detail.script || {};
+    const beats = sc.beats || [];
+    const chars = sc.characters || [];
+    html = `<div class="stats">
+      <div class="stat"><b>${beats.length}</b><span>节拍</span></div>
+      <div class="stat"><b>${chars.length}</b><span>人物</span></div>
+      <div class="stat"><b>${(sc.scenes||[]).length}</b><span>场景</span></div>
+      <div class="stat"><b>${(sc.props||[]).length}</b><span>道具</span></div>
+    </div>`;
+    if(beats.length){
+      html += `<div class="scroll"><table><thead><tr><th>节拍</th><th>时长</th><th>动作</th><th>台词</th></tr></thead><tbody>
+        ${beats.map(b=>`<tr>
+          <td><span class="badge muted">${esc(b.id||"?")}</span></td>
+          <td>${b.duration_estimate||"—"}s</td>
+          <td style="max-width:260px;color:var(--muted)">${esc((b.action||"").slice(0,60))}</td>
+          <td style="max-width:220px;color:var(--muted)">${esc((b.dialogue||[]).map(d=>d.line).join(" / ").slice(0,60))}</td>
+        </tr>`).join("")}</tbody></table></div>`;
+    }
+  } else if(stage === "storyboard"){
+    const shots = (detail.storyboard_raw && detail.storyboard_raw.shots) || [];
+    html = `<div class="stats">
+      <div class="stat"><b>${shots.length}</b><span>镜头</span></div>
+      <div class="stat"><b>${wf.counts.shots ? (detail.storyboard_raw.total_seconds||0) : 0}s</b><span>总时长</span></div>
+      <div class="stat"><b>${shots.filter(s=>s.is_key_moment).length}</b><span>关键镜</span></div>
+      <div class="stat"><b>${shots.filter(s=>s.continuity_mode==="chain").length}</b><span>连续镜</span></div>
+    </div>`;
+    if(shots.length){
+      html += `<div class="scroll"><table><thead><tr><th>镜号</th><th>时长</th><th>景别</th><th>运镜</th><th>画面提示词</th></tr></thead><tbody>
+        ${shots.map(s=>`<tr>
+          <td><span class="badge muted">${esc(s.id)}</span></td>
+          <td>${s.duration_seconds||"—"}s</td>
+          <td>${esc(s.shot_size||"")}</td>
+          <td>${esc(s.camera_move||"")}</td>
+          <td style="max-width:280px;color:var(--muted)">${esc((s.image_prompt||"").slice(0,70))}</td>
+        </tr>`).join("")}</tbody></table></div>`;
+    }
+  } else if(stage === "assets"){
+    const assets = detail.assets || [];
+    const byKind = {};
+    assets.forEach(a=>{ byKind[a.kind] = (byKind[a.kind]||0)+1; });
+    html = `<div class="stats">` +
+      Object.keys(byKind).map(k=>`<div class="stat"><b>${byKind[k]}</b><span>${esc(k)}</span></div>`).join("") +
+      `</div>`;
+    if(assets.length){
+      html += `<div class="scroll"><table><thead><tr><th>类型</th><th>名字</th><th>锁定短语</th></tr></thead><tbody>
+        ${assets.map(a=>`<tr><td><span class="badge muted">${esc(a.kind)}</span></td>
+          <td>${esc(a.name||a.asset_id||"")}</td>
+          <td style="max-width:300px;color:var(--muted)">${esc((a.lock||"").slice(0,70))}</td></tr>`).join("")}
+        </tbody></table></div>`;
+    }
+  } else if(stage === "assemble"){
+    const finals = (STATE.outputs||[]).filter(o=>o.kind==="final" && o.exists);
+    html = finals.length
+      ? `<div class="grid g3">${finals.map(o=>`
+          <div class="film"><div class="thumb"><video src="/media/${encodeURIComponent(o.path)}"
+            preload="metadata" muted controls></video></div>
+          <div class="info"><div class="t">${esc(o.filename)}</div>
+          <div class="s">${dur(o.duration_seconds)} · ${mb(o.size_bytes)}</div></div></div>`).join("")}</div>`
+      : '<div class="empty">还没有成片<br>视频片段齐了之后才能装配</div>';
+  } else if(stage === "audio"){
+    html = `<div class="banner warn">配音 / 音轨阶段**尚未实现**（按计划稍后迭代）。<br>
+      现在生成的成片是默片 —— 装配时会自动跳过音轨，不影响画面流程。</div>`;
+  }
+  box.innerHTML = html || '<div class="empty">本阶段暂无内容</div>';
+}
+
+/* ---------------- 参考素材 ---------------- */
+
+function renderRefs(){
+  const wf = STATE.workflow;
+  const box = $("#refBox"), hint = $("#refHint");
+  if(!wf){ box.innerHTML='<div class="empty">选择项目后显示</div>'; return; }
+  const items = wf.refs.items || [];
+  const kinds = wf.refs.kinds || {};
+  hint.textContent = items.length ? (items.length + " 条") : "暂无";
+  if(!items.length){
+    box.innerHTML = `<div class="empty">还没有参考素材<br>
+      去「参考素材」页把生图模块的角色库搬进来</div>`;
+    return;
+  }
+  const byKind = {};
+  items.forEach(i=>{ (byKind[i.kind] = byKind[i.kind] || []).push(i); });
+  box.innerHTML = Object.keys(kinds).map(k=>{
+    const arr = byKind[k] || [];
+    if(!arr.length) return "";
+    return `<div style="margin-bottom:12px">
+      <div class="dim" style="margin-bottom:6px">${esc(kinds[k].name)} · ${esc(kinds[k].desc)}</div>
+      <div class="refs">${arr.map(r=>`
+        <div class="ref" title="${esc(r.note||r.name)}">
+          ${r.exists ? `<img src="/media/${encodeURIComponent(r.file_path)}" loading="lazy">`
+                     : `<div class="ph" style="font-size:10px;padding:8px">文件缺失</div>`}
+          <div class="rk">${esc(r.kind_name)}</div>
+          <div class="rm">${esc(r.name||r.filename)}</div>
+        </div>`).join("")}</div>
+    </div>`;
+  }).join("");
+}
+
+function renderRefPage(){
+  const box = $("#refAllBox");
+  const data = STATE.refs;
+  if(!data){ box.innerHTML='<div class="empty">选择项目后显示</div>'; return; }
+  const items = data.items || [];
+  const kinds = data.kinds || {};
+  $("#refKinds").innerHTML = Object.keys(kinds).map(k=>{
+    const n = items.filter(i=>i.kind===k).length;
+    return `<span class="badge ${n ? "accent" : "muted"}">${esc(kinds[k].name)} ${n}</span>`;
+  }).join("");
+  const stats = data.overview || {};
+  $("#refStats").innerHTML = `
+    <div class="stat"><b>${stats.total||0}</b><span>参考素材</span></div>
+    <div class="stat ${stats.missing_files?"warn":""}"><b>${stats.missing_files||0}</b><span>文件缺失</span></div>
+    <div class="stat ok"><b>${stats.shared_characters||0}</b><span>生图角色</span></div>
+    <div class="stat"><b>${(stats.by_kind&&stats.by_kind.character)||0}</b><span>角色锚点</span></div>`;
+  if(!items.length){
+    box.innerHTML = '<div class="empty">这个项目还没有参考素材</div>';
+    return;
+  }
+  const byKind = {};
+  items.forEach(i=>{ (byKind[i.kind] = byKind[i.kind]||[]).push(i); });
+  box.innerHTML = Object.keys(kinds).map(k=>{
+    const arr = byKind[k]||[];
+    if(!arr.length) return "";
+    return `<div style="margin-bottom:14px">
+      <div class="dim" style="margin-bottom:7px">${esc(kinds[k].name)} · ${esc(kinds[k].desc)}</div>
+      <div class="refs">${arr.map(r=>`
+        <div class="ref ${r.exists?"":"missing"}" title="${esc(r.note||"")}">
+          ${r.exists ? `<img src="/media/${encodeURIComponent(r.file_path)}" loading="lazy">`
+                     : `<div class="ph" style="font-size:10px;padding:8px">缺失</div>`}
+          <div class="rk">${esc(r.source==="imagegen" ? "生图角色库" : "本项目")}</div>
+          <div class="rm">${esc(r.name||r.filename)}</div>
+        </div>`).join("")}</div></div>`;
+  }).join("");
+}
+
+function renderSharedChars(){
+  const box = $("#sharedChars");
+  const wf = STATE.workflow;
+  const chars = (wf && wf.refs && wf.refs.shared_characters) || [];
+  if(!chars.length){
+    box.innerHTML = '<div class="empty">生图模块还没有角色<br>先在「本地生图」里导入角色</div>';
+    return;
+  }
+  box.innerHTML = chars.map(c=>`
+    <div class="card" style="margin-bottom:11px">
+      <div class="row" style="margin:0 0 9px">
+        <b style="font-size:14px">${esc(c.display_name||c.name)}</b>
+        <span class="badge muted">${esc(c.id)}</span>
+        <span class="badge accent">${c.ref_count||0} 张参考图</span>
+        <span class="badge muted">${esc(c.ref_strategy||"lora")}</span>
+      </div>
+      <div class="dim" style="margin-bottom:9px">${esc((c.description||"").slice(0,90))}</div>
+      ${c.primary_ref ? `<div class="refs">${
+        [c.primary_ref].concat((c.refs||[]).filter(r=>!r.is_primary)).slice(0,8).map(r=>`
+        <div class="ref" title="${esc(r.name||"")}">
+          ${r.exists ? `<img src="/media/${encodeURIComponent(r.file_path)}" loading="lazy">`
+                     : `<div class="ph" style="font-size:10px;padding:8px">缺失</div>`}
+          <div class="rm">${esc(r.name||r.filename)}</div>
+        </div>`).join("")}</div>` : '<div class="dim">没有参考图</div>'}
+      <div class="row" style="margin-top:11px">
+        <input type="text" id="bind_${esc(c.id)}" placeholder="绑定到角色 id（如 C01）"
+          value="${esc((wf.counts && '') || '')}" style="flex:1;min-width:120px;padding:7px 10px;font-size:12px">
+        <button class="act primary tiny" data-bind="${esc(c.id)}">绑到本项目</button>
+      </div>
+    </div>`).join("");
+  $$("#sharedChars button[data-bind]").forEach(btn=>{
+    btn.onclick = async () => {
+      const cid = btn.dataset.bind;
+      const input = $("#bind_" + cid);
+      const target = (input && input.value.trim()) || "";
+      btn.disabled = true; btn.textContent = "绑定中…";
+      try{
+        const r = await post("/api/refs/bind", {
+          slug: STATE.slug, character_id: cid, bind_target: target
+        });
+        toast(r.ok ? ("已把「" + cid + "」绑到角色 " + (target||"（未指定）")) : "绑定失败", !r.ok);
+        await loadWorkflow(); await loadRefs();
+      }catch(e){ toast("绑定失败：" + e.message, true); }
+      finally{ btn.disabled=false; btn.textContent="绑到本项目"; }
+    };
+  });
+}
+
+/* ---------------- 任务记录 ---------------- */
+
+function renderTasks(){
+  const box = $("#taskBox");
+  const tasks = STATE.tasks || [];
+  if(!tasks.length){ box.innerHTML='<div class="empty">暂无任务</div>'; return; }
+  const tone = s => s==="ok" ? "ok" : (s==="failed" ? "err" : s==="degraded" ? "trunc" : "muted");
+  box.innerHTML = `<table><thead><tr><th>阶段</th><th>单元</th><th>状态</th><th>次数</th><th>时间</th></tr></thead><tbody>
+    ${tasks.map(t=>`<tr>
+      <td>${esc(t.stage)}</td>
+      <td style="color:var(--muted)">${esc(t.unit||"—")}</td>
+      <td><span class="badge ${tone(t.status)}">${esc(t.status)}</span></td>
+      <td>${t.attempts||0}</td>
+      <td style="color:var(--dim)">${esc((t.started_at||"").slice(5,16))}</td>
+    </tr>`).join("")}</tbody></table>`;
+}
+
+/* ---------------- 顶栏角标 ---------------- */
+
+function renderBadges(){
+  const wf = STATE.workflow;
+  const pt = $("#pillTrunc"), pf = $("#pillFail");
+  if(!wf){ return; }
+  const b = wf.badges || {};
+  const tc = (b.truncated||0) + (b.warnings||0);
+  pt.className = "pill" + (b.truncated ? " bad" : (b.warnings ? " warn" : ""));
+  pt.innerHTML = `<span class="dot ${b.truncated ? "off" : (b.warnings ? "warn" : "on")}"></span>
+    <span>${tc ? tc + " 处截断" : "无截断"}</span>`;
+  const fc = b.failed || 0;
+  pf.className = "pill" + (fc ? " bad" : "");
+  pf.innerHTML = `<span class="dot ${fc ? "off" : "on"}"></span>
+    <span>${fc ? fc + " 个失败" : "无失败"}</span>`;
+}
+
+/* ---------------- 项目页 ---------------- */
+
+function renderProjects(){
+  const box = $("#projectGrid");
+  const ps = STATE.projects;
+  if(!ps.length){
+    box.innerHTML = '<div class="empty" style="grid-column:1/-1">还没有登记的项目</div>';
+    return;
+  }
+  box.innerHTML = ps.map(p => {
+    const prog = p.progress || {};
+    const doneN = STAGE_ORDER.filter(k => prog[k] === true).length;
+    return `<div class="card" style="cursor:pointer" data-slug="${esc(p.slug)}">
+      <h3 style="font-size:14px;margin-bottom:3px;color:var(--ink);text-transform:none;letter-spacing:0">
+        ${esc(p.title || p.slug)}</h3>
+      <div class="dim" style="margin-bottom:9px">${esc(p.slug)} · ${esc(p.aspect||"")} ${p.total_seconds?"· "+p.total_seconds+"s":""}</div>
+      <div class="row">
+        <span class="badge accent">${esc(p.stage_name||p.stage||"")}</span>
+        <span class="badge muted">${doneN}/${STAGE_ORDER.length} 阶段</span>
+        <span class="badge muted">${p.shot_count||0} 镜</span>
+        <span class="badge muted">${p.output_count||0} 产出</span>
+      </div>
+    </div>`;
+  }).join("");
+  $$("#projectGrid .card").forEach(c=>{ c.onclick = ()=>openDetail(c.dataset.slug); });
+}
+
+async function openDetail(slug){
+  try{
+    const d = await api("/api/project?slug=" + encodeURIComponent(slug));
+    $("#detailTitle").textContent = "项目详情 · " + (d.title || d.slug);
+    const script = d.script || {};
+    const beats = script.beats || [];
+    const chars = script.characters || [];
+    const shots = d.shots || [];
+    $("#detailBody").innerHTML = `
+      <div class="card"><h3>概况</h3>
+        <div class="row">
+          <span class="badge accent">${esc(d.stage_name||d.stage)}</span>
+          <span class="badge muted">${shots.length} 镜</span>
+          <span class="badge muted">${(d.outputs||[]).length} 产出</span>
+          <span class="badge muted">${beats.length} 节拍</span>
+          <span class="badge muted">${chars.length} 人物</span>
+        </div>
+        <div class="dim" style="margin-top:9px">目录：${esc(d.source_root||"")}</div>
+      </div>
+      ${chars.length ? `<div class="card"><h3>人物表</h3>
+        <table><thead><tr><th>名字</th><th>定位</th><th>连续性锁</th></tr></thead><tbody>
+        ${chars.map(c=>`<tr><td>${esc(c.name||c.id)}</td><td>${esc(c.role||"")}</td>
+          <td style="color:var(--muted)">${esc(c.continuity_lock||"")}</td></tr>`).join("")}
+        </tbody></table></div>` : ""}
+      ${shots.length ? `<div class="card"><h3>分镜（${shots.length} 镜）</h3>
+        <table><thead><tr><th>镜号</th><th>时长</th><th>景别</th><th>运镜</th><th>动作</th><th>衔接</th></tr></thead><tbody>
+        ${shots.map(s=>`<tr>
+          <td><span class="badge muted">${esc(s.shot_id)}</span>${s.is_key_moment?' <span class="badge accent">关键</span>':""}</td>
+          <td>${s.duration_seconds||"—"}s</td><td>${esc(s.shot_size||"")}</td>
+          <td>${esc(s.camera_move||"")}</td>
+          <td style="max-width:260px;color:var(--muted)">${esc((s.action||"").slice(0,60))}</td>
+          <td>${esc(s.continuity_from||"—")}</td>
+        </tr>`).join("")}
+        </tbody></table></div>` : ""}
+      <div class="card"><h3>产出清单</h3>
+        ${(d.outputs||[]).length ? `<table><thead><tr><th>类型</th><th>文件</th><th>时长</th><th>大小</th></tr></thead><tbody>
+        ${d.outputs.map(o=>`<tr><td><span class="badge muted">${esc(o.kind)}</span></td>
+          <td style="word-break:break-all">${esc(o.path)}</td>
+          <td>${dur(o.duration_seconds)}</td><td>${mb(o.size_bytes)}</td></tr>`).join("")}
+        </tbody></table>` : '<div class="empty">暂无产出</div>'}
+      </div>`;
+  }catch(e){ toast("打开项目失败：" + e.message, true); }
+}
+
+/* ---------------- 成片页 ---------------- */
+
+function renderFinals(){
+  const finals = (STATE.outputs||[]).filter(o=>o.kind==="final" && o.exists);
+  const box = $("#filmGrid");
+  box.innerHTML = finals.length ? finals.map(o=>`
+    <div class="film">
+      <div class="thumb"><video src="/media/${encodeURIComponent(o.path)}" preload="metadata" muted controls></video></div>
+      <div class="info"><div class="t">${esc(o.filename)}</div>
+        <div class="s">${dur(o.duration_seconds)} · ${esc(o.aspect||"")} · ${mb(o.size_bytes)}</div></div>
+    </div>`).join("") : '<div class="empty" style="grid-column:1/-1">还没有成片</div>';
+
+  const others = (STATE.outputs||[]).filter(o=>o.kind!=="final");
+  $("#outTable").innerHTML = others.length ? `
+    <table><thead><tr><th>类型</th><th>文件</th><th>镜号</th><th>时长</th><th>大小</th><th>存在</th></tr></thead>
+    <tbody>${others.map(o=>`<tr>
+      <td><span class="badge muted">${esc(o.kind)}</span></td>
+      <td style="word-break:break-all">${esc(o.filename)}</td>
+      <td>${esc(o.shot_id||"—")}</td>
+      <td>${dur(o.duration_seconds)}</td>
+      <td>${mb(o.size_bytes)}</td>
+      <td>${o.exists ? '<span class="badge ok">在</span>' : '<span class="badge err">缺</span>'}</td>
+    </tr>`).join("")}</tbody></table>` : '<div class="empty">暂无其它产出</div>';
+}
+
+/* ---------------- 阶段状态页 ---------------- */
+
+function renderStages(){
+  const s = STATE.stages;
+  if(!s){ $("#ledger").innerHTML = '<div class="loading">载入中…</div>'; return; }
+  $("#ledger").innerHTML = s.stages.map(st => `
+    <div class="lrow">
+      <div class="mark ${st.implemented ? "yes" : "no"}">${st.implemented ? "✓" : "—"}</div>
+      <div>
+        <div class="nm">${esc(st.name)}
+          ${st.verified ? '<span class="badge ok" style="margin-left:6px">有实测证据</span>'
+                        : '<span class="badge trunc" style="margin-left:6px">未验证</span>'}</div>
+        <div class="ev">${st.evidence ? "实测：" + esc(st.evidence) : "尚无实测"}</div>
+        ${st.known_gaps && st.known_gaps !== "无"
+          ? '<div class="gp"><b>不足：</b>' + esc(st.known_gaps) + '</div>' : ""}
+      </div>
+      <div><span class="badge ${st.implemented ? "ok" : "err"}">${st.implemented ? "已完成" : "未完成"}</span></div>
+    </div>`).join("");
+}
+
+function renderRuns(){
+  if(!(STATE.runs||[]).length){ $("#runTable").innerHTML = '<div class="empty">暂无执行记录</div>'; return; }
+  const tone = s => s==="ok"?"ok":(s==="failed"?"err":"trunc");
+  $("#runTable").innerHTML = `<table>
+    <thead><tr><th>步骤</th><th>状态</th><th>耗时</th><th>时间</th></tr></thead>
+    <tbody>${STATE.runs.map(r=>`<tr>
+      <td>${esc(r.step)}</td>
+      <td><span class="badge ${tone(r.status)}">${esc(r.status)}</span></td>
+      <td>${r.elapsed_seconds ? r.elapsed_seconds + "s" : "—"}</td>
+      <td style="color:var(--dim)">${esc(r.started_at||"")}</td>
+    </tr>`).join("")}</tbody></table>`;
+}
+
+function renderStats(){
+  const s = STATE.stats;
+  if(!s) return;
+  const items = [
+    ["项目", s.projects], ["剧本", s.scripts], ["分镜镜头", s.shots],
+    ["资产", s.assets], ["产出", s.outputs], ["成片", s.finals],
+    ["执行记录", s.runs], ["产出体积", mb(s.output_bytes)]
+  ];
+  $("#statBox").innerHTML = items.map(([k,v])=>`
+    <div class="stat"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join("");
+  $("#metaBox").textContent = JSON.stringify(STATE.meta || {}, null, 2);
+}
+
+/* ---------------- 载入 ---------------- */
+
+async function loadWorkflow(){
+  if(!STATE.slug) return;
+  try{
+    const wf = await api("/api/workflow?slug=" + encodeURIComponent(STATE.slug));
+    STATE.workflow = wf;
+    // 阶段状态与档位回填
+    if(wf.tiers){
+      STATE.tiers = { image: wf.tiers.image_options, video: wf.tiers.video_options };
+    }
+    // 取项目详情缓存（产出网格要用分镜表）
+    const det = await api("/api/project?slug=" + encodeURIComponent(STATE.slug));
+    STATE.detailCache = det;
+    // 产出索引
+    STATE.kfMap = {};
+    STATE.clipMap = {};
+    const outs = det.outputs || [];
+    outs.forEach(o=>{
+      if(o.kind === "keyframe" && o.shot_id) STATE.kfMap[o.shot_id] = o;
+      if(o.kind === "clip" && o.shot_id) STATE.clipMap[o.shot_id] = o;
+    });
+    // 任务
+    const t = await api("/api/tasks?slug=" + encodeURIComponent(STATE.slug) + "&limit=25");
+    STATE.tasks = t.tasks || [];
+    renderTasks();
+    renderStageList();
+    renderProgress();
+    renderTruncations();
+    renderOutputs();
+    renderRefs();
+    renderBadges();
+  }catch(e){
+    toast("载入工作流失败：" + e.message, true);
+  }
+}
+
+async function loadRefs(){
+  if(!STATE.slug) return;
+  try{
+    STATE.refs = await api("/api/refs?slug=" + encodeURIComponent(STATE.slug));
+    renderRefPage();
+    renderSharedChars();
+  }catch(e){ /* 忽略 */ }
+}
+
+async function boot(){
+  try{
+    const [p, s, st, o, m, r, tiers] = await Promise.all([
+      api("/api/projects"), api("/api/stats"), api("/api/stages"),
+      api("/api/outputs?limit=400"), api("/api/meta"), api("/api/runs?limit=30"),
+      api("/api/tiers")
+    ]);
+    STATE.projects = p.projects || [];
+    STATE.stats = s; STATE.stages = st;
+    STATE.outputs = o.outputs || []; STATE.meta = m; STATE.runs = r.runs || [];
+    STATE.tiers = tiers;
+    renderTiers();
+    renderProjects(); renderFinals(); renderStages(); renderStats();
+    renderRuns();
+    $("#pillData").innerHTML = '<span class="dot on"></span><span>' +
+      s.projects + " 项目 · " + s.finals + " 成片</span>";
+
+    // 项目下拉
+    const opts = STATE.projects.map(p2 =>
+      `<option value="${esc(p2.slug)}">${esc(p2.title||p2.slug)}</option>`).join("");
+    $("#projSelect").innerHTML = opts;
+    $("#refsProjSel").innerHTML = opts;
+    if(STATE.projects.length){
+      STATE.slug = STATE.projects[0].slug;
+      $("#projSelect").value = STATE.slug;
+      $("#refsProjSel").value = STATE.slug;
+      await loadWorkflow();
+      await loadRefs();
+    }
+  }catch(e){
+    toast("载入失败：" + e.message, true);
+    $("#projectGrid").innerHTML = '<div class="empty" style="grid-column:1/-1">载入失败：' + esc(e.message) + '</div>';
+  }
+}
+
+/* ---------------- 交互绑定 ---------------- */
+
+$$("nav.tabs button").forEach(b=>{
+  b.onclick = ()=>{
+    $$("nav.tabs button").forEach(x=>x.classList.remove("on"));
+    b.classList.add("on");
+    $$(".pane").forEach(p=>p.classList.remove("on"));
+    $("#pane-" + b.dataset.pane).classList.add("on");
+  };
+});
+
+$("#projSelect").onchange = async (e)=>{
+  STATE.slug = e.target.value;
+  STATE.stage = "keyframes";
+  await loadWorkflow();
+};
+$("#refsProjSel").onchange = async (e)=>{
+  STATE.slug = e.target.value;
+  await loadRefs();
+};
+
+$("#btnRerun").onclick = async ()=>{
+  if(!STATE.slug) return;
+  const stage = STATE.stage;
+  if(stage === "script" || stage === "storyboard" || stage === "assets"){
+    toast("这一阶段请用 DSH 插件的漫剧工具重跑（这里只管出图/视频/装配）");
+    return;
+  }
+  const btn = $("#btnRerun");
+  btn.disabled = true; btn.textContent = "跑着…";
+  try{
+    const r = await post("/api/repair/run", {
+      slug: STATE.slug, stage, force: true,
+      tier: stage === "video" ? CUR_TIER.video : CUR_TIER.image,
+      aspect: (STATE.workflow && STATE.workflow.project.aspect) || "vertical"
+    });
+    if(r.ok) toast("重跑完成");
+    else if(r.degraded) toast(r.message || "部分完成", true);
+    else toast("失败：" + (r.error||"未知"), true);
+    await loadWorkflow();
+  }catch(e){ toast("重跑失败：" + e.message, true); }
+  finally{ btn.disabled=false; btn.textContent="重跑本阶段"; }
+};
+
+$("#btnResume").onclick = async ()=>{
+  if(!STATE.slug) return;
+  const stage = STATE.stage;
+  if(stage !== "keyframes" && stage !== "video"){
+    toast("只有关键帧与视频阶段支持「补齐缺失」");
+    return;
+  }
+  const btn = $("#btnResume");
+  btn.disabled = true; btn.textContent = "补齐中…";
+  try{
+    const r = await post("/api/repair/run", {
+      slug: STATE.slug, stage, force: false,
+      tier: stage === "video" ? CUR_TIER.video : CUR_TIER.image,
+      aspect: (STATE.workflow && STATE.workflow.project.aspect) || "vertical"
+    });
+    if(r.ok) toast(r.skipped ? r.message : "补齐完成");
+    else if(r.degraded) toast(r.message || "部分完成", true);
+    else toast("失败：" + (r.error||"未知"), true);
+    await loadWorkflow();
+  }catch(e){ toast("补齐失败：" + e.message, true); }
+  finally{ btn.disabled=false; btn.textContent="补齐缺失"; }
+};
+
+$("#btnDoctor").onclick = async ()=>{
+  const btn = $("#btnDoctor");
+  btn.disabled = true; btn.textContent = "检查中…";
+  try{
+    const r = await api("/api/doctor");
+    STATE.stages = r.stages;
+    renderStages();
+    $("#chkBox").innerHTML = r.checks.map(c=>`
+      <div class="chk"><span class="m ${c.ok ? "on" : (c.key === "models" ? "warn" : "off")}"></span>
+        <span class="n">${esc(c.name)}</span><span class="d">${esc(c.detail)}</span></div>`).join("");
+    toast(r.ok ? "阶段检查完成：环境可用" : "阶段检查完成：部分依赖不可用");
+  }catch(e){ toast("检查失败：" + e.message, true); }
+  finally{ btn.disabled=false; btn.textContent="阶段检查"; }
+};
+
+boot();
+</script>
+
+<!-- v5 · 背景运行时 -->
+<script src="/v5-runtime.js?v=7"></script>
+<script src="/v5-theme.js?v=7"></script>
+<script>
+(function () {
+  if (!window.V5) return;
+  V5.init({
+    bg: '/assets/bg-manju.jpg',
+    accent: '#E7B25C',
+    scrim: 0.34, bright: 0.90, sat: 0.70,
+  });
+  const enhance = () => {
+    V5.stagger('.card, .panel, .tier, .pill, .stat', 34, 420);
+    V5.glow('.card, .panel, .tier');
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(enhance, 120));
+  } else { setTimeout(enhance, 120); }
+  const obs = new MutationObserver(() => {
+    clearTimeout(window.__v5t);
+    window.__v5t = setTimeout(enhance, 90);
+  });
+  const root = document.getElementById('root') || document.body;
+  obs.observe(root, { childList: true, subtree: true });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,726 @@
+/* ============================================================
+   ★ v5 FLAT —— 扁平化设计层（2026-12-02）
+   ------------------------------------------------------------
+   用户原话：
+   > 「把所有的图表、配图等都做成扁平风格吧，拟物风格+光晕效果太难看了，
+   >  用纯扁平风格+素白的效果，有点类似当初 iPhone6S 的主题」
+
+   ★ 这一层是**覆盖层**：放在 v5-core.css 之后加载，
+     用同一批变量名重新赋值，所以不用改任何模块自己的 CSS。
+
+   设计基线（iOS 6S-9 时代）：
+     · 无拟物：无内阴影、无高光斜面、无材质反光
+     · 无光晕：无 radial-gradient 光斑、无 glow 混合模式
+     · 无重投影：只有一层极淡的 0 1px 2px 阴影（用来分离层次）
+     · 纯色面 + 1px 描边（hairline）+ 大圆角
+     · 背景纯白/极浅灰，不铺大图、不加噪点
+   ============================================================ */
+
+/* ============================================================
+   1. 背景层 —— 去掉大图、光晕、网格
+   ============================================================ */
+.v5-backdrop {
+  background: var(--flat-bg) !important;
+  filter: none !important;
+}
+/* 背景层的渐变/混合模式一律去掉（拟物感的另一来源） */
+.v5-backdrop, [class*="backdrop"] {
+  background-image: none !important;
+  mix-blend-mode: normal !important;
+}
+/* ★ 背景大图也去掉。
+   机制：hub/web/app.js:2187 和 v5-runtime.js:60 用 JS 设 `--v5-bg`，
+   v5-core.css:132 读它当背景图。
+   扁平风（iOS 6S 时代）没有「铺一张大图 + 压暗蒙版」的做法 ——
+   那是拟物/毛玻璃时代的产物，而且大图会干扰内容的可读性。
+   → 直接 background-image:none，背景回到纯色平面。 */
+.v5-backdrop {
+  background-image: none !important;
+  background: var(--flat-bg) !important;
+}
+/* 卡片里的配图（图片本身保留，但去掉图片上的拟物滤镜） */
+img, .app-poster-img, .card-img, .thumb, .cover {
+  filter: none !important;
+  mix-blend-mode: normal !important;
+}
+/* 配图圆角统一，别各写各的 */
+.card-img, .thumb, .cover {
+  border-radius: var(--flat-radius-sm) !important;
+}
+/* 去掉全局的深色遮罩（很多模块用 fixed 的黑色渐变压暗背景） */
+[class*="overlay"], [class*="scrim"], [class*="shade"] {
+  background: transparent !important;
+}
+.v5-grid { display: none !important; }
+.v5-vignette { display: none !important; }
+.v5-glow,
+.v5-grid,
+.v5-vignette {
+  display: none !important;
+}
+/* ★★ 全局性 BUG 修复（2026-12-02）：
+   `.v5-backdrop` 是 fixed + inset:0 的背景层，默认参与命中测试，
+   会把浮在它上面的按钮（主题切换按钮等）全部挡住。
+   实测 6 个模块的主题按钮点不动：
+     travel / schedule / finance / trading / handwriting / …
+   —— 表现就是「按钮在，看得见，点了没反应」。
+   → 纯装饰层一律 pointer-events:none。 */
+.v5-backdrop,
+.v5-grid,
+.v5-vignette,
+.v5-glow,
+#backdrop {
+  pointer-events: none !important;
+}
+/* 有些模块自己加了光晕层（名字不叫 v5-glow），一起关掉 */
+[class*="glow"], [class*="vignette"] {
+  display: none !important;
+}
+
+/* ============================================================
+   2. 材质令牌 —— 扁平化覆盖
+   ============================================================ */
+:root,
+:root[data-theme="light"],
+:root[data-theme="auto"] {
+  /* 背景：纯白 → 极浅灰的平面 */
+  --flat-bg:      #F2F3F5;
+  --flat-surface: #FFFFFF;
+  --flat-surface-2: #F7F8FA;
+  --flat-surface-3: #EDEFF2;
+
+  /* 描边：iOS hairline（0.5px 观感） */
+  --flat-line:   rgba(0, 0, 0, .08);
+  --flat-line-2: rgba(0, 0, 0, .13);
+  --flat-line-3: rgba(0, 0, 0, .20);
+
+  /* 阴影：只有一层极淡的，用来分离层次（不是拟物的立体感） */
+  --flat-shadow-1: 0 1px 2px rgba(0, 0, 0, .045);
+  --flat-shadow-2: 0 1px 3px rgba(0, 0, 0, .055);
+  --flat-shadow-3: 0 2px 8px rgba(0, 0, 0, .07);
+  --flat-shadow-4: 0 2px 8px rgba(0, 0, 0, .055);
+
+  /* 圆角：iOS 连续圆角感，比现在大 */
+  --flat-radius: 14px;
+  --flat-radius-sm: 9px;
+  --flat-radius-lg: 20px;
+}
+
+/* ============================================================
+   3. 覆盖 v5-core 的材质变量
+   ============================================================ */
+:root {
+  --shadow-1: var(--flat-shadow-1);
+  --shadow-2: var(--flat-shadow-2);
+  --shadow-3: var(--flat-shadow-3);
+  --shadow-4: var(--flat-shadow-4);
+  --radius: var(--flat-radius);
+  --radius-sm: var(--flat-radius-sm);
+
+  /* 玻璃 → 实色平面（保留极轻的模糊只给导航条用） */
+  --glass-panel: var(--flat-surface);
+  --glass-nav:   rgba(255, 255, 255, .92);
+  --glass-pop:   #FFFFFF;
+
+  /* 材质反光 → 关掉 */
+  --ui-glass-sheen: none;
+  --ui-glass-edge: none;
+
+  /* 光晕色 → 透明 */
+  --ui-glow-cool: transparent;
+  --ui-glow-cool-2: transparent;
+  --ui-glow-warm: transparent;
+  --ui-accent-glow: transparent;
+
+  /* 模糊 → 极轻（只用于顶栏/侧栏的通透感，卡片一律实色） */
+  --blur: none;
+  --blur-strong: saturate(120%) blur(14px);
+}
+
+/* ============================================================
+   4. 卡片 / 面板 —— 纯扁平
+   ============================================================ */
+.v5-glass,
+.v5-glass::before {
+  box-shadow: var(--flat-shadow-1) !important;
+  border: 1px solid var(--flat-line);
+  background: var(--flat-surface);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+/* ★ 2026-12-02 修正：很多模块的卡片是自定义 class
+   （.card/.panel/.app-card/.app-poster…），自己写了 backdrop-filter。
+   → 用 class 前缀兜底：card / panel / poster / glass 全部压平。
+   ⚠️ 不能用 [class*="card"] —— 它会命中 .tv-card-title 这类文字容器，
+      那些需要保留（文字容器本来就该是透明的，压平无害，但会多出无谓规则）。
+      这里只针对「容器型」class。 */
+.card, .panel, .app-card, .app-poster, .v5-card, .v5-panel,
+.timeline-card, .chart-card, .pick, .goal, .db-card, .modal-box,
+/* ★ 2026-12-02 扩充容器白名单 ——
+   health 模块的 .quad/.sm-cell/.find/.skill/.tier/.role-card/.team-card/
+   .risk-hero/.up-drop/.log-item/.tpl-* 都是「容器型」，
+   不在名单里就只能各模块自己写覆盖块（重复劳动 + 容易漏）。
+   → 统一加进扁平层。 */
+.quad, .sm-cell, .find, .skill, .tier, .role-card, .team-card,
+.risk-hero, .up-drop, .log-item, .tpl-card, .tpl-row, .stat,
+.formbox, .listbox, .infobox, .warnbox, .emptybox, .toolbox,
+.sec, .block, .box, .box-item, .entry, .row-card, .item-card,
+.kv, .kv-row, .pill, .badge-box, .detail, .detail-row, .strip,
+.grid-card, .list-card, .tab-card, .info-card, .data-card,
+.calendar-cell, .day-cell, .time-cell, .event-card, .task-card,
+.metric, .metric-card, .score-card, .chart-box, .table-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+/* 工作台的卡片有半透明白底 + 模糊（136 处），压成实色 */
+.app-card, .app-poster, .timeline-card {
+  background: var(--flat-surface) !important;
+  border: 1px solid var(--flat-line);
+  box-shadow: var(--flat-shadow-1) !important;
+}
+
+/* ★ 小元素不该有毛玻璃。
+   实测：工作台有 29 个小按钮 + 28 个徽章 + 28 个提示胶囊都带 backdrop-filter。
+   小尺寸上模糊没有质感，只会把底下的内容搅成一团灰 —— 这是「拟物过头」的典型表现。
+   → 小元素一律实色；只有「大面积容器」（侧栏/顶栏/弹层）保留通透感。 */
+.btn, .btn.sm, .btn.icon, .btn.sm.icon, .btn.sm.subtle, .btn.sm.danger,
+.app-badge, .app-open-hint, .stat, .chip, .tag, .pill,
+.v5-theme-btn, [data-v5-theme-btn] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+/* 去掉内高光（拟物的典型特征） */
+.v5-theme-btn, [data-v5-theme-btn],
+.btn, .btn.sm, .btn.icon, .btn.sm.icon {
+  box-shadow: none !important;
+}
+.v5-theme-btn, [data-v5-theme-btn] {
+  background: var(--flat-surface) !important;
+  border: 1px solid var(--flat-line-2);
+}
+.btn, .btn.sm, .btn.icon, .btn.sm.icon, .btn.sm.subtle, .btn.sm.danger {
+  background: var(--flat-surface) !important;
+  border: 1px solid var(--flat-line-2);
+  box-shadow: none !important;
+  color: var(--ui-text) !important;
+}
+/* ★ 2026-12-02：裸 `.btn`（没有 .primary/.ghost/.line 等修饰）在
+   meeting / trading 里是「透明底 + 白字」→ 白底白字，按钮完全看不见
+   （实测 .btn '录会议声音' fg=白 bg=白，.btn sm '深度研判 →' 同样）。
+   → 兜底给一个实色底 + 深色字。 */
+/* ================================================================
+   ★ 2026-12-02：logo / nav-icon 的拟物材质 → 扁平
+   --------------------------------------------------------------
+   原样式是「三层渐变 + 内阴影高光 + 玻璃拟物」（iOS 拟物风），
+   与扁平基线冲突；且暗色主题下 .logo 的白字压在浅绿上只有 1.94:1。
+   ================================================================ */
+.logo {
+  background: var(--t-accent) !important;
+  box-shadow: none !important;
+  isolation: auto;
+  overflow: visible;
+}
+.logo::before { display: none !important; }
+/* logo 里的文字：暗色主题 accent 是浅色 → 用深字 */
+.logo, .logo * {
+  color: var(--ui-on-accent, #08110F) !important;
+}
+.nav-icon {
+  background: color-mix(in srgb, var(--t-accent) 14%, transparent) !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+  color: var(--ui-text-2) !important;
+}
+.nav-item.active .nav-icon,
+.nav-item.on .nav-icon {
+  background: var(--t-accent) !important;
+  color: var(--ui-on-accent, #08110F) !important;
+}
+
+/* ★ 2026-12-02：品牌色底上的 emoji/图标 → 用 on-accent 前景。
+   暗色主题 accent 是浅色（#2ED47E），白字压在上面只有 1.51:1。 */
+.app-hero .fallback,
+.row > .fallback,
+[style*="background:var(--t-accent)"] > span,
+[style*="background:var(--accent)"] > span {
+  color: var(--ui-on-accent, #08110F) !important;
+}
+/* imagegen/manju 预览区的占位文字：深色遮罩上必须是浅字
+   ★ 不要写 !important —— 模块自己的 .preview .ph 规则（同样 !important 的话）
+     会被这里压掉；而且这里定死会覆盖模块里更合适的取值。 */
+.preview .ph { color: rgba(255,255,255,.94); }
+
+/* ★ 2026-12-02：toast 在亮色主题下原本是**硬编码暗底** rgba(16,26,24,.96)
+   + --ui-text（深墨）→ 深底深字 1.08:1，几乎不可见。
+   → 亮色用浅底深字，暗色保持深底反白。 */
+.toast {
+  background: var(--flat-surface) !important;
+  color: var(--ui-text) !important;
+  border: 1px solid var(--flat-line-2) !important;
+  box-shadow: 0 2px 8px rgba(0,0,0,.07) !important;
+}
+[data-theme="dark"] .toast {
+  background: rgba(24, 32, 38, .96) !important;
+  color: var(--ui-text) !important;
+}
+.toast.ok { border-color: color-mix(in srgb, var(--ui-ok) 45%, transparent) !important; }
+.toast.err { border-color: color-mix(in srgb, var(--ui-err) 45%, transparent) !important; }
+
+.btn.ghost, .btn.sm.ghost {
+  background: var(--flat-surface) !important;
+  /* ★ 2026-12-02：原来用 var(--t-accent)（品牌色）当文字色，
+     各主题的 accent 亮度差异大 —— meeting 的青绿 #24A8A1 在白底上只有 2.92:1。
+     → 统一用 --ui-accent-text（令牌层已按主题把 accent 压暗 45%，对比度 ~5:1）。 */
+  color: var(--ui-accent-text) !important;
+  border-color: var(--flat-line-2) !important;
+}
+.btn.ghost:hover, .btn.sm.ghost:hover {
+  background: color-mix(in srgb, var(--t-accent) 10%, #fff) !important;
+}
+.btn.primary, .btn.sm.primary {
+  background: var(--t-accent) !important;
+  border-color: var(--t-accent);
+  /* ★ 2026-12-02：原来写死 `color:#fff`。
+     暗色主题的 --t-accent 是**浅绿**（#8FCF6B），
+     白字压在它上面只有 1.66:1 —— 按钮文字看不见。
+     → 用 --ui-on-accent（令牌层已经按主题算好前景色：
+        亮色=深字，暗色=深字，因为暗色 accent 是浅色）。
+     兜底再给一个：accent 很亮时用深字。 */
+  color: var(--ui-on-accent, #08110F);
+}
+/* 兜底：accent 是浅色（暗色主题）时，强制深色前景 */
+[data-theme="dark"] .btn.primary,
+[data-theme="dark"] .btn.sm.primary,
+[data-theme="dark"] .btn.primary:hover {
+  color: #08110F !important;
+}
+.btn.danger, .btn.sm.danger {
+  background: var(--flat-surface) !important;
+  color: var(--ui-err-text);
+  border-color: var(--ui-err);
+}
+.app-badge {
+  background: var(--flat-surface-2) !important;
+  border: 1px solid var(--flat-line);
+}
+/* 悬浮提示胶囊（深色底）保持深色 —— 它是反色标签，不是玻璃 */
+.app-open-hint {
+  background: rgba(28, 34, 30, .88) !important;
+  border: none;
+  color: #fff;
+}
+.v5-glass::before { display: none !important; }   /* 干掉斜向反光渐变 */
+.v5-glass:hover {
+  box-shadow: var(--flat-shadow-2) !important;
+  border-color: var(--flat-line-2);
+  transform: none !important;
+}
+
+.v5-chrome {
+  background: var(--flat-surface) !important;
+  backdrop-filter: saturate(120%) blur(14px) !important;
+  -webkit-backdrop-filter: saturate(120%) blur(14px) !important;
+  border-bottom: 1px solid var(--flat-line);
+  box-shadow: none !important;
+}
+.v5-pop {
+  background: #FFFFFF !important;
+  box-shadow: var(--flat-shadow-4) !important;
+  border: 1px solid var(--flat-line-2);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ============================================================
+   5. 通用卡片类 —— 去掉拟物投影
+   ============================================================ */
+.card, .panel, .v5-card {
+  box-shadow: var(--flat-shadow-1) !important;
+  border: 1px solid var(--flat-line);
+}
+.card:hover, .panel:hover, .v5-card:hover {
+  box-shadow: var(--flat-shadow-2) !important;
+}
+
+/* 去掉 hover 浮起（拟物的立体感来源之一） */
+.v5-lift:hover { transform: none !important; }
+
+/* ============================================================
+   6. 按钮 —— 纯色，无渐变无高光
+   ============================================================ */
+/* ★ 2026-12-02 收紧：原来这条规则把**所有** .btn 都变成品牌色实底，
+   包括次要操作按钮（每个模块都要靠加载顺序覆盖一遍）。
+   → 品牌色只给 .primary；普通 .btn 走素白面 + 描边。 */
+.btn, .v5-btn, .db-btn {
+  box-shadow: none !important;
+  background: var(--flat-surface) !important;
+  border: 1px solid var(--flat-line-2) !important;
+  color: var(--ui-text) !important;
+}
+button.primary, .db-btn.primary {
+  background: var(--t-accent) !important;
+  border-color: var(--t-accent) !important;
+  color: var(--ui-on-accent, #08110F) !important;
+}
+.btn:hover, .v5-btn:hover { filter: brightness(.97); }
+.btn.ghost, .v5-btn.ghost {
+  background: transparent !important;
+  border-color: var(--flat-line-2) !important;
+}
+
+/* ============================================================
+   7. 输入框 —— 扁平
+   ============================================================ */
+.input, input[type="text"], input[type="date"], input[type="number"],
+textarea, select {
+  background: var(--flat-surface-2) !important;
+  border: 1px solid var(--flat-line-2) !important;
+  box-shadow: none !important;
+}
+/* ★★★ 2026-12-06：★ `<option>` 显式配色（★ 全站修复）
+ * ------------------------------------------------------------
+ * ★ 症状：★ 暗色主题下，★ `<select>` 的**下拉列表项**是
+ *   「亮色主题的深字」配「暗色底的 select」→ ★ 实测 r=1.03~1.19，★ 完全不可见。
+ *   ★ 受影响模块：★ imagegen（181 处）· news（13 处）· trading · meeting …
+ * ★ 根因：★ 上面那条 `textarea, select { background: var(--flat-surface-2) !important }`
+ *   **只管 select 本身**，★ **`option` 不受父级 color/background 继承**
+ *   （★ 浏览器按 UA 默认样式渲染 option）→ ★ 暗色下拿到浅底假设的深字。
+ * ⇒ 显式给 option 定色：★ 文字走 --ui-text、底走 --ui-surface-solid，
+ *   ★ 两套主题下都不透明、都有足够对比度。
+ */
+select option,
+option {
+  color: var(--ui-text, #16202A) !important;
+  background-color: var(--ui-surface-solid, #FFFFFF) !important;
+  background-image: none !important;
+}
+/* ★ 选中项：★ 稍微压深一点底色，★ 让当前选择更显眼（★ 仍满足 4.5:1） */
+select option:checked {
+  color: var(--ui-text, #16202A) !important;
+  background-color: var(--ui-surface-2, #F2F3F5) !important;
+}
+
+/* ★ 2026-12-04：focus 去掉光晕环 —— 用户硬要求「无光晕」。
+   原来 `box-shadow: 0 0 0 3px color-mix(...)` 是一圈模糊光晕，
+   在扁平风格里非常刺眼，而且**所有模块**都中招。
+   → 只保留 1px 描边变色（清晰的聚焦反馈，但零光晕）。 */
+.input:focus, input:focus, textarea:focus, select:focus {
+  border-color: var(--t-accent) !important;
+  box-shadow: none !important;
+  outline: 1px solid var(--t-accent) !important;
+  outline-offset: -1px !important;
+}
+
+/* ============================================================
+   8. 图表 —— ECharts 扁平化
+   ============================================================ */
+/* ★ 图表的颜色/阴影由 JS 控制（v5-chart.js），
+     这里负责容器和全局的平面感。 */
+.v5-chart, .chart-card {
+  background: var(--flat-surface) !important;
+  border: 1px solid var(--flat-line);
+  box-shadow: var(--flat-shadow-1) !important;
+}
+/* ECharts canvas 里如果有 areaStyle 的渐变，靠下面的规则统一压平 */
+.chart-card canvas { filter: saturate(.88) contrast(1.02); }
+
+/* ============================================================
+   9. 暗色主题 —— 同样扁平（保留可切换能力）
+   ============================================================ */
+:root[data-theme="dark"] {
+  --flat-bg:      #101214;
+  --flat-surface: #191B1E;
+  --flat-surface-2: #212428;
+  --flat-surface-3: #2A2E33;
+  --flat-line:   rgba(255, 255, 255, .09);
+  --flat-line-2: rgba(255, 255, 255, .15);
+  --flat-line-3: rgba(255, 255, 255, .22);
+  --flat-shadow-1: 0 1px 2px rgba(0, 0, 0, .30);
+  --flat-shadow-2: 0 1px 3px rgba(0, 0, 0, .36);
+  --flat-shadow-3: 0 2px 8px rgba(0, 0, 0, .42);
+  --flat-shadow-4: 0 2px 8px rgba(0, 0, 0, .34);
+  --glass-panel: var(--flat-surface);
+  --glass-nav:   rgba(25, 27, 30, .92);
+  --glass-pop:   #1F2226;
+}
+:root[data-theme="dark"] .v5-pop { background: #1F2226 !important; }
+/* ★ 2026-12-02：「跟随系统」且系统为深色 → 扁平变量也切深色，
+   与令牌层保持一致（否则 --ui-text 深色文字配 --flat-bg 浅色背景 → 看不清）。 */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    --flat-bg:      #101214;
+    --flat-surface: #191B1E;
+    --flat-surface-2: #212428;
+    --flat-surface-3: #2A2E33;
+    --flat-line:   rgba(255, 255, 255, .09);
+    --flat-line-2: rgba(255, 255, 255, .15);
+    --flat-line-3: rgba(255, 255, 255, .22);
+    --flat-shadow-1: 0 1px 2px rgba(0, 0, 0, .30);
+    --flat-shadow-2: 0 1px 3px rgba(0, 0, 0, .36);
+    --flat-shadow-3: 0 2px 8px rgba(0, 0, 0, .42);
+    --flat-shadow-4: 0 2px 8px rgba(0, 0, 0, .34);
+    --glass-panel: var(--flat-surface);
+    --glass-nav:   rgba(25, 27, 30, .92);
+    --glass-pop:   #1F2226;
+  }
+  :root[data-theme="auto"] .v5-pop { background: #1F2226 !important; }
+}
+
+
+/* ================================================================
+   ★ 2026-12-03 全局最小字号兜底
+   —— 用户要求「100% 优化整改到位」，<9px 的字在高分屏上根本看不清。
+
+   ★ 只兜**极端小**（<9px）和**标签类**（10.5px → 11px），
+     不动报纸正文（9.4px 是密排排版的刻意设计，可读性 OK）。
+   ================================================================ */
+
+/* 1) 极端小字兜底：任何地方不允许 < 9px
+   ★ CSS 没有 min-font-size 属性（写了也不生效），要用 max()。
+   ★★ 2026-12-03 修正一个跨模块的坑：
+      原来写 `body :where(*) { font-size: max(9px, 1em); }`，
+      但 **CSS 规则的优先级高于 SVG 呈现属性（presentation attribute）** ——
+      于是 `<text font-size="10">` 里的 10 被顶掉，
+      实际渲染字号变成父级的 14.5px（比设计值大 45%），
+      结果**所有模块图表的轴标题都被画到 viewBox 外面**（fortune 最严重）。
+      → 必须排除 SVG 命名空间：`:not(svg *)`。 */
+body :where(*:not(svg *)) { font-size: max(9px, 1em); }
+/* SVG 里的文字保持自己的设定值 */
+svg text { font-size: revert-layer; }
+
+/* 2) 标签/徽章类提到 11px（正文可读下限） */
+.tag, .badge, .chip, .pill,
+.rc-title, .brand-sub, .side-note {
+  font-size: 11px !important;
+}
+
+
+/* ================================================================
+   ★ 2026-12-03 全局去光晕（用户：「另外不需要光晕了，不好看」）
+   —— 文字光晕、投影光晕、发光描边全部去掉。
+   —— 保留 box-shadow 的**纯投影**（无模糊的实心偏移）不算光晕，
+      那种是层级阴影；这里只干掉带模糊的发光。
+   ================================================================ */
+
+/* 文字发光 */
+body :where(*) {
+  text-shadow: none !important;
+}
+
+/* 发光型 filter（drop-shadow 带模糊 = 光晕） */
+.card, .panel, .chip, .tag, .badge, .btn, .app-card, .app-poster,
+.chart-card, .stat, .kpi, .kv, .hero, .tile {
+  filter: none !important;
+}
+
+/* ★ 背景层的径向光晕（--ui-glow-*）压掉 —— 扁平风格不需要氛围光 */
+.v5-backdrop::before, .v5-backdrop::after {
+  background-image: none !important;
+}
+
+/* ================================================================
+   ★ 2026-12-03 弹窗遮罩统一（用户：「录入的界面还是深色的」）
+   —— 原来各模块的 .modal-bg 是 rgba(0,0,0,.55) + blur(4px)
+      —— 黑色遮罩 + 毛玻璃，在浅色主题下整块屏幕发黑。
+   → 亮色主题用**浅灰遮罩**（保留聚焦感但不发黑），
+     暗色主题保持深色（本来就该压暗）。
+   → 顺便去掉毛玻璃（用户不要光晕/拟物）。
+   ================================================================ */
+.modal-bg, .modal-mask, .modal-backdrop, .mask {
+  background: rgba(120, 128, 136, .28) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+[data-theme="dark"] .modal-bg,
+[data-theme="dark"] .modal-mask,
+[data-theme="dark"] .modal-backdrop,
+[data-theme="dark"] .mask {
+  background: rgba(6, 10, 12, .62) !important;
+}
+
+/* ★ 弹窗面板本身 —— 原来各模块硬编码深色（如 finance 的 rgba(19,29,25,.95)），
+   亮色主题下也是一块深墨绿，用户反馈「录入的界面还是深色的」。
+   → 亮色：素白面板 + 细描边；暗色：深色面板。 */
+.modal-box, .modal-panel, .modal-card {
+  background: var(--flat-surface) !important;
+  color: var(--ui-text) !important;
+  border: 1px solid var(--flat-line-2) !important;
+  box-shadow: 0 8px 28px rgba(20, 28, 36, .16) !important;
+}
+[data-theme="dark"] .modal-box,
+[data-theme="dark"] .modal-panel,
+[data-theme="dark"] .modal-card {
+  background: var(--flat-surface-solid, #191B1E) !important;
+  color: var(--ui-text) !important;
+  border: 1px solid var(--flat-line-2) !important;
+}
+/* 弹窗里的标题/说明文字也跟着主题走 */
+.modal-head, .modal-title, .modal-foot { color: var(--ui-text) !important; }
+
+/* ================================================================
+   ★★ 2026-12-04：全局关掉「容器背景渐变」
+   ---------------------------------------------------------------
+   用户要求「纯扁平 + 无渐变 + 无光晕」。
+   之前只关了装饰层（.v5-grid / .v5-vignette / .v5-glow），
+   但各模块自己的 .main / .content / .brand-logo 等容器
+   还在用 linear-gradient / radial-gradient 做背景 → 明暗两态都有。
+
+   → 这里统一降级成**纯色**（用 background-color 兜住，
+     渐变图本身去掉）。★ 只针对「作为背景的渐变」，
+     不动 progress bar / chart 这类**有语义**的渐变。
+   ================================================================ */
+/* ★★ 注意：`.main` / `.content` 的渐变是**背景大图的压暗层**
+   （rgba(0,0,0,.14→.24)），关掉会导致暗色主题下背景图失去对比
+   → 出现「暗字暗底」。★ 所以这两个**不关**。
+   ★ 只关纯装饰性的（logo 渐变、角标、卡片装饰）。 */
+/* ★★ 再注意：`.todaybar` 的渐变是**品牌色底**（--ui-accent → --ui-accent-lo），
+   文字用 --ui-on-accent。关掉渐变后背景透明 → 深色主题下文字压在深色页面上
+   → 「暗字暗底」。★ 所以**不关**它。
+   ★ 只关纯装饰性的（logo 渐变、角标、卡片装饰）。 */
+.sidebar-head,
+.grid-floor,
+.horizon {
+  background-image: none !important;
+}
+
+/* ================================================================
+   ★ 2026-12-07 · 统一「外观」按钮组
+   ---------------------------------------------------------------
+   用户原话：「主题配色全部统一……用月亮、太阳表示黑暗模式、白天模式，
+   用彩色板表示配色……另外增加页面粒子效果，至少 7 种，
+   通过粒子按钮设置，和主题这块一致」
+
+   → 三个并排小图标按钮，放在同一个容器里：
+       [☾/☀ 白天/黑暗]  [彩色板 配色]  [✦ 粒子]
+   → 位置一致、样式一致、行为一致（工作台 + 全部模块共用这一套）。
+
+   ★ 审美铁律：纯扁平 + 素白、1px 描边、无重投影、无毛玻璃、零 emoji。
+   ================================================================ */
+.v5-appearance {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--ui-r-sm, 10px);
+  background: var(--flat-surface, var(--ui-surface-2));
+  border: 1px solid var(--flat-line-2, var(--ui-line-2));
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+.v5-appearance > .v5-theme-btn {
+  background: transparent !important;
+  border: 1px solid transparent;
+  color: var(--ui-text-2);
+}
+/* ★ 关闭态粒子按钮：灰化（仍可点，用来打开选择面板） */
+.v5-theme-btn.is-off,
+[data-v5-particle-btn].is-off {
+  color: var(--ui-text-3);
+  opacity: .62;
+}
+.v5-appearance > .v5-theme-btn:hover {
+  background: var(--ui-accent-soft) !important;
+  border-color: var(--ui-accent-line);
+  color: var(--ui-accent-text);
+}
+/* ★ 图标对齐 */
+.v5-theme-btn > svg,
+.v5-theme-btn > .ico {
+  display: block;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+}
+
+/* ================================================================
+   ★ 粒子效果选择面板
+   —— 素白底 + 1px 描边 + 无重投影，深色模式自动适配
+   ================================================================ */
+.v5-particle-panel {
+  position: fixed;
+  z-index: 9998;
+  min-width: 168px;
+  padding: 6px;
+  border-radius: var(--ui-r-sm, 10px);
+  background: var(--ui-surface-solid, #fff);
+  border: 1px solid var(--ui-line-2, rgba(0, 0, 0, .12));
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  color: var(--ui-text);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.v5-particle-panel-title {
+  padding: 6px 8px 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ui-text-3);
+  border-bottom: 1px solid var(--ui-line, rgba(0, 0, 0, .08));
+  margin-bottom: 4px;
+}
+.v5-particle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 320px;
+  overflow: auto;
+}
+.v5-particle-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-text-2);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.v5-particle-item:hover {
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent-text);
+}
+/* ★ 当前选中项高亮 */
+.v5-particle-item.on {
+  background: var(--ui-accent-soft);
+  border-color: var(--ui-accent-line);
+  color: var(--ui-accent-text);
+  font-weight: 600;
+}
+.v5-particle-item-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+.v5-particle-item-ico > svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+.v5-particle-item-label {
+  white-space: nowrap;
+}
+
+/* ================================================================
+   ★ 粒子 canvas 层
+   —— 单个固定层：背景之上、内容之下，pointer-events:none
+   ================================================================ */
+canvas[data-v5-particles],
+#v5ParticleCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  /* ★ 在背景之上、内容之下（背景层 0，内容层 1，canvas 在 body 末尾） */
+  z-index: 1;
+  display: block;
+}

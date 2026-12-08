@@ -1,0 +1,1083 @@
+"""贾虎 AI 工作台 · 服务入口。
+
+FastAPI 应用。对外只暴露 REST API + 静态前端，不直接和业务耦合。
+
+路由分组：
+  /api/registry     注册表（应用清单、分组）
+  /api/status      状态探测（全部 / 单个）
+  /api/apps/*     启停单个应用
+  /api/ai/*        AI 接入（配置、探活、对话、模型列表）
+  /api/backup/*   备份与还原
+  /api/events     事件流水
+  /api/settings   设置
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import ai as ai_mod
+from . import ai_service as ai_svc
+from . import appmgr as appmgr_mod
+from . import backup as backup_mod
+from . import db, icons, paths, registry as reg_mod
+from . import profile as profile_mod
+from . import settings as settings_mod
+from .supervisor import Supervisor, pids_on_port, proc_cmdline, proc_cwd, is_ours
+
+app = FastAPI(title="贾虎 AI 工作台", version="0.1.0")
+
+# 全局状态
+_registry: reg_mod.Registry | None = None
+_supervisor: Supervisor | None = None
+
+
+def get_registry(force: bool = False) -> reg_mod.Registry:
+    global _registry
+    if _registry is None or force:
+        try:
+            _registry = reg_mod.load()
+        except reg_mod.RegistryError as e:
+            raise HTTPException(status_code=500, detail=f"注册表有问题：{e}")
+    return _registry
+
+
+def get_supervisor(force: bool = False) -> Supervisor:
+    global _supervisor
+    if _supervisor is None or force:
+        _supervisor = Supervisor(get_registry(force=force))
+    return _supervisor
+
+
+@app.on_event("startup")
+async def _startup() -> None:
+    paths.ensure_dirs()
+    paths.load_env()        # 加载 data/.env（密钥的唯一存放处）
+    db.migrate()
+    try:
+        reg = get_registry(force=True)
+    except HTTPException as e:
+        print(f"[hub] ❌ {e.detail}")
+        return
+    print(f"[hub] ✅ 注册表加载成功：{len(reg.apps)} 个应用")
+    sup = get_supervisor(force=True)
+    n = sup.adopt_running()
+    if n:
+        print(f"[hub] 检测到 {n} 个已在运行的外部服务")
+
+
+@app.exception_handler(reg_mod.RegistryError)
+async def _registry_error_handler(request, exc: reg_mod.RegistryError):
+    return JSONResponse(status_code=500, content={"error": str(exc)})
+
+
+# ================================================================ 注册表
+
+@app.get("/api/registry")
+async def api_registry():
+    """注册表全量：应用清单 + 分组 + 分类定义。"""
+    reg = get_registry()
+    groups = reg.grouped()
+    # 给每组补上图标信息
+    icon_map = {}
+    for g in groups:
+        for a in g["apps"]:
+            icon_map[a["id"]] = icons.resolve(a["id"], a.get("icon", ""))
+    return {
+        "version": reg.version,
+        "source": str(reg.source_file),
+        "categories": [
+            {"id": c[0], "icon": c[1], "desc": c[2]} for c in reg_mod.CATEGORIES
+        ],
+        "groups": groups,
+        "apps": [a.to_dict() for a in reg.apps],
+        "icons": icon_map,
+        "banners": icons.banners(),
+        "warnings": reg.warnings,
+    }
+
+
+@app.post("/api/registry/validate")
+async def api_registry_validate():
+    """校验注册表（不重启服务）。"""
+    try:
+        reg = reg_mod.load()
+        return {"ok": True, "apps": len(reg.apps), "version": reg.version}
+    except reg_mod.RegistryError as e:
+        return {"ok": False, "error": str(e)}
+
+
+@app.post("/api/registry/reload")
+async def api_registry_reload():
+    """重新加载注册表（改完 yaml 后调用）。"""
+    try:
+        reg = get_registry(force=True)
+        get_supervisor(force=True)
+        db.log_event(f"注册表已重新加载（{len(reg.apps)} 个应用）", category="system")
+        return {"ok": True, "apps": len(reg.apps)}
+    except reg_mod.RegistryError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ================================================================ 状态
+
+@app.get("/api/status")
+async def api_status(with_log: bool = Query(False)):
+    """全部应用状态。
+
+    这里把注册表里的元信息（用途、说明、图标、分类）一并带上，
+    前端就不用再查一次注册表。
+    """
+    sup = get_supervisor()
+    reg = get_registry()
+    statuses = sup.status_all(with_log=with_log)
+    by_id = {s.id: s for s in statuses}
+
+    apps = []
+    for spec in reg.apps:
+        st = by_id.get(spec.id)
+        d = st.to_dict() if st else {
+            "id": spec.id, "name": spec.name, "state": "unknown", "kind": spec.kind,
+        }
+        # 补上注册表里的展示信息
+        d["purpose"] = spec.purpose
+        d["desc"] = spec.desc
+        d["icon"] = spec.icon
+        d["category"] = spec.category
+        d["url"] = spec.url
+        d["theme"] = spec.theme
+        d["dev_date"] = spec.dev_date
+        d["version"] = spec.version
+        apps.append(d)
+
+    running = sum(1 for s in statuses if s.state == "running")
+    return {
+        "apps": apps,
+        "summary": {
+            "total": len(reg.apps),
+            "running": running,
+            "stopped": sum(1 for s in statuses if s.state == "stopped"),
+            "failed": sum(1 for s in statuses if s.state == "failed"),
+            "degraded": sum(1 for s in statuses if s.state == "degraded"),
+        },
+    }
+
+
+@app.get("/api/status/{app_id}")
+async def api_status_one(app_id: str, with_log: bool = Query(True)):
+    reg = get_registry()
+    spec = reg.by_id(app_id)
+    if not spec:
+        raise HTTPException(status_code=404, detail=f"没有这个应用：{app_id}")
+    d = get_supervisor().status(spec, with_log=with_log).to_dict()
+    d["purpose"] = spec.purpose
+    d["desc"] = spec.desc
+    d["icon"] = spec.icon
+    d["category"] = spec.category
+    d["url"] = spec.url
+    return d
+
+
+@app.get("/api/log/{app_id}")
+async def api_log(app_id: str, lines: int = Query(100, ge=1, le=2000)):
+    """看某个应用的日志尾部。"""
+    return {"app_id": app_id, "log": get_supervisor().read_log(app_id, lines=lines)}
+
+
+# ================================================================ 启停
+
+@app.post("/api/apps/{app_id}/start")
+async def api_app_start(app_id: str, timeout: float = Body(30.0, embed=True)):
+    reg = get_registry()
+    spec = reg.by_id(app_id)
+    if not spec:
+        raise HTTPException(status_code=404, detail=f"没有这个应用：{app_id}")
+    st = get_supervisor().start(spec, timeout=timeout)
+    return st.to_dict()
+
+
+@app.post("/api/apps/{app_id}/stop")
+async def api_app_stop(app_id: str, force: bool = Body(False, embed=True)):
+    reg = get_registry()
+    spec = reg.by_id(app_id)
+    if not spec:
+        raise HTTPException(status_code=404, detail=f"没有这个应用：{app_id}")
+    st = get_supervisor().stop(spec, force_foreign=force)
+    return st.to_dict()
+
+
+@app.post("/api/apps/{app_id}/restart")
+async def api_app_restart(app_id: str, timeout: float = Body(30.0, embed=True),
+                          force: bool = Body(False, embed=True)):
+    reg = get_registry()
+    spec = reg.by_id(app_id)
+    if not spec:
+        raise HTTPException(status_code=404, detail=f"没有这个应用：{app_id}")
+    st = get_supervisor().restart(spec, timeout=timeout, force_foreign=force)
+    return st.to_dict()
+
+
+@app.post("/api/apps/{app_id}/repair")
+async def api_app_repair(app_id: str, timeout: float = Body(30.0, embed=True)):
+    """修复：把服务拉回正常状态（自愈）。
+
+    覆盖的故障：
+      · 端口没在听 → 启动
+      · 端口在听但 HTTP 不响应 → 停掉重起
+      · 端口被别的程序占着 → 清掉再起
+      · 一切正常 → 什么都不做
+    """
+    reg = get_registry()
+    spec = reg.by_id(app_id)
+    if not spec:
+        raise HTTPException(status_code=404, detail=f"没有这个应用：{app_id}")
+    st = get_supervisor().repair(spec, timeout=timeout)
+    st.log_tail = get_supervisor().read_log(app_id, lines=25)
+    return st.to_dict()
+
+
+@app.post("/api/apps/repair-all")
+async def api_apps_repair_all(timeout: float = Body(30.0, embed=True)):
+    """一键修复：所有服务并发自愈。"""
+    sts = get_supervisor().repair_all(timeout=timeout)
+    return {"apps": [s.to_dict() for s in sts]}
+
+
+@app.get("/api/apps/{app_id}/diagnose")
+async def api_app_diagnose(app_id: str):
+    """诊断：为什么这个服务起不来 / 不正常。
+
+    给出可执行的下一步，而不是一句「启动失败」。
+    """
+    reg = get_registry()
+    spec = reg.by_id(app_id)
+    if not spec:
+        raise HTTPException(status_code=404, detail=f"没有这个应用：{app_id}")
+    sup = get_supervisor()
+    st = sup.status(spec, with_log=True)
+    steps: list[str] = []
+    blockers: list[dict[str, Any]] = []
+
+    if spec.path and not Path(spec.path).exists():
+        steps.append(f"模块目录不存在：{spec.path}")
+    entry = spec.abs_entry
+    if entry is not None and not Path(entry).exists():
+        steps.append(f"入口文件不存在：{entry}")
+
+    if spec.port:
+        for p in pids_on_port(spec.port):
+            cmd = proc_cmdline(p)
+            ours = is_ours(p, spec)
+            blockers.append({
+                "pid": p, "ours": ours, "cmd": cmd[:120],
+                "action": ("可以直接停止" if ours else
+                           "不是本模块的进程，需要先手动关掉（或者用「修复」强制清理）"),
+            })
+
+    try:
+        cmd = sup._build_command(spec)
+    except Exception as e:       # noqa: BLE001
+        steps.append(f"启动命令构造失败：{e}")
+        cmd = []
+
+    return {
+        "app": st.to_dict(),
+        "command": cmd,
+        "entry": str(entry) if entry else "",
+        "port": spec.port,
+        "blockers": blockers,
+        "steps": steps,
+        "log_tail": sup.read_log(app_id, lines=25),
+    }
+
+
+@app.post("/api/apps/{app_id}/open")
+async def api_app_open(app_id: str):
+    """打开应用的地址（用系统默认浏览器）。"""
+    reg = get_registry()
+    spec = reg.by_id(app_id)
+    if not spec:
+        raise HTTPException(status_code=404, detail=f"没有这个应用：{app_id}")
+    if not spec.url:
+        raise HTTPException(status_code=400, detail=f"{spec.name} 没有配置打开地址")
+
+    import subprocess
+    url = spec.url
+    try:
+        if spec.kind == "native" and spec.entry:
+            target = str(spec.abs_entry)
+            subprocess.Popen(["open", target])
+        else:
+            subprocess.Popen(["open", url])
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"打不开：{e}")
+    return {"ok": True, "url": url}
+
+
+@app.post("/api/apps/start-all")
+async def api_start_all(timeout: float = Body(30.0, embed=True)):
+    """一键全启。只启 managed 的 service。"""
+    sup = get_supervisor()
+    sts = await asyncio.to_thread(sup.start_all, None, timeout)
+    return {"apps": [s.to_dict() for s in sts]}
+
+
+@app.post("/api/apps/stop-all")
+async def api_stop_all():
+    sup = get_supervisor()
+    sts = await asyncio.to_thread(sup.stop_all, None)
+    return {"apps": [s.to_dict() for s in sts]}
+
+
+# ================================================================ 移除 / 恢复
+
+@app.get("/api/apps/removed/list")
+async def api_removed_list():
+    """列出最近移除过的应用（可恢复的）。
+
+    **必须注册在 `GET /api/apps/{app_id}` 之前** —— FastAPI 按注册顺序匹配，
+    否则 `removed` 会被当成 app_id。
+    """
+    return {"removed": appmgr_mod.list_removed()}
+
+
+@app.get("/api/apps/{app_id}")
+async def api_app_detail(app_id: str):
+    """单个应用的详情（含移除所需的完整信息）。
+
+    前端点「移除」时先拿这个：应用名、磁盘路径、当前状态。
+    """
+    reg = get_registry()
+    spec = reg.by_id(app_id)
+    if not spec:
+        raise HTTPException(status_code=404, detail=f"没有这个应用：{app_id}")
+    st = get_supervisor().status(spec, with_log=False)
+    return {
+        "ok": True,
+        "app": spec.to_dict(),
+        "state": st.state,
+        "message": st.message,
+        "path": spec.path,
+        "path_exists": bool(spec.abs_path and spec.abs_path.exists()),
+        "managed": spec.managed,
+        "kind": spec.kind,
+    }
+
+
+async def _do_remove(app_id: str, purge: bool) -> dict[str, Any]:
+    """移除一个应用的公共逻辑：先停服务，再摘注册表，最后（可选）删磁盘。"""
+    reg = get_registry()
+    spec = reg.by_id(app_id)
+    if not spec:
+        raise HTTPException(status_code=404, detail=f"没有这个应用：{app_id}")
+
+    sup = get_supervisor()
+
+    # 1) 先停掉它（如果在工作台跑着）
+    stopped = False
+    stop_message = ""
+    try:
+        st = sup.status(spec, with_log=False)
+        if st.state == "running":
+            st2 = await asyncio.to_thread(sup.stop, spec)
+            stopped = st2.state != "running"
+            stop_message = st2.message or (f"{spec.name} 已停止" if stopped else "")
+        else:
+            stop_message = "本来就没在运行"
+    except Exception as e:            # 停不掉也不能卡住移除
+        stop_message = f"停止时出错（不影响移除）：{e}"
+
+    # 2) 从注册表摘掉
+    #    注意：appmgr 内部用的是**当前缓存的** Registry 对象（reg.remove() 会就地
+    #    改它），所以拿一个**独立的副本**去改，改完立刻强制重载 ——
+    #    万一写文件失败，缓存里也不会留下「以为删掉了其实没删」的脏状态。
+    try:
+        res = await asyncio.to_thread(
+            appmgr_mod.remove_app, app_id, reg=reg_mod.load(), purge=purge
+        )
+    except appmgr_mod.RemoveError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except reg_mod.RegistryError as e:
+        raise HTTPException(status_code=500, detail=f"注册表有问题：{e}")
+
+    res.stopped = stopped
+    res.stop_message = stop_message
+
+    # 3) 重新加载注册表 + supervisor
+    try:
+        new_reg = get_registry(force=True)
+        get_supervisor(force=True)
+    except HTTPException as e:
+        raise HTTPException(status_code=500, detail=f"移除后重新加载注册表失败：{e.detail}")
+
+    # 4) 记事件
+    detail = res.purge_message or res.summary()
+    db.log_event(
+        f"已从工作台移除「{spec.name}」",
+        level="warn" if purge else "info",
+        category="registry",
+        detail=detail,
+        app_id=app_id,
+    )
+
+    out = res.to_dict()
+    out["apps_total"] = len(new_reg.apps)
+    out["can_restore"] = bool(res.restorable)
+    return out
+
+
+@app.delete("/api/apps/{app_id}")
+async def api_app_delete(app_id: str, purge: bool = Query(False)):
+    """删除应用：默认只从注册表移除，磁盘文件保留。
+
+    ``?purge=true`` 才会真删磁盘文件（前端要做二次确认）。
+    """
+    return await _do_remove(app_id, purge)
+
+
+@app.post("/api/apps/{app_id}/remove")
+async def api_app_remove(app_id: str, purge: bool = Query(False)):
+    """移除应用（语义更清楚的别名，和 DELETE 等价）。"""
+    return await _do_remove(app_id, purge)
+
+
+@app.post("/api/apps/{app_id}/restore")
+async def api_app_restore(app_id: str):
+    """撤销移除：把应用放回注册表。"""
+    reg = get_registry()
+    try:
+        out = await asyncio.to_thread(
+            appmgr_mod.restore_app, app_id, reg=reg_mod.load()
+        )
+    except appmgr_mod.RemoveError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except reg_mod.RegistryError as e:
+        raise HTTPException(status_code=500, detail=f"注册表有问题：{e}")
+
+    try:
+        new_reg = get_registry(force=True)
+        get_supervisor(force=True)
+    except HTTPException as e:
+        raise HTTPException(status_code=500, detail=f"恢复后重新加载注册表失败：{e.detail}")
+
+    db.log_event(
+        f"已把「{out.get('name')}」放回工作台",
+        category="registry", app_id=app_id,
+    )
+    out["apps_total"] = len(new_reg.apps)
+    return out
+
+
+# ================================================================ AI
+
+@app.get("/api/ai/config")
+async def api_ai_config():
+    ai_mod.ai.refresh()
+    cfg = ai_mod.ai.config()
+    return {
+        "config": cfg,
+        "route": cfg.get("route", "local"),
+        "providers": cfg.get("providers", []),
+        "types": ai_mod.PROVIDER_TYPE_TEXT,
+        "fields": {k: {"label": v[0], "required": v[1]}
+                   for k, v in ai_mod.PROVIDER_FIELDS.items()},
+    }
+
+
+@app.put("/api/ai/config")
+async def api_ai_config_set(cfg: dict[str, Any] = Body(...)):
+    """整份替换配置。"""
+    try:
+        ai_mod.ai.set_config(cfg)
+    except ai_mod.AIError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "config": ai_mod.ai.config()}
+
+
+@app.post("/api/ai/providers")
+async def api_ai_add_provider(cfg: dict[str, Any] = Body(...)):
+    """新增一个 AI 引擎。"""
+    try:
+        item = ai_mod.ai.add_provider(cfg)
+    except ai_mod.AIError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "provider": item, "config": ai_mod.ai.config()}
+
+
+@app.patch("/api/ai/providers/{provider_id}")
+async def api_ai_update_provider(provider_id: str,
+                                  patch: dict[str, Any] = Body(...)):
+    """修改一个 AI 引擎。"""
+    try:
+        item = ai_mod.ai.update_provider(provider_id, patch)
+    except ai_mod.AIError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "provider": item, "config": ai_mod.ai.config()}
+
+
+@app.delete("/api/ai/providers/{provider_id}")
+async def api_ai_delete_provider(provider_id: str):
+    """删除一个 AI 引擎。"""
+    try:
+        ai_mod.ai.remove_provider(provider_id)
+    except ai_mod.AIError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "config": ai_mod.ai.config()}
+
+
+@app.post("/api/ai/providers/{provider_id}/route")
+async def api_ai_set_route(provider_id: str):
+    """设为默认引擎。"""
+    try:
+        ai_mod.ai.set_route(provider_id)
+    except ai_mod.AIError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "config": ai_mod.ai.config()}
+
+
+@app.post("/api/ai/providers/{provider_id}/model")
+async def api_ai_set_model(provider_id: str, model: str = Body(..., embed=True)):
+    """选默认大模型。"""
+    try:
+        ai_mod.ai.set_default_model(provider_id, model)
+    except ai_mod.AIError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "config": ai_mod.ai.config()}
+
+
+@app.get("/api/ai/health")
+async def api_ai_health():
+    ai_mod.ai.refresh()
+    return {"providers": await ai_mod.ai.health()}
+
+
+@app.post("/api/ai/chat")
+async def api_ai_chat(
+    messages: list[dict[str, Any]] = Body(...),
+    temperature: float = Body(0.7),
+    max_tokens: int | None = Body(None),
+    provider_id: str | None = Body(None),
+    model: str | None = Body(None),
+):
+    """通用对话。模块就是调这个。
+
+    ★ 新增（向后兼容）：消息里可以带 ``images``，支持视觉输入。
+    老调用方传 ``{"role", "content"}`` 的行为完全不变。
+
+        {"messages": [{"role": "user", "content": "这是什么植物？",
+                       "images": [{"data": "<base64>",
+                                   "media_type": "image/jpeg"}]}]}
+
+    也可以给 ``url``（http/https）代替 base64。引擎不支持看图时会走
+    原有的降级链，最终返回 ``degraded=true`` 或 502。
+    """
+    msgs: list[Any] = []
+    for m in messages:
+        imgs = [i for i in (m.get("images") or []) if isinstance(i, dict)]
+        if imgs:
+            msgs.append(ai_mod.ChatMessage.with_images(
+                str(m.get("role", "user")), str(m.get("content", "")), imgs))
+        else:
+            msgs.append(ai_mod.ChatMessage(
+                str(m.get("role", "user")), str(m.get("content", ""))))
+    try:
+        res = await ai_mod.ai.chat(
+            msgs,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            provider_id=provider_id,
+            model=model,
+        )
+        return res.to_dict()
+    except ai_mod.AIError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/ai/models/{provider_id}")
+async def api_ai_models(provider_id: str):
+    """列某引擎可用的模型。"""
+    try:
+        return {"models": await ai_mod.ai.list_models(provider_id)}
+    except ai_mod.AIError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+# ================================================================
+# ★ 流式对话（SSE）
+# ================================================================
+#
+# 协议：text/event-stream，每行 `data: {json}`
+#   {"type":"delta","text":"增量文字"}
+#   {"type":"done","provider":"...","model":"...","latency_ms":123}
+#   {"type":"error","message":"人话错误"}
+#
+# ★ 为什么用 SSE 而不是裸 chunked JSON：
+#   浏览器原生 `EventSource` 只支持 GET，所以用 fetch + ReadableStream
+#   读 SSE 行（前端 v5-ai.js 就是这么做的）。用 SSE 的好处是
+#   **断线重连时 Last-Event-ID 能续传**，而且格式自解释、好调试。
+
+def _sse_line(payload: dict[str, Any]) -> str:
+    """把一条事件序列化��� SSE 行。"""
+    return "data: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
+
+
+@app.post("/api/chat/stream")
+async def api_chat_stream(
+    message: str = Body("", embed=True),
+    messages: list[dict[str, Any]] | None = Body(None, embed=True),
+    temperature: float = Body(0.7, embed=True),
+    max_tokens: int | None = Body(None, embed=True),
+    provider_id: str | None = Body(None, embed=True),
+    model: str | None = Body(None, embed=True),
+    with_profile: bool = Body(True, embed=True),
+):
+    """★ 流式对话。前端用 ``fetch`` + ``ReadableStream`` 读。
+
+    请求体二选一：
+      - ``{"message": "你好"}``                       （单轮，最常用）
+      - ``{"messages": [{"role":"user","content":"..."}]}``  （多轮）
+
+    ``with_profile=true`` 会自动注入「我的档案」到 system prompt。
+    """
+    # 组装消息
+    msgs: list[dict[str, Any]] = []
+    if messages:
+        for m in messages:
+            if isinstance(m, dict):
+                imgs = [i for i in (m.get("images") or []) if isinstance(i, dict)]
+                item: dict[str, Any] = {
+                    "role": str(m.get("role") or "user"),
+                    "content": str(m.get("content") or ""),
+                }
+                if imgs:
+                    item["images"] = imgs
+                msgs.append(item)
+    text = str(message or "").strip()
+    if text:
+        msgs.append({"role": "user", "content": text})
+    if not msgs:
+        raise HTTPException(status_code=400, detail="消息不能为空")
+
+    t0 = time.perf_counter()
+
+    async def gen():
+        """SSE 生成器。错误也要以 SSE 形式发出去（HTTP 状态码已经发出去了）。"""
+        try:
+            if with_profile:
+                it = ai_svc.stream_with_profile(
+                    msgs,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    provider_id=provider_id,
+                    model=model,
+                )
+            else:
+                it = ai_svc.stream(
+                    msgs,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    provider_id=provider_id,
+                    model=model,
+                )
+            async for piece in it:
+                if piece:
+                    yield _sse_line({"type": "delta", "text": piece})
+            yield _sse_line({
+                "type": "done",
+                "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+            })
+        except ai_svc.AIServiceError as e:
+            yield _sse_line({"type": "error", "message": str(e)})
+        except Exception as e:      # noqa: BLE001
+            yield _sse_line({"type": "error",
+                             "message": f"AI 调用失败：{type(e).__name__}: {e}"})
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",   # ★ 关掉 nginx 缓冲，否则流会被攒住
+        },
+    )
+
+
+# ================================================================
+# ★ 个人档案（全局唯一，各模块共享）
+# ================================================================
+
+@app.get("/api/profile")
+async def api_profile_get(profile_id: int = Query(profile_mod.DEFAULT_PROFILE_ID)):
+    """当前档案（含记忆条数统计）。"""
+    return profile_mod.profile_summary(profile_id)
+
+
+@app.put("/api/profile")
+async def api_profile_put(
+    data: dict[str, Any] = Body(...),
+    profile_id: int = Query(profile_mod.DEFAULT_PROFILE_ID),
+):
+    """保存档案。只写传了的字段 —— 前端表单可能只提交部分内容。"""
+    try:
+        p = profile_mod.save_profile(data, profile_id)
+    except Exception as e:      # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(e))
+    # 档案变了 → 上下文缓存要失效（否则 AI 还在用旧档案）
+    try:
+        from . import profile_context
+        profile_context.invalidate_cache()
+    except Exception:      # noqa: BLE001
+        pass
+    return {"ok": True, "profile": p}
+
+
+@app.get("/api/profile/memories")
+async def api_profile_memories(
+    profile_id: int = Query(profile_mod.DEFAULT_PROFILE_ID),
+    domain: str = Query(""),
+):
+    """记忆列表。domain 为空列全部。"""
+    items = profile_mod.list_memories(profile_id=profile_id, domain=domain)
+    return {"items": items, "domains": list(profile_mod.MEMORY_DOMAINS)}
+
+
+@app.post("/api/profile/memories")
+async def api_profile_add_memory(
+    data: dict[str, Any] = Body(...),
+    profile_id: int = Query(profile_mod.DEFAULT_PROFILE_ID),
+):
+    """加一条记忆。"""
+    try:
+        item = profile_mod.add_memory(
+            str(data.get("content") or ""),
+            domain=str(data.get("domain") or "general"),
+            source=str(data.get("source") or "用户手填"),
+            confidence=data.get("confidence") or 1.0,
+            profile_id=profile_id,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    try:
+        from . import profile_context
+        profile_context.invalidate_cache()
+    except Exception:      # noqa: BLE001
+        pass
+    return {"ok": True, "item": item}
+
+
+@app.delete("/api/profile/memories/{memory_id}")
+async def api_profile_del_memory(
+    memory_id: int,
+    profile_id: int = Query(profile_mod.DEFAULT_PROFILE_ID),
+):
+    """删一条记忆。"""
+    ok = profile_mod.delete_memory(memory_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="找不到这条记忆")
+    try:
+        from . import profile_context
+        profile_context.invalidate_cache()
+    except Exception:      # noqa: BLE001
+        pass
+    return {"ok": True}
+
+
+@app.get("/api/ai/runtime")
+async def api_ai_runtime(purpose: str | None = Query(None)):
+    """**给各模块用的统一模型配置**。
+
+    模块不要自己写死模型地址和密钥，一律来这里取：
+
+        GET http://127.0.0.1:8900/api/ai/runtime
+
+    返回按用途分好的引擎：
+      - ``local``  快速筛选 / 盘中推演 / 离线可用
+      - ``cloud``  深度研报 / 复杂推演
+
+    密钥**不会**出现在返回里（只给环境变量名和「是否已就绪」）。
+    模块要发请求时，走 ``POST /api/ai/chat``，由工作台代发。
+    """
+    cfg = ai_mod.get_config()
+    route = cfg.get("route") or "local"
+    providers = cfg.get("providers") or []
+
+    by_id = {p.get("id"): p for p in providers}
+    health = {h["id"]: h for h in await ai_mod.ai.health()}
+
+    def pack(pid: str | None, role: str, purpose_text: str) -> dict[str, Any]:
+        if not pid or pid not in by_id:
+            return {"available": False, "configured": False,
+                    "role": role, "purpose": purpose_text}
+        p = by_id[pid]
+        h = health.get(pid, {})
+        return {
+            "id": pid,
+            "role": role,
+            "label": p.get("label") or pid,
+            "type": p.get("type"),
+            "base_url": p.get("base_url"),
+            "model": p.get("model"),
+            "purpose": purpose_text,
+            "available": bool(h.get("healthy")),
+            "configured": True,
+            "message": h.get("message"),
+            # 密钥只给「变量名」和「是否就绪」，绝不给明文
+            "api_key_env": p.get("api_key_env"),
+            "has_key": bool(h.get("has_key")),
+            "timeout": p.get("timeout", 120),
+        }
+
+    # DSH 的模型总表是**一条优先级链**（主力 → 备用1 → 备用2 …），
+    # 不分 local/cloud。槽位按链上的位置分：
+    #   primary = 链首（主力）
+    #   local   = 本机端点（base_url 是 127.0.0.1/localhost）
+    #   cloud   = 链上第一个云端端点
+    chain = sorted(providers, key=lambda p: p.get("priority", 99))
+    primary = chain[0] if chain else None
+
+    def is_local(p: dict) -> bool:
+        u = str(p.get("base_url") or "").lower()
+        return "127.0.0.1" in u or "localhost" in u or "0.0.0.0" in u
+
+    local_p = next((p for p in chain if is_local(p)), None)
+    cloud_p = next((p for p in chain if not is_local(p) and p.get("id") != primary), None)
+
+    result = {
+        "route": route,
+        "primary": pack(primary.get("id") if primary else None,
+                        "primary", "主力引擎（链首）"),
+        "local": pack(local_p.get("id") if local_p else None,
+                      "local", "本机端点 · 离线可用"),
+        "cloud": pack(cloud_p.get("id") if cloud_p else None,
+                      "cloud", "云端引擎 · 深度研报"),
+        "engines": [
+            {"id": p.get("id"), "label": p.get("label") or p.get("id"),
+             "type": p.get("type"), "model": p.get("model"),
+             "base_url": p.get("base_url"),
+             "available": bool(health.get(p.get("id"), {}).get("healthy")),
+             "is_route": p.get("id") == route,
+             "priority": p.get("priority", 99)}
+            for p in chain
+        ],
+        # 模块该调用的地址
+        "chat_endpoint": "/api/ai/chat",
+        "hint": "模块请用 POST /api/ai/chat，不要自己连模型端点",
+    }
+    if purpose:
+        result["purpose"] = purpose
+    return result
+
+
+@app.post("/api/apps/{app_id}/launch")
+async def api_app_launch(app_id: str, timeout: float = Body(40.0, embed=True)):
+    """启动（如果没跑）并返回可以内嵌显示的地址。
+
+    前端拿这个地址塞进 iframe 的「服务舞台」。
+    """
+    reg = get_registry()
+    spec = reg.by_id(app_id)
+    if not spec:
+        raise HTTPException(status_code=404, detail=f"没有这个应用：{app_id}")
+
+    sup = get_supervisor()
+
+    # 已经在跑就直接用
+    st = sup.status(spec)
+    if st.state != "running" and spec.kind == "service" and spec.managed:
+        st = sup.start(spec, timeout=timeout)
+
+    if not spec.url:
+        raise HTTPException(status_code=400, detail=f"{spec.name} 没有可嵌入的地址")
+
+    return {
+        "ok": st.state == "running",
+        "id": spec.id,
+        "name": spec.name,
+        "url": spec.url,
+        "state": st.state,
+        "message": st.message,
+    }
+
+
+# ================================================================ 备份
+
+@app.get("/api/backup/list")
+async def api_backup_list():
+    return {"backups": backup_mod.list_backups()}
+
+
+@app.post("/api/backup/create")
+async def api_backup_create(
+    note: str = Body("", embed=True),
+    include_modules: bool = Body(True, embed=True),
+    include_db: bool = Body(True, embed=True),
+):
+    try:
+        return await asyncio.to_thread(
+            backup_mod.create_backup, note, include_modules, include_db
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"备份失败：{e}")
+
+
+@app.get("/api/backup/{filename}")
+async def api_backup_inspect(filename: str):
+    try:
+        return backup_mod.inspect_backup(filename)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/backup/{filename}/restore")
+async def api_backup_restore(filename: str):
+    try:
+        return await asyncio.to_thread(backup_mod.restore_backup, filename)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"还原失败：{e}")
+
+
+@app.delete("/api/backup/{filename}")
+async def api_backup_delete(filename: str):
+    try:
+        return backup_mod.delete_backup(filename)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# ================================================================ 图标
+
+if (paths.ROOT / "assets" / "icons" / "cut").exists():
+    # 透明背景的精修图标放在 cut/，但 URL 仍是 /icons/<name>.png
+    app.mount("/icons", StaticFiles(directory=str(paths.ROOT / "assets" / "icons" / "cut")),
+              name="icons")
+elif (paths.ROOT / "assets" / "icons").exists():
+    app.mount("/icons", StaticFiles(directory=str(paths.ROOT / "assets" / "icons")),
+              name="icons")
+
+if (paths.ROOT / "assets" / "banners").exists():
+    app.mount("/banners", StaticFiles(directory=str(paths.ROOT / "assets" / "banners")),
+              name="banners")
+
+
+@app.get("/api/icons")
+async def api_icons():
+    """列出本地图标文件。"""
+    return {"icons": icons.scan()}
+
+
+@app.post("/api/icons/refresh")
+async def api_icons_refresh():
+    """清图标缓存（生成新图后调用）。"""
+    icons.clear_cache()
+    return {"ok": True}
+
+
+# ================================================================ 设置
+
+@app.get("/api/settings/schema")
+async def api_settings_schema():
+    """设置项定义（前端据此渲染表单）。"""
+    return {
+        "schema": settings_mod.schema(),
+        "values": settings_mod.all_settings(),
+        "paths": settings_mod.path_infos(),
+        "system": settings_mod.system_info(),
+        "disk": settings_mod.disk_usage(),
+    }
+
+
+@app.put("/api/settings")
+async def api_settings_set(s: dict[str, Any] = Body(...)):
+    """设置单值（带校验）。"""
+    ok, err = settings_mod.validate(s.get("key", ""), s.get("value"))
+    if not ok:
+        raise HTTPException(status_code=400, detail=err)
+    settings_mod.set_value(s["key"], s["value"])
+    return {"ok": True, "key": s["key"], "value": s["value"]}
+
+
+@app.get("/api/paths")
+async def api_paths():
+    """资料位置。"""
+    return {"paths": settings_mod.path_infos()}
+
+
+@app.put("/api/paths")
+async def api_paths_set(key: str = Body(...), value: str = Body(...)):
+    """改资料位置。"""
+    ok, err = settings_mod.set_path(key, value)
+    if not ok:
+        raise HTTPException(status_code=400, detail=err)
+    return {"ok": True, "key": key, "value": value,
+            "paths": settings_mod.path_infos()}
+
+
+@app.post("/api/paths/open")
+async def api_paths_open(path: str = Body(..., embed=True)):
+    """在访达里打开。"""
+    ok, err = settings_mod.open_path(path)
+    if not ok:
+        raise HTTPException(status_code=400, detail=err)
+    return {"ok": True}
+
+
+@app.post("/api/paths/reveal")
+async def api_paths_reveal(path: str = Body(..., embed=True)):
+    """在访达里定位。"""
+    ok, err = settings_mod.reveal_path(path)
+    if not ok:
+        raise HTTPException(status_code=400, detail=err)
+    return {"ok": True}
+
+
+# ================================================================ 事件 / 设置
+
+@app.get("/api/events")
+async def api_events(limit: int = Query(50, ge=1, le=500), app_id: str | None = None):
+    return {"events": db.recent_events(limit=limit, app_id=app_id)}
+
+
+@app.get("/api/settings")
+async def api_settings_get():
+    return {"settings": db.all_settings()}
+
+
+@app.put("/api/settings")
+async def api_settings_set(s: dict[str, Any] = Body(...)):
+    for k, v in s.items():
+        db.set_setting(k, v)
+    return {"ok": True}
+
+
+@app.get("/api/health")
+async def api_health():
+    return {"ok": True, "service": "贾虎 AI 工作台", "version": app.version}
+
+
+# ================================================================ 静态前端
+
+if paths.WEB_DIR.exists():
+    # /static 指向 web/static 目录本身（modifier.html / steam.html 等独立页面）
+    _static_dir = paths.WEB_DIR / "static"
+    if _static_dir.exists():
+        app.mount("/static", StaticFiles(directory=str(_static_dir)), name="static")
+    # /assets 指向 web 目录（style.css / app.js / particles.js / index.html）
+    app.mount("/assets", StaticFiles(directory=str(paths.WEB_DIR)), name="assets")
+
+
+@app.get("/")
+async def index():
+    f = paths.WEB_DIR / "index.html"
+    if not f.exists():
+        return JSONResponse({"error": "前端文件缺失"}, status_code=500)
+    return FileResponse(str(f))

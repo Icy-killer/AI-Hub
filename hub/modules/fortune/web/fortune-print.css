@@ -1,0 +1,122 @@
+/* ================================================================
+   玄学命理 · 打印样式（独立文件）
+   ------------------------------------------------------------
+   ★ 2026-12-04：八字/命盘这类内容用户经常要**打印或存 PDF**
+     （给长辈看、给医生看、存档），原来的深色拟物打印出来是一片黑。
+     → 本文件把打印态收敛成「黑字白底、去掉所有装饰、展开折叠、
+       图表不跨页断开」。
+
+   ★ 不进主样式链（screen 加载会浪费带宽）——
+     做法：在 fortune.css 里用 @media print 引用，或直接
+     在页面 <link> 上加 media="print"。
+     本文件先落地，内容自洽；主样式表里已有一份 @media print 兜底，
+     两份不冲突（兜底版保证「忘了引这个文件」也能打印得不难看）。
+
+   用法（在 page() 的 <head> 里加一行）：
+     <link rel="stylesheet" href="/fortune-print.css?v=1" media="print">
+   ================================================================ */
+
+@page{
+  size: A4 portrait;
+  margin: 14mm 12mm 16mm;
+}
+
+@media print{
+  /* ---- 1. 关掉所有装饰与交互件 ---- */
+  .v5-backdrop, .v5-grid, .v5-vignette, .v5-glow,
+  .seal, .tabs, .chips, .v5-theme-btn, [data-v5-atmos-btn],
+  [data-fortune-progress], .fortune-skeleton,
+  .empty-actions, .formbox.editbar, .fortune-version,
+  button, .fc-actions, .fc-ask, .fc-samples{
+    display: none !important;
+  }
+
+  /* ---- 2. 底色：纯白 ---- */
+  html, body{
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 11pt;
+    line-height: 1.6;
+  }
+  body.v5-on{ background: #fff !important; }
+
+  /* ---- 3. 卡片：白底 + 极细灰边，无阴影、无圆角 ---- */
+  .glass, .card, .hero, .note, .interp, .dimcard, .cardpos,
+  .kpi, .wx-ss, .pillar{
+    background: #fff !important;
+    box-shadow: none !important;
+    border: 1px solid #c8ccd0 !important;
+    border-radius: 0 !important;
+    break-inside: avoid;
+  }
+  .hero{ border-left: 3px solid #C5432F !important; }
+
+  /* ---- 4. 文字：全黑（次要信息用灰阶，不用彩色，避免打印发灰） ---- */
+  h1, h2, h3, h4, .verdict, .big, .fate-grade, .big-quote,
+  .kpi .v, .dimrow .sc, .dimrow .nm, .card-h h2, .card-h h3{
+    color: #000 !important;
+  }
+  .sub, .tag, .tiny, .muted, .hint, .eyebrow, .chart-title,
+  .kpi .k, .dimcard .rank, .dimcard .why, .chart-legend, .chart-note{
+    color: #444 !important;
+  }
+  .verdict-sub, .fate-line, .interp .body, .pm, .why, .tip{
+    color: #1a1a1a !important;
+  }
+  /* 朱砂强调在纸上保留（品牌识别），但改成**可打印的深朱砂** */
+  .ac, .verdict em, .interp-sub, .note h4, .section-h .tag b,
+  .cardpos .ph, .fate-grade, .pillar .gz .g{
+    color: #8C2A21 !important;
+  }
+  .pill, .tag{
+    border: 1px solid #b8bcc0 !important;
+    background: #fff !important;
+    color: #333 !important;
+  }
+
+  /* ---- 5. 层级在纸上靠字号 + 细底线，不再靠颜色 ---- */
+  .section-h{
+    border-bottom: 1.5pt solid #333 !important;
+    padding-bottom: 4pt !important;
+    margin-top: 16pt !important;
+    break-after: avoid;
+  }
+  .section-h::before{ background: #C5432F !important; }
+  .section-h h2{ font-size: 13pt !important; }
+  .card-h{ border-bottom: .5pt solid #999 !important; break-after: avoid; }
+  .card-h h2, .card-h h3{ font-size: 11pt !important; }
+
+  /* ---- 6. 表格：黑白表头，细横线，表头不跨页 ---- */
+  th{
+    background: #eee !important;
+    color: #000 !important;
+    border-bottom: 1pt solid #666 !important;
+  }
+  th, td{ border-bottom: .5pt solid #bbb !important; }
+  tr{ break-inside: avoid; }
+  thead{ display: table-header-group; }
+
+  /* ---- 7. 图表：SVG 保留（矢量清晰），但不跨页断开 ---- */
+  .chart, .chart-plot, .chart-wrap{ break-inside: avoid; max-height: 150mm; }
+  .chart text{ fill: #000 !important; }
+
+  /* ---- 8. 折叠表单：打印时全部展开 ---- */
+  details.formbox > .body{ display: block !important; }
+  details.formbox > summary::after{ content: none !important; }
+  details.formbox > summary{ font-size: 11pt !important; }
+
+  /* ---- 9. 链接：打印出 URL ---- */
+  a{ color: #000 !important; text-decoration: underline; }
+  a[href^="http"]::after{ content: " (" attr(href) ")"; font-size: 8pt; color: #666; }
+
+  /* ---- 10. 网格：打印时尽量两栏，别太窄 ---- */
+  .grid.cols4, .grid.cols6{ grid-template-columns: repeat(2, 1fr) !important; }
+  .grid.cols3{ grid-template-columns: repeat(2, 1fr) !important; }
+  .wx-split{ grid-template-columns: 1fr 1fr !important; }
+  .dims-layout{ grid-template-columns: 1fr !important; }
+
+  /* ---- 11. 宽度：去掉固定像素宽度，让它跟着纸张走 ---- */
+  .wrap{ max-width: none !important; padding: 0 !important; }
+  .tbl-wrap{ overflow: visible !important; }
+  .tbl-wrap > table{ min-width: 0 !important; }
+}
