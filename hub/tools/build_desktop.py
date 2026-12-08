@@ -224,6 +224,14 @@ def stage_payload(with_data: bool, slim: bool = False) -> Path:
         n3, b3 = copy_tree(ROOT / "assets", app / "assets")
         print(f"    {n3} 个文件 · {_human(b3)}")
 
+        # ★ ★ ★ **排除本地大模型**（★ ★ 用户明确：★ ★ 「本地生图和生视频的模型
+        # ★ ★ ★ 可以不用打包进去」★★★ ★）
+        # ★ ★ whisper 权重（★ 4.7GB 已被大文件规则拦掉，★ ★ 这里再排掉空壳目录）★★
+        models_dir = app / "assets" / "models"
+        if models_dir.exists():
+            shutil.rmtree(models_dir, ignore_errors=True)
+            print("    ★ 已排除 assets/models（★ 本地模型走用户自备目录）")
+
     if with_data:
         print("  ★ 拷贝 data/（★ 含历史数据）…")
         n4, b4 = copy_tree(ROOT / "data", app / "data")
@@ -231,6 +239,22 @@ def stage_payload(with_data: bool, slim: bool = False) -> Path:
 
     print("  ★ 导出模型 / API 配置 …")
     export_config(app)
+
+    # ★ ★ 注入 API key（★ ★ ★ 用户要求「key 要写进去」★★★ ★）
+    # ★ ★ key 从本机密钥文件读，★ ★ 只进安装包，★ ★ **不进 git** ★ ★
+    try:
+        from inject_api_keys import inject as inject_keys
+        r = inject_keys()
+        if r.get("ok"):
+            n = len(r.get("injected") or [])
+            print(f"  ★ API key 已注入 {n} 个 provider"
+                  f"{'：' + ', '.join(r['injected']) if n else ''}")
+            if not n:
+                print("    ★ 未找到本机 key 文件，★ 用户可在「设置 → AI 引擎」里填")
+        else:
+            print(f"    ★ key 注入跳过：{r.get('error')}")
+    except Exception as e:      # noqa: BLE001
+        print(f"    ★ key 注入异常：{e}")
 
     # ★ ★ 字体许可说明 + 精简模式
     try:
@@ -244,16 +268,24 @@ def stage_payload(with_data: bool, slim: bool = False) -> Path:
     # ★ ★ 写一个「首次运行」说明
     (app / "首次运行说明.md").write_text(
         "# 贾虎 AI 工作台 · 安装后\n\n"
-        "## 一、配置 API Key\n\n"
-        "安装包里的 `config/required_env.txt` 列出了需要的环境变量。\n"
-        "在终端里设置（macOS 写入 ~/.zshrc，Windows 写入系统环境变量）：\n\n"
-        "```bash\nexport MINIMAX_CN_API_KEY=你的key\n```\n\n"
-        "或者启动后在工作台「设置 → AI 引擎」里直接填。\n\n"
-        "## 二、模型文件\n\n"
-        "大模型权重**没有**放进安装包（几十 GB）。\n"
-        "请在「设置 → 资料位置」里把模型目录指向本机的 ComfyUI 目录。\n\n"
-        "## 三、启动\n\n"
-        "双击应用即可。首次启动会自动拉起后端与各模块服务。\n",
+        "## 一、AI 引擎（★ 已配好）\n\n"
+        "安装包已经内置了在线模型（MiniMax）的 API Key，★ ★ **开箱即用**。\n"
+        "如果要用别的 provider，去工作台「设置 → AI 引擎」里加。\n\n"
+        "## 二、本地模型（★ 需要自己指定目录）\n\n"
+        "**生图、生视频的大模型没有放进安装包**（★ ★ FLUX 等权重几十 GB，★ ★ "
+        "打包后没法用）。\n\n"
+        "把「设置 → 资料位置 → 模型目录」指向你本机的 ComfyUI 目录即可，★ ★ 例如：\n\n"
+        "```\n"
+        "/Users/你的用户名/Documents/AI use/Mod/comfyui\n"
+        "```\n\n"
+        "没有 ComfyUI 的话，★ ★ 在线功能不受影响，★ ★ 只有生图生视频用不了。\n\n"
+        "## 三、数据存在哪\n\n"
+        "- macOS：`~/Library/Application Support/AI-Hub/`\n"
+        "- Windows：`%APPDATA%\\AI-Hub\\`\n\n"
+        "数据库、产出、日志都在这里。★ ★ **卸载应用不会删它**，★ ★ "
+        "想彻底清空用「设置 → 清空历史」。\n\n"
+        "## 四、启动\n\n"
+        "双击应用即可。首次启动会自动拉起后端。\n",
         encoding="utf-8")
     return app
 

@@ -208,7 +208,17 @@ class Provider:
         val = os.environ.get(self.api_key_env)
         if val:
             return val.strip()
-        # 兜底：~/.clawpilot/<name> 这类密钥文件
+        # 兜底 1：<数据目录>/keys/<ENV_NAME>（★ ★ 桌面版安装后由 _pyi_entry 写入）★★
+        try:
+            from hub import paths as _paths
+            kd = Path(_paths.DATA_DIR).parent / "keys" / self.api_key_env
+            if kd.exists():
+                t = kd.read_text(encoding="utf-8").strip()
+                if t:
+                    return t
+        except Exception:      # noqa: BLE001
+            pass
+        # 兜底 2：~/.clawpilot/<name> 这类密钥文件
         name = self.api_key_env.split("_")[-1].lower()
         for p in (Path.home() / ".clawpilot" / name,
                   Path.home() / ".clawpilot" / f"{name}_api_key"):

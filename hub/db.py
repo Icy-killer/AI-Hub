@@ -214,7 +214,11 @@ def migrate(verbose: bool = True) -> list[str]:
 
 def get_setting(key: str, default: Any = None) -> Any:
     import json
-    r = query_one("SELECT value FROM hub_settings WHERE key=?", (key,))
+    try:
+        r = query_one("SELECT value FROM hub_settings WHERE key=?", (key,))
+    except Exception:
+        # ★ 表还没建（★ ★ 桌面版首次启动时，★ ★ 导入配置的时机可能早于建表）★★
+        return default
     if r is None:
         return default
     try:

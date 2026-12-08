@@ -12,6 +12,13 @@
 //   · 首次启动时若端口被占，★ ★ 先探测健康接口，★ ★ 能连就复用
 //   · ★ ★ **数据目录在用户目录**（★ ★ 安装包只读，★ ★ 不能写自己的安装目录）★★
 
+// ★ ★ ★ Electron 的 utility / renderer 子进程**也会加载主进程脚本** ★ ★ ★
+// ★ ★ 必须提前退出，★ ★ 否则每个 helper 都会去拉后端（★ ★ 端口冲突、★ ★ 进程混乱）★★
+// ★ ★ 判据：★ ★ ``process.type`` ★ ★ —— 主进程是 ``browser``，★ ★ helper 是 ``utility`` / ``renderer`` ★ ★
+if (process.type !== 'browser') {
+  process.exit(0);
+}
+
 const { app, BrowserWindow, shell, dialog } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -19,7 +26,11 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 
-const HUB_PORT = 8900;
+// ★ ★ ★ 打包版用**自己的端口**（★ ★ 8901）★★★ ★
+// ★ ★ 为什么要分开：★ ★ 开发时 8900 跑着开发版 hub，★ ★ 打包版若也用 8900，
+// ★ ★ ★ 两个 hub 抢同一个端口，★ ★ ★ 前端轮询会来回串，★ ★ ★ 表现为「频繁闪动」★★★ ★
+// ★ ★ 8901 是给**安装版**用的，★ ★ 跟开发环境完全隔离 ★ ★
+const HUB_PORT = Number(process.env.AIHUB_PORT || 8901);
 const HUB_URL = `http://127.0.0.1:${HUB_PORT}/`;
 const LOG = path.join(os.tmpdir(), 'aihub-electron.log');
 
@@ -65,15 +76,63 @@ function probeHub(timeoutMs = 1200) {
   });
 }
 
+// ── 用户数据目录 ─────────────────────────────────────────────
+function userDataDir() {
+  if (process.platform === 'darwin') {
+    return path.join(os.homedir(), 'Library', 'Application Support', 'AI-Hub');
+  }
+  if (process.platform === 'win32') {
+    return path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'AI-Hub');
+  }
+  return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'AI-Hub');
+}
+
+// ── ★ ★ 装载 API key（★ ★ 首次启动时从安装包带过来）★★ ──
+function loadApiKeys(resRoot) {
+  // ★ ★ key 文件在 ``backend/config/keys/<ENV_NAME>`` ★ ★
+  const keyDir = path.join(resRoot, 'backend', 'config', 'keys');
+  let loaded = 0;
+  try {
+    if (!fs.existsSync(keyDir)) return loaded;
+    for (const f of fs.readdirSync(keyDir)) {
+      const val = fs.readFileSync(path.join(keyDir, f), 'utf8').trim();
+      if (!val) continue;
+      // ★ ★ 设进进程环境变量，★ ★ 后端 ``api_key_env`` 就读得到 ★ ★
+      process.env[f] = val;
+      loaded++;
+      log('[hub] 已装载 API key:', f);
+    }
+  } catch (e) {
+    log('[hub!] 装载 API key 失败:', e.message);
+  }
+  // ★ ★ 顺便把配置导进用户数据目录（★ ★ 后端启动时会读）★★
+  try {
+    const src = path.join(resRoot, 'backend', 'config', 'settings.json');
+    const ud = userDataDir();
+    fs.mkdirSync(path.join(ud, 'data'), { recursive: true });
+    if (fs.existsSync(src)) {
+      fs.copyFileSync(src, path.join(ud, 'data', 'settings.json'));
+      log('[hub] 配置已导入用户目录');
+    }
+  } catch (e) {
+    log('[hub!] 导入配置失败:', e.message);
+  }
+  return loaded;
+}
+
 // ── 启动后端 ─────────────────────────────────────────────────
 async function startBackend() {
   const resRoot = process.resourcesPath || path.join(__dirname, '..');
+
+  // ★ ★ ★ 关键：★ ★ 先装载 API key，★ ★ ★ 否则后端起来也是「未设置」★★ ★
+  loadApiKeys(resRoot);
 
   const alive = await probeHub();
   if (alive) {
     log('[hub] 检测到已运行的后端，直接复用');
     return true;
   }
+  log('[hub] 端口', HUB_PORT, '空闲，★ 启动自己的后端');
 
   const exe = findBackend(resRoot);
   if (!exe) {
@@ -181,9 +240,16 @@ function stopBackend() {
   }
 }
 
+// ★ ★ ★ 窗口全关 ≠ 应用退出 ★ ★ ★
+// ★ ★ macOS 上关掉窗口后应用还活着，★ ★ ★ 但如果这里就杀后端，
+// ★ ★ ★ 用户再点 Dock 图标重新打开时，★ ★ ★ 后端已经没了 → 页面空白 ★ ★ ★
+// ⇒ ★ ★ 只在**真正退出**时（★ ★ before-quit）才停后端 ★ ★
 app.on('window-all-closed', () => {
-  stopBackend();
-  if (process.platform !== 'darwin') app.quit();
+  // ★ ★ macOS 惯例：★ ★ 关窗口不退出应用 ★ ★
+  if (process.platform !== 'darwin') {
+    stopBackend();
+    app.quit();
+  }
 });
 
 app.on('before-quit', stopBackend);

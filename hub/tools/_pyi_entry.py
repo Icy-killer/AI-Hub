@@ -1,49 +1,34 @@
-"""★ PyInstaller 入口（★ 2026-12-08 · ★ v3：★ 只重定向数据目录）。
+"""★ PyInstaller 入口（★ 2026-12-08 · ★ v4：★ 首次启动导入配置）。
 
-★★ ★★ 关键：★ ★ ★ 什么该重定向，★ ★ 什么不该 ★ ★ ★
------------------------------------------------
-★★ **该重定向**（★ ★ 写操作，★ ★ 安装目录只读）★★
-★   · ``paths.DATA_DIR``（★ ★ 数据库、产出、日志）★★
-★★ **不该重定向**（★ ★ 只读资源）★★
-★   · ``paths.ROOT``（★ ★ assets / hub 代码在哪儿）★★
-★   · ``paths.WEB_DIR``（★ ★ 前端静态文件）★★
-★   · ``paths.MODEL_ROOT``（★ ★ 模型目录，★ ★ 用户自己配）★★
+★★ ★★ 关键：★ ★ ★ 配置要进**数据库**，★ ★ ★ 不是文件 ★ ★ ★
+----------------------------------------------
+★★ ★ 后端读 AI 配置走 ``db.get_setting("ai")``（★ ★ SQLite 的 hub_settings 表）★★
+★★ ★ ★ 光把 settings.json 拷到用户目录**没用** ★ ★ ★（★ ★ 我犯过这个错）★★
+★★ ⇒ ★ 首次启动时：★ ★ 把安装包里的 settings.json **导入数据库** ★ ★
 
-★★ ★★ 上一次（★ ★ v2）把 ``paths.ROOT`` 也改了 ★ ★
-★ ⇒ ★ 结果 ``paths.ROOT / "assets" / "banners"`` 指到了用户目录
-★ ⇒ ★ **启动直接崩**：``RuntimeError: Directory ... does not exist``
-★ ⇒ ★ ★ 教训：★ ★ 「打包成只读」只影响**写**，★ ★ **读**必须留在安装包里 ★ ★ ★
-
-★★ 这个文件做四件事 ★ ★
------------------------
-★ 1. ★ 把项目根塞进 ``sys.path``（★ ★ 兼容 PyInstaller 的 ``_internal`` 结构）★★
-★ 2. ★ **只重定向数据目录到用户目录**（★ ★ ★ 核心）★★
-★ 3. ★ 设置环境变量
-★ 4. ★ 起 uvicorn
+★★ ★★ 顺便：★ ★ 把 API key 写进用户目录的密钥文件 ★ ★
+--------------------------------------
+★★ 后端取 key 的顺序（★ ★ ``hub/ai.py::ProviderConfig.api_key``）★★：
+★★   1. ★ ★ ``os.environ[api_key_env]`` ★ ★（★ ★ Electron 主进程已设）★★
+★★   2. ★ ★ ``~/.clawpilot/<name>`` ★ ★
+★★   3. ★ ★ ★ **本模块新增**：★★ ★ ★ ``<用户数据目录>/keys/<ENV_NAME>`` ★ ★ ★
 """
 from __future__ import annotations
 
+import json
 import os
-import shutil
 import sys
 from pathlib import Path
 
 
 def _bootstrap() -> None:
-    """★ ★ 把项目根加进 sys.path，★ ★ 并修好打包后的路径。
-
-    ★ ★ ★ **打包后不能回落到源码目录** ★ ★ ★
-    ★ ★ 上一版无条件把 ``/Users/jiahu/AI-Hub`` 加进 sys.path，
-    ★ ★ ★ 结果打包后的应用会去读**开发机的源码**，★ ★ ★ 装到别的电脑上直接崩 ★ ★ ★
-    ★ ⇒ ★ 只在**确实找不到**打包内路径时，★ ★ 才用开发目录兜底 ★ ★
-    """
+    """★ ★ 把项目根加进 sys.path，★ ★ 并修好打包后的路径。"""
     here = Path(__file__).resolve()
     for cand in (here.parent, here.parent.parent,
                  here.parent / "_internal", here.parent.parent / "_internal"):
         if (cand / "hub" / "__init__.py").exists():
             sys.path.insert(0, str(cand))
             return
-    # ★ ★ 兜底：★ ★ 只在开发环境（★ ★ 源码目录存在）才用 ★ ★
     src_root = Path("/Users/jiahu/AI-Hub")
     if (src_root / "hub" / "__init__.py").exists():
         sys.path.insert(0, str(src_root))
@@ -72,10 +57,9 @@ def _redirect_data() -> None:
 
     ud = user_data_dir()
     ud.mkdir(parents=True, exist_ok=True)
-    for sub in ("data", "exports", "logs"):
+    for sub in ("data", "exports", "logs", "keys"):
         (ud / sub).mkdir(parents=True, exist_ok=True)
 
-    # ★ ★ ★ **只改 DATA_DIR**（★ ★ ★ 别的都不动 ★ ★ ★）
     try:
         paths.DATA_DIR = ud / "data"
     except Exception as e:
@@ -85,7 +69,91 @@ def _redirect_data() -> None:
     os.environ["AIHUB_HOME"] = str(ud)
     os.environ["AIHUB_DATA_DIR"] = str(ud / "data")
     print(f"[aihub] 数据目录 → {paths.DATA_DIR}")
-    print(f"[aihub] 资源目录 → {getattr(paths, 'ROOT', '?')}")
+
+
+def _import_config() -> None:
+    """★ ★ ★ 首次启动：★ ★ 把安装包里的配置导入数据库 ★ ★ ★
+
+    ★ ★ 只在**数据库里还没有 ``ai`` 配置**时导入，★ ★
+    ★ ★ ★ 避免覆盖用户后来在设置页改的东西 ★ ★
+    """
+    # ★ ★ 找安装包里的 settings.json ★ ★
+    here = Path(__file__).resolve()
+    cands = [
+        here.parent / "config" / "settings.json",          # ★ _internal/config/
+        here.parent.parent / "config" / "settings.json",
+        here.parent.parent.parent / "backend" / "config" / "settings.json",
+        Path("/Applications/AI-Hub.app/Contents/Resources/backend/config/settings.json"),
+    ]
+    src = next((c for c in cands if c.exists()), None)
+    if not src:
+        print("[aihub] 没找到安装包里的 settings.json（★ 跳过导入）")
+        return
+
+    try:
+        from hub import db
+    except Exception as e:
+        print(f"[aihub] ★ 导入配置失败（★ db 不可用）: {e}")
+        return
+
+    # ★ ★ 已有配置就不覆盖 ★ ★
+    try:
+        cur = db.get_setting("ai", None)
+    except Exception:
+        cur = None
+    if cur:
+        # ★ ★ 但**补上缺失的 provider**（★ ★ 升级场景）★★
+        pass
+
+    try:
+        data = json.loads(src.read_text(encoding="utf-8"))
+        settings = data.get("settings") or {}
+    except Exception as e:
+        print(f"[aihub] ★ 读 settings.json 失败: {e}")
+        return
+
+    imported = []
+    for k, v in settings.items():
+        if k in ("ai", "ai.default_provider"):
+            try:
+                if db.get_setting(k, None) in (None, ""):
+                    db.set_setting(k, v)
+                    imported.append(k)
+            except Exception as e:
+                print(f"[aihub] ★ 导入 {k} 失败: {e}")
+        else:
+            # ★ ★ 偏好类设置：★ ★ 已有就不覆盖 ★ ★
+            try:
+                if db.get_setting(k, None) in (None, ""):
+                    db.set_setting(k, v)
+                    imported.append(k)
+            except Exception:
+                pass
+    if imported:
+        print(f"[aihub] 已导入配置：{', '.join(imported)}")
+
+    # ★ ★ ★ **把 key 写进用户目录的密钥文件** ★ ★ ★
+    # ★ ★ 后端的 api_key 兜底会找 ``<数据目录>/keys/<ENV>`` ★ ★
+    ud = user_data_dir()
+    key_dir = ud / "keys"
+    key_dir.mkdir(parents=True, exist_ok=True)
+    ai = settings.get("ai")
+    if isinstance(ai, str):
+        try:
+            ai = json.loads(ai)
+        except Exception:
+            ai = None
+    if isinstance(ai, dict):
+        for p in ai.get("providers") or []:
+            env_name = p.get("api_key_env")
+            key = p.get("api_key")
+            if not env_name or not key:
+                continue
+            try:
+                (key_dir / env_name).write_text(key, encoding="utf-8")
+                os.environ.setdefault(env_name, key)
+            except OSError:
+                pass
 
 
 def main() -> int:
@@ -98,6 +166,17 @@ def main() -> int:
 
     import uvicorn
     from hub.server import app
+
+    # ★ ★ ★ 配置导入**必须等建表完成** ★ ★ ★
+    # ★ ★ 上一版在 uvicorn.run 之前同步跑，★ ★ ★ 那时 hub_settings 表还没建 ★ ★ ★
+    # ★ ★ ⇒ ★ get_setting 直接抛「no such table」，★ ★ ★ 配置写不进去 ★ ★ ★
+    # ★ ★ ⇒ ★ 改成挂到 FastAPI 的 startup 钩子（★ ★ 建表迁移都在那之后）★★ ★ ★
+    @app.on_event("startup")
+    async def _import_settings_after_migrate() -> None:
+        try:
+            _import_config()
+        except Exception as e:      # noqa: BLE001
+            print(f"[aihub] ★ 导入配置失败: {e}")
 
     print(f"[aihub] 启动 http://{host}:{port}")
     uvicorn.run(app, host=host, port=port, log_level="info")
