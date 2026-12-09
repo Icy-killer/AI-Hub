@@ -1,0 +1,44 @@
+# ★ ★ ★ electron-builder · 只做 Windows nsis ★ ★ ★
+# ★ ★ ★ 2026-12-09：★ ★ ★ macOS 那条线用 @electron/packager + hdiutil，★ ★ ★
+# ★ ★ ★ 这里**只**负责 Windows 的 .exe（★ ★ ★ 别在这里加 dmg target）★★★ ★ ★
+
+appId: com.jiahu.aihub
+productName: AI-Hub
+copyright: 贾虎
+
+directories:
+  output: ../dist/win-builder
+  buildResources: build
+
+# ★ ★ ★ 只打包必要的 ★ ★ ★
+files:
+  - src/main.js
+  - package.json
+
+# ★ ★ ★ 后端与配置（★ ★ ★ ★ 后端要**平铺**进 resources/backend/）★★★ ★ ★
+extraResources:
+  - from: ../dist/backend/aihub-backend
+    to: backend
+  - from: ../dist/_stage/app/config
+    to: backend/config
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: ${productName}-${version}-windows-${arch}-setup.${ext}
+
+nsis:
+  # ★ ★ ★ 装完有桌面图标 + 开始菜单 ★ ★ ★
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 贾虎 AI 工作台
+  # ★ ★ ★ 2052 = 简体中文 ★ ★ ★
+  language: "2052"
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico

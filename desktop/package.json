@@ -13,8 +13,20 @@
     "pack:stage:data": "python3 ../hub/tools/build_desktop.py --stage-only --with-data"
   },
   "devDependencies": {
-    "@electron/packager": "^18.3.6",
     "electron": "^33.2.0",
+    "@electron/packager": "^18.3.6",
+    "electron-builder": "^25.1.8",
     "electron-installer-windows": "^3.0.0"
+  },
+  "overrides": {
+    "dmg-license": {
+      "optional": true
+    },
+    "iconv-corefoundation": {
+      "optional": true
+    },
+    "dmg-builder": {
+      "optional": true
+    }
   }
 }

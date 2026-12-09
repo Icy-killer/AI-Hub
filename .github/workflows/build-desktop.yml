@@ -86,11 +86,14 @@ jobs:
         run: node pack_dmg.js arm64
 
       # ★ ★ ★ Windows：★ ★ @electron/packager → 目录 → NSIS → .exe ★ ★ ★
+      # ★ ★ ★ Windows：★ ★ electron-builder 的 nsis target ★ ★ ★
+      # ★ ★ ★ （★ ★ ★ electron-installer-windows 走 Squirrel，★ ★ ★ 要 mono，★ ★ ★ 不可用）★★★ ★ ★
       - name: 打 Windows .exe
         if: matrix.platform == 'win'
         working-directory: desktop
         env:
           ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+          ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
         run: node pack_win.js
 
       - name: 上传产物
@@ -99,7 +102,7 @@ jobs:
           name: aihub-${{ matrix.platform }}
           path: |
             dist/*.dmg
-            dist/win-installer/*.exe
+            dist/win-builder/*.exe
           if-no-files-found: warn
           retention-days: 30
 
