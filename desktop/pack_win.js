@@ -86,10 +86,12 @@ async function main() {
   console.log('★ 拷后端 …');
   fs.rmSync(path.join(appDir, 'backend'), { recursive: true, force: true });
   fs.mkdirSync(path.join(appDir, 'backend'), { recursive: true });
-  execFileSync('cp', ['-R', path.join(DIST, 'backend', 'aihub-backend') + '/.',
-                      path.join(appDir, 'backend')]);
-  execFileSync('cp', ['-R', path.join(DIST, '_stage', 'app', 'config'),
-                      path.join(appDir, 'backend', 'config')]);
+  // ★ ★ ★ Windows 上**没有 cp 命令**（★ ★ ★ 那是 Unix 的）★★ ★ ★
+  // ★ ★ ★ ⇒ ★ ★ ★ 用 Node 的 fs.cpSync（★ ★ ★ Node 16.7+，★ ★ ★ 跨平台）★★ ★ ★
+  fs.cpSync(path.join(DIST, 'backend', 'aihub-backend'),
+            path.join(appDir, 'backend'), { recursive: true });
+  fs.cpSync(path.join(DIST, '_stage', 'app', 'config'),
+            path.join(appDir, 'backend', 'config'), { recursive: true });
   console.log('  ✅ 后端已就位');
 
   // ── 2. 生成 .exe ──

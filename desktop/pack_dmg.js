@@ -62,10 +62,10 @@ async function main() {
   console.log('★ 拷后端进 Resources …');
   fs.rmSync(path.join(resRoot, 'backend'), { recursive: true, force: true });
   fs.mkdirSync(path.join(resRoot, 'backend'), { recursive: true });
-  execFileSync('cp', ['-R', path.join(DIST, 'backend', 'aihub-backend') + '/.',
-                      path.join(resRoot, 'backend')]);
-  execFileSync('cp', ['-R', path.join(DIST, '_stage', 'app', 'config'),
-                      path.join(resRoot, 'backend', 'config')]);
+  fs.cpSync(path.join(DIST, 'backend', 'aihub-backend'),
+            path.join(resRoot, 'backend'), { recursive: true });
+  fs.cpSync(path.join(DIST, '_stage', 'app', 'config'),
+            path.join(resRoot, 'backend', 'config'), { recursive: true });
   console.log('  ✅ 后端已就位');
 
   // ★ ★ 写中文显示名 ★ ★

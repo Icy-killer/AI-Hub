@@ -59,6 +59,16 @@ def _find_root() -> Path:
 
 
 ROOT = _find_root()
+
+# ★ ★ ★ 2026-12-08：★ ★ ★ Windows 控制台是 GBK（★ ★ ★ charmap），★ ★ ★
+# ★ ★ ★ 脚本里全是中文，★ ★ ★ 直接 print 会 UnicodeEncodeError ★ ★ ★
+# ★ ★ ★ ⇒ ★ ★ ★ 强制 UTF-8 输出 ★ ★ ★
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:      # noqa: BLE001
+    pass
+
 DIST = ROOT / "dist"
 STAGE = DIST / "_stage"
 

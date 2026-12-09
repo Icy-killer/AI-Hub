@@ -49,6 +49,16 @@ def _find_root() -> Path:
 
 
 ROOT = _find_root()
+
+# ★ ★ ★ 2026-12-08：★ ★ ★ Windows 控制台是 GBK（★ ★ ★ charmap），★ ★ ★
+# ★ ★ ★ 脚本里全是中文，★ ★ ★ 直接 print 会 UnicodeEncodeError ★ ★ ★
+# ★ ★ ★ ⇒ ★ ★ ★ 强制 UTF-8 输出 ★ ★ ★
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:      # noqa: BLE001
+    pass
+
 OUT = ROOT / "dist" / "backend"
 NAME = "aihub-backend"
 
@@ -127,7 +137,12 @@ def main() -> int:
     args = ap.parse_args()
 
     # ★ ★ 用项目自己的 .venv（★ ★ 依赖最全）
-    py = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    # ★ ★ ★ 2026-12-08：★ ★ ★ CI 里**没有 .venv**（★ ★ ★ 它被 .gitignore 排除）★★★ ★ ★
+    # ★ ★ ★ ⇒ ★ 找不到就回退到**当前解释器**（★ ★ ★ CI 里就是 pip 装依赖用的那个）★★★ ★ ★
+    _venv_py = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    py = _venv_py if _venv_py.exists() else Path(sys.executable)
+    if not _venv_py.exists():
+        print("    ★ 用当前解释器（★ CI 无 .venv）：", py)
     if not py.exists():
         print(f"  ★ 找不到 {py}")
         return 1
