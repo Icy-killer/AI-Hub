@@ -112,6 +112,8 @@ def _hidden_imports() -> list[str]:
         # ★ ★ trading 的 backend/app（★ ★ ★ 双层架构，★ ★ ★ 里面还有一堆子包）★★★ ★ ★
         "redis", "redis.asyncio",
         "jose", "jose.jwt",
+        # ★ ★ ★ 2026-12-09：★ ★ ★ 全量数据备份工具（★ ★ ★ 服务端按模块名 import）★★★ ★ ★
+        "hub.tools.backup_data",
         "app", "app.core", "app.core.config", "app.core.cache",
         "app.models", "app.api",
     ]
@@ -124,8 +126,17 @@ def _hidden_imports() -> list[str]:
                 continue
             out.append(f"hub.modules.{md.name}")
             for py in sorted(md.glob("*.py")):
-                if py.stem != "__init__":
-                    out.append(f"hub.modules.{md.name}.{py.stem}")
+                stem = py.stem
+                if stem == "__init__":
+                    continue
+                # ★ ★ ★ 2026-12-09 修：★ ★ ★ 跳过测试脚本与私有模块 ★ ★ ★
+                # ★ ★ ★ （★ ★ ★ travel 的 _test_localmode_report.py import 时
+                # ★ ★ ★ ★ ★ 会发 HTTP 请求，★ ★ ★ ★ ★ 不跳过会卡死整个模块）★★★ ★ ★
+                if stem.startswith("_"):
+                    continue
+                if stem.startswith("test") or stem.endswith("_test"):
+                    continue
+                out.append(f"hub.modules.{md.name}.{stem}")
     return out
 
 

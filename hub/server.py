@@ -1802,6 +1802,52 @@ async def api_settings_set(s: dict[str, Any] = Body(...)):
 # ★ 一键清空历史信息（★ 2026-12-08 · ★ 只保留模型配置）
 # ══════════════════════════════════════════════════════════════════════
 
+# ★ ★ ★ 2026-12-09：★ ★ ★ 全量数据备份 / 一键恢复 ★ ★ ★
+# ★ ★ ★ （★ ★ ★ 与 /api/backup/* 的区别：★ ★ ★
+# ★ ★ ★ ★ ★ 这里只管**个人数据**（八字/体检/纪要/彩票/出行/健康…），★★ ★ ★ ★ ★
+# ★ ★ ★ ★ ★ 不带模型权重、不带安装包，★ ★ ★ ★ ★ 体积小、可跨机恢复）★★★ ★ ★ ★ ★
+
+
+@app.get("/api/data/backup-plan")
+async def api_data_backup_plan():
+    """★ 全量数据备份的预检（★ 表数/行数/体积估算）★★ ★"""
+    try:
+        from hub.tools import backup_data as BD
+        info = BD.scan_data(paths.DATA_DIR)
+        return {"ok": True, **info}
+    except Exception as e:       # noqa: BLE001
+        return {"ok": False, "error": str(e)}
+
+
+@app.post("/api/data/backup")
+async def api_data_backup(out: str = Body("", embed=True)):
+    """★ 生成全量数据备份 zip ★ ★"""
+    try:
+        from hub.tools import backup_data as BD
+        target = Path(out) if out else (paths.DATA_DIR.parent / "backups" / "AI-Hub-data-backup.zip")
+        info = await asyncio.to_thread(BD.do_backup, Path(target), paths.DATA_DIR)
+        return {"ok": True, "path": str(target), **info}
+    except Exception as e:       # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"备份失败：{e}")
+
+
+@app.post("/api/data/restore")
+async def api_data_restore(zip_path: str = Body(..., embed=True),
+                            keep_config: bool = Body(True, embed=True)):
+    """★ 从 zip 一键恢复个人数据 ★ ★"""
+    try:
+        from hub.tools import backup_data as BD
+        p = Path(zip_path)
+        if not p.exists():
+            raise HTTPException(status_code=400, detail=f"找不到备份文件：{zip_path}")
+        info = await asyncio.to_thread(BD.do_restore, p, paths.DATA_DIR, keep_config)
+        return {"ok": True, **info}
+    except HTTPException:
+        raise
+    except Exception as e:       # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"恢复失败：{e}")
+
+
 @app.get("/api/data/clear-plan")
 async def api_data_clear_plan():
     """★ ★ 预览要清什么（★ ★ 前端先展示明细，★ ★ 用户确认后再执行）。"""
