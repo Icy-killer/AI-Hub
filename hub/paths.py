@@ -12,7 +12,15 @@ from pathlib import Path
 HUB_DIR = Path(__file__).resolve().parent
 ROOT = HUB_DIR.parent
 
-REGISTRY_FILE = ROOT / "registry.yaml"
+# ★ ★ ★ 2026-12-09：★ ★ ★ registry.yaml 打包后可能是**目录** ★ ★ ★
+# ★ ★ ★ （★ ★ ★ PyInstaller 把它收成目录，★ ★ ★ 里面才是真正的文件）★★ ★ ★
+# ★ ★ ★ ⇒ ★ ★ ★ 这里给一个**能解析的路径**，★ ★ ★ ★ ★ 由 registry.py 兜底 ★ ★ ★ ★ ★
+_REG = ROOT / "registry.yaml"
+if _REG.is_dir():
+    _inner = _REG / "registry.yaml"
+    REGISTRY_FILE = _inner if _inner.exists() else _REG
+else:
+    REGISTRY_FILE = _REG
 DATA_DIR = ROOT / "data"
 DB_FILE = DATA_DIR / "hub.db"
 ENV_FILE = DATA_DIR / ".env"        # 工作台的环境变量（密钥只存这里，不进备份）

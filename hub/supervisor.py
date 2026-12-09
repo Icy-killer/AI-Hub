@@ -267,8 +267,24 @@ class Supervisor:
     def _build_command(self, spec: AppSpec) -> list[str]:
         """构造启动命令。"""
         cmd: list[str] = []
+        # ★ ★ ★ 2026-12-09：★ ★ ★ **打包版要走模块模式** ★ ★ ★
+        # ★ ★ ★ 打包版每个模块服务其实都是**同一个**可执行（★ ★ ★ aihub-backend）★★ ★ ★
+        # ★ ★ ★ 用环境变量 ``AIHUB_MODULE_ENTRY`` / ``AIHUB_MODULE_NAME`` 告诉它「★ ★ 我是谁」★★ ★ ★
+        # ★ ★ ★ ★ ★ ⇒ ★ ★ 命令行**不能**再带 .py 路径（★ ★ ★ 冻结后 argv 会被吞）★★ ★ ★ ★ ★
+        _env = spec.env or {}
+        if _env.get("AIHUB_MODULE_ENTRY"):
+            cmd.append(spec.python_bin or "python3")
+            cmd.extend(spec.args)
+            return cmd
+
         if spec.python:
             cmd.append(spec.python_bin or "python3")
+        else:
+            # ★ ★ ★ 2026-12-09：★ ★ ★ entry 是 .py 时，★ ★ ★
+            # ★ ★ ★ ★ ★ 用**当前解释器**（★ ★ ★ sys.executable），★★ ★ ★ ★ ★
+            # ★ ★ ★ ★ ★ 别用 "python3"（★ ★ ★ 系统那个可能是 3.9，★ ★ ★ 依赖装在 3.12 的 venv 里）★★★ ★ ★ ★ ★
+            import sys as _sys
+            cmd.append(_sys.executable)
         entry = spec.abs_entry
         if entry is None:
             raise RuntimeError(f"{spec.name}: 没有可执行的入口")

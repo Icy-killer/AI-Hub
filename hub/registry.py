@@ -375,9 +375,37 @@ def _apply_port_offset(spec: "AppSpec", off: int) -> None:
 
 def load(path: Path | None = None) -> Registry:
     """加载并校验注册表。任何问题都抛 RegistryError，且信息要能定位到具体条目。"""
-    reg_file = path or paths.REGISTRY_FILE
-    if not reg_file.exists():
-        raise RegistryError(f"注册表文件不存在：{reg_file}")
+    # ★ ★ ★ 2026-12-09：★ ★ ★ 注册表有**多个可能位置** ★ ★ ★
+    # ★ ★ ★ · 开发环境：★ ★ ★ <ROOT>/registry.yaml ★ ★ ★
+    # ★ ★ ★ · 打包后：★ ★ ★ <ROOT>/registry.yaml **可能是目录**（★ ★ ★ PyInstaller 收的）★★ ★ ★
+    # ★ ★ ★ ★ ★   里面才有真正的 registry.yaml ★ ★ ★ ★ ★
+    # ★ ★ ★ · 打包后：★ ★ ★ <ROOT>/hub/registry.yaml（★ ★ ★ build_desktop 拷的）★★ ★ ★
+    # ★ ★ ★ ⇒ ★ ★ ★ 依次试，★ ★ ★ 找到第一个能解析的就用 ★ ★ ★
+    candidates: list[Path] = []
+    if path is not None:
+        candidates.append(path)
+    else:
+        candidates.append(paths.REGISTRY_FILE)
+        _root = paths.ROOT
+        candidates.append(_root / "registry.yaml" / "registry.yaml")
+        candidates.append(_root / "hub" / "registry.yaml")
+        candidates.append(_root / "hub" / "registry.yaml" / "registry.yaml")
+
+    reg_file: Path | None = None
+    for _c in candidates:
+        if not _c.exists():
+            continue
+        if _c.is_dir():
+            _inner = _c / _c.name
+            if _inner.is_file():
+                reg_file = _inner
+                break
+            continue
+        reg_file = _c
+        break
+    if reg_file is None:
+        raise RegistryError("注册表文件不存在（找过："
+                            + " | ".join(str(c) for c in candidates) + "）")
 
     try:
         raw = yaml.safe_load(reg_file.read_text(encoding="utf-8"))
