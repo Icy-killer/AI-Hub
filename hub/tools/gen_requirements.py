@@ -31,6 +31,10 @@ CORE = [
     "jinja2>=3.1",
     "websockets>=12.0",
     "sqlalchemy>=2.0",
+    "aiosqlite>=0.20",           # ★ ★ SQLAlchemy 异步（★ ★ trading 模块用）★★ ★ ★
+    "python-jose>=3.3",          # ★ ★ trading 的 JWT（★ ★ ★ python-jose，★ ★ ★ 不是 authlib）★★★ ★ ★
+    "redis>=5.0",                # ★ ★ trading 的 backend/app/core/cache.py 用（★★ ★ ★
+                                 # ★ ★ ★ ★ 它是**可选缓存**，★ ★ ★ ★ 但 import 是顶层的）★★ ★ ★
     "pyyaml>=6.0",
     "psutil>=6.0",
     "httpx>=0.27",

@@ -107,6 +107,13 @@ def _hidden_imports() -> list[str]:
         "onnxruntime", "rapidocr_onnxruntime",
         # ★ ★ 数据与工具 ★ ★
         "psutil", "scipy", "pytesseract",
+        # ★ ★ 数据库（★ ★ ★ SQLAlchemy 异步方言）★★★ ★ ★
+        "aiosqlite", "sqlalchemy.dialects.sqlite.aiosqlite",
+        # ★ ★ trading 的 backend/app（★ ★ ★ 双层架构，★ ★ ★ 里面还有一堆子包）★★★ ★ ★
+        "redis", "redis.asyncio",
+        "jose", "jose.jwt",
+        "app", "app.core", "app.core.config", "app.core.cache",
+        "app.models", "app.api",
     ]
     mods_dir = ROOT / "hub" / "modules"
     if mods_dir.exists():

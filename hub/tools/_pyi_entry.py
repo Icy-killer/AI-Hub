@@ -263,6 +263,27 @@ def _run_module_mode(entry: str = "") -> int:
                 mod_name = ""
         if mod_name:
             try:
+                # ★ ★ ★ 关键：★ ★ ★ 把模块的**子模块注册到顶层命名空间** ★ ★ ★
+                # ★ ★ ★ （★ ★ ★ meeting 等模块用了 ``import config`` / ``import store``
+                # ★ ★ ★ 这种**同目录绝对 import**，★ ★ ★
+                # ★ ★ ★ ★ ★ 打包后 .py 收进归档，★ ★ ★ ★ ★ sys.path 找不到，★★ ★ ★ ★ ★
+                # ★ ★ ★ ★ ★ ⇒ ★ ★ 把子模块 import 出来，★ ★ ★ ★ ★
+                # ★ ★ ★ ★ ★   再塞进 sys.modules 的**顶层名**，★★ ★ ★ ★ ★
+                # ★ ★ ★ ★ ★   ★ ★ 这样 ``import config`` 就能命中 ★ ★ ★ ★ ★）
+                try:
+                    import importlib as _il
+                    import pkgutil as _pu
+                    _pkg_name = mod_name.rsplit(".", 1)[0] if "." in mod_name else ""
+                    _pkg = _il.import_module(_pkg_name)
+                    for _mi in _pu.iter_modules(getattr(_pkg, "__path__", [])):
+                        _sub = f"{_pkg_name}.{_mi.name}"
+                        try:
+                            _m = _il.import_module(_sub)
+                            sys.modules.setdefault(_mi.name, _m)
+                        except Exception:      # noqa: BLE001
+                            pass
+                except Exception as e:      # noqa: BLE001
+                    print(f"[aihub!] 注册子模块失败：{e}")
                 mod = importlib.import_module(mod_name)
             except Exception as e:      # noqa: BLE001
                 print(f"[aihub!] import {mod_name} 失败：{e}")
