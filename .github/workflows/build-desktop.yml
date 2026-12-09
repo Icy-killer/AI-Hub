@@ -24,6 +24,13 @@ jobs:
             platform: win
             arch: x64
 
+    env:
+      # ★ ★ ★ 2026-12-08：★ ★ ★ Windows 控制台是 GBK（★ ★ ★ charmap），★ ★ ★
+      # ★ ★ ★ 脚本输出全是中文，★ ★ ★ 会 UnicodeEncodeError ★ ★ ★
+      # ★ ★ ★ ⇒ ★ ★ ★ 全局强制 UTF-8 ★ ★ ★
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: '1'
+
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
