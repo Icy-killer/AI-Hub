@@ -7,24 +7,14 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "build:mac": "electron-builder --mac dmg",
-    "build:win": "electron-builder --win portable nsis",
-    "build:all": "electron-builder -mwl",
+    "pack:mac": "node pack_dmg.js",
+    "pack:win": "node pack_win.js",
     "pack:stage": "python3 ../hub/tools/build_desktop.py --stage-only",
     "pack:stage:data": "python3 ../hub/tools/build_desktop.py --stage-only --with-data"
   },
   "devDependencies": {
+    "@electron/packager": "^18.3.6",
     "electron": "^33.2.0",
-    "electron-builder": "^25.1.8",
-    "iconv-lite": "^0.7.3"
-  },
-  "allowScripts": {
-    "electron": true,
-    "esbuild": true,
-    "app-builder-bin": true
-  },
-  "dependencies": {
-    "@electron/packager": "^20.3.1",
-    "iconv-corefoundation": "^1.1.7"
+    "electron-installer-windows": "^3.0.0"
   }
 }

@@ -1,82 +1,59 @@
-# ★ GitHub Actions：★ 构建 macOS .dmg 与 Windows .exe（★ 2026-12-08）
-#
-# ★ ★ 为什么必须用 CI 出 Windows 版 ★ ★
-# -------------------------------------------
-# ★ Windows 的 PyInstaller 产物**不能在 macOS 上生成**（★ ★ 没有 Docker/Wine，
-# ★ ★ 且 Windows 版 Python 依赖含 onnxruntime，★ ★ 交叉编译不可靠）
-# ⇒ ★ macOS runner 出 .dmg，★ Windows runner 出 .exe
-#
-# ★ ★ ★ 重要：★ ★ ★ macOS 上 **不能**用 electron-builder 的 dmg target ★ ★ ★
-# --------------------------------------------------------------
-# ★ electron-builder 的 dmg target → dmg-license → iconv-corefoundation，
-# ★ ★ 那是个**原生模块**，★ ★ 而 macOS 27 上官方签名的 Node
-# ★ ★ **不允许加载 adhoc 签名的原生模块**（★ ★ Team ID 不匹配）★★
-# ⇒ ★ 改为 ``--mac dir``（★ 纯 JS，★ ★ 没问题），★ ★ 再用 ``desktop/make_dmg.sh`` 手工打 dmg
-#
-# ★ ★ 用法 ★ ★
-#   1. ★ 把本仓库推到 GitHub
-#   2. ★ Actions → 「Build Desktop」→ Run workflow
-#   3. ★ 完成后在 Artifacts 下载
-
 name: Build Desktop
 
 on:
-  workflow_dispatch:
-    inputs:
-      with_data:
-        description: '★ 把历史数据也打进包（★ ★ 会大很多）'
-        type: boolean
-        default: false
-      slim:
-        description: '★ 精简模式（★ 只带常用字体，★ 省约 400MB）'
-        type: boolean
-        default: true
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
+    name: build (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: macos-latest
             platform: mac
-            artifact: aihub-macos
+            arch: arm64
           - os: windows-latest
             platform: win
-            artifact: aihub-windows
-
-    runs-on: ${{ matrix.os }}
+            arch: x64
 
     steps:
-      - uses: actions/checkout@v4
+      - name: 检出代码
+        uses: actions/checkout@v4
 
-      - name: ★ 显示环境
+      - name: 显示环境
         run: |
+          echo "OS: ${{ matrix.os }}"
+          echo "Platform: ${{ matrix.platform }}"
           python --version
           node --version
 
-      # ── 1. 装 Python 依赖（★ ★ 分平台清单）──
+      # ★ ★ ★ 分平台依赖清单 ★ ★ ★
       # ★ ★ ★ opencv-python-headless 在 macOS arm64 上**没有 wheel** ★ ★ ★
       # ★ ★ ★ ⇒ ★ macOS 用 requirements-ci-mac.txt（★ ★ 去掉它）★★ ★ ★
-      - name: ★ 装 Python 依赖（★ macOS）
+      - name: 装 Python 依赖（★ macOS）
         if: matrix.platform == 'mac'
         run: |
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install -r requirements-ci-mac.txt
 
-      - name: ★ 装 Python 依赖（★ Windows）
+      - name: 装 Python 依赖（★ Windows）
         if: matrix.platform == 'win'
         run: |
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install -r requirements-ci-win.txt
 
-      # ── 2. 装 Node 依赖 ──
-      # ★ ★ ★ electron 的 postinstall 要下二进制，★ ★ ★
-      # ★ ★ ★ Windows 上默认源慢，★ ★ ★ 用 npmmirror 加速 ★ ★ ★
-      - name: ★ 装 Node 依赖
+      # ★ ★ ★ 用 npmmirror 加速（★ ★ electron 二进制 + NSIS 工具都要下）★★ ★
+      # ★ ★ ★ ★ 注意：★ ★ **不用 electron-builder**（★ ★ 它的 dmg-license → iconv-corefoundation ★ ★
+      # ★ ★ ★ ★ ★ 在 Windows 上 os:["darwin"] 装不上，★ ★ ★ ★ ★ 在 macOS 27 上签名不被允许）★★★★ ★ ★
+      - name: 装 Node 依赖
         working-directory: desktop
         env:
           ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
@@ -84,65 +61,50 @@ jobs:
         run: |
           npm config set registry https://registry.npmmirror.com
           npm install --no-audit --no-fund --loglevel=error
-          # ★ ★ 确认 electron 二进制真的下来了 ★ ★
-          node -e "const p=require('electron'); console.log('electron:', p)" 
+          node -e "console.log('electron:', require('electron'))"
 
-      # ── 3. 组装内容（★ 代码 + 配置 + 资产）──
-      - name: ★ 组装打包内容
+      - name: 组装打包内容
         run: |
-          python hub/tools/build_desktop.py --stage-only ${{ inputs.slim && '--slim' || '' }} ${{ inputs.with_data && '--with-data' || '' }}
+          python hub/tools/build_desktop.py --stage-only
 
-      # ── 4. 打 Python 后端（★ PyInstaller）──
-      - name: ★ 打包后端
+      - name: 打包后端（★ PyInstaller）
         run: python hub/tools/build_backend.py --clean
 
-      # ── 5. electron-builder ──
-      - name: ★ 构建 .app（★ ★ --dir，★ ★ 绕开 dmg 的原生模块问题）
+      # ★ ★ ★ macOS：★ ★ @electron/packager → .app → hdiutil → .dmg ★ ★ ★
+      - name: 打 macOS .app 与 .dmg
         if: matrix.platform == 'mac'
         working-directory: desktop
         env:
           ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-          ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
-        run: npx electron-builder --mac dir --publish never
+        run: node pack_dmg.js arm64
 
-      - name: ★ 构建 .app（★ ★ Windows）
+      # ★ ★ ★ Windows：★ ★ @electron/packager → 目录 → NSIS → .exe ★ ★ ★
+      - name: 打 Windows .exe
         if: matrix.platform == 'win'
         working-directory: desktop
         env:
           ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-          ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
-        run: npx electron-builder --win dir --publish never
+        run: node pack_win.js
 
-      # ── 6. 平台专属的最终打包 ──
-      - name: ★ 打 macOS .dmg（★ ★ 用 hdiutil 手工做）
-        if: matrix.platform == 'mac'
-        run: bash desktop/make_dmg.sh arm64
-
-      - name: ★ 打 Windows .exe（★ ★ NSIS 安装包）
-        if: matrix.platform == 'win'
-        working-directory: desktop
-        env:
-          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-          ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
-        run: npx electron-builder --win nsis --publish never
-
-      # ── 7. 收集产物 ──
-      - name: ★ 上传产物
+      - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: aihub-${{ matrix.platform }}
           path: |
             dist/*.dmg
-            dist/*.exe
-            dist/*.blockmap
+            dist/win-installer/*.exe
           if-no-files-found: warn
           retention-days: 30
 
-      # ── 8. 校验 ──
-      - name: ★ 校验 dmg
+      - name: 校验 dmg
         if: matrix.platform == 'mac'
         run: |
-          ls -lh dist/*.dmg
-          hdiutil attach dist/*.dmg -nobrowse -readonly -mountpoint /tmp/aihub-mount
-          ls /tmp/aihub-mount
-          hdiutil detach /tmp/aihub-mount
+          DMG=$(ls dist/*.dmg | head -1)
+          echo "产物: $DMG"
+          ls -lh "$DMG"
+          # ★ 挂载验证内容 ★
+          MP=$(mktemp -d)
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MP"
+          ls "$MP"
+          test -d "$MP/AI-Hub.app" && echo "✅ AI-Hub.app 在 dmg 里"
+          hdiutil detach "$MP"

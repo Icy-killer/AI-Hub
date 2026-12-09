@@ -35,7 +35,20 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path("/Users/jiahu/AI-Hub")
+# ★ ★ ★ ROOT 自动推导（★ 2026-12-08）★★★ ★
+# ★ ★ ★ 原来写死 ``/Users/jiahu/AI-Hub``，★ ★ ★ CI 上没有这个路径 ★ ★ ★
+# ★ ★ ★ ⇒ ★ 报 FileNotFoundError，★ ★ ★ macOS runner 卡在「打包后端」★★ ★ ★
+def _find_root() -> Path:
+    """★ ★ 从脚本位置往上找项目根（★ ★ 判据：★ ★ 有 hub/ 与 registry.yaml）★★ ★"""
+    here = Path(__file__).resolve()
+    for cand in [here.parent.parent.parent, *here.parents]:
+        if (cand / "hub" / "__init__.py").exists() and (cand / "registry.yaml").exists():
+            return cand
+    # ★ ★ 兜底：★ ★ 退回脚本的上三级 ★ ★
+    return here.parent.parent.parent
+
+
+ROOT = _find_root()
 OUT = ROOT / "dist" / "backend"
 NAME = "aihub-backend"
 
