@@ -344,12 +344,17 @@ apps:
     accent: '#8FB8FF'
     ink: '#F2F4FF'
 - id: imagegen
+  # ★ ★ ★ 2026-12-09 修：★ ★ ★ 这个条目**曾经被「模型档位」面板覆盖**了，★ ★ ★
+  # ★ ★ ★ ★ ★ 名字/图标/URL/purpose 全成了档位面板的，★ ★ ★ ★ ★
+  # ★ ★ ★ ★ ★ 而 entry/port 却是生图自己的（★ ★ ★ 8916）★ ★ ★ ★ ★
+  # ★ ★ ★ ★ ★ ⇒ ★ ★ 入口点开跳到 #tiers（★ ★ ★ 一个没有内容的页面）★★ ★ ★ ★ ★
+  # ★ ★ ★ ★ ★ 现在恢复成正常的「本地生图」服务；★ ★ ★ ★ ★
+  # ★ ★ ★ ★ ★ 档位面板（renderTierPanel）仍留在设置页里。★★ ★ ★ ★ ★
   name: 本地生图
   category: creation
   icon: palette
   purpose: 本机出图、修图、工作流
-  desc: ComfyUI 引擎管控 + 模型规整登记（81 个模型实时盘点，磁盘×枚举×工作流三方比对）+ 51 种中文化风格 + 雪宝专人专图（角色档案与母版参考图）。四个标签页：文生图
-    / 专人专图 / 修图 / 工作流。数据进工作台统一库。
+  desc: ComfyUI 引擎管控 + 模型规整登记 + 51 种中文化风格 + 雪宝专人专图（角色档案与母版参考图）。四个标签页：文生图 / 专人专图 / 修图 / 工作流。数据进工作台统一库。
   kind: service
   path: /Users/jiahu/AI-Hub/hub/modules/imagegen
   entry: server.py
@@ -365,32 +370,6 @@ apps:
   stop_hint: 在它自己的终端按 Ctrl+C
   version: v1.0
   dev_date: '2026-11-26'
-  theme:
-    bg1: '#0E2A3A'
-    bg2: '#06141D'
-    accent: '#31C8F0'
-    ink: '#EEFBFF'
-- id: modeltiers
-  name: 模型档位
-  category: creation
-  icon: sliders
-  purpose: 出图与视频的档位总览（时间 × 质量）
-  desc: 统一档位面板：出图三档（极速 Z-Image Turbo / 标准 FLUX FP8 / 极高标准 FLUX F16 GGUF）
-    与视频四档（极速、标准、高画质本地 Wan2.2 / 极高标准 MiniMax H3 云端，含原生音轨）。
-    每个档位都给出预估耗时、质量说明与底层模型；档位是用户语言，引擎是底层实现，映射统一在 hub/presets.py。
-  # ★★ kind: page —— 这是**工作台自己的一个面板页面**，不是独立服务。
-  # ★ 不能占端口、不能被服务管理器托管（否则会和工作台 8900 抢端口 → 回归报 degraded）。
-  kind: page
-  url: http://127.0.0.1:8900/#tiers
-  path: /Users/jiahu/AI-Hub
-  managed: false
-  version: v1.0
-  dev_date: '2026-12-05'
-  theme:
-    bg1: '#1A2A38'
-    bg2: '#0A141C'
-    accent: '#4EC9E8'
-    ink: '#EEF7FC'
 - id: manju
   name: 本地漫剧
   category: media
