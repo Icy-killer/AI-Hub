@@ -58,16 +58,34 @@ jobs:
           python --version
           node --version
 
-      # ── 1. 装 Python 依赖（★ CI 需要 PyInstaller + 后端依赖）──
-      - name: ★ 装 Python 依赖
+      # ── 1. 装 Python 依赖（★ ★ 分平台清单）──
+      # ★ ★ ★ opencv-python-headless 在 macOS arm64 上**没有 wheel** ★ ★ ★
+      # ★ ★ ★ ⇒ ★ macOS 用 requirements-ci-mac.txt（★ ★ 去掉它）★★ ★ ★
+      - name: ★ 装 Python 依赖（★ macOS）
+        if: matrix.platform == 'mac'
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements-desktop.txt
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install -r requirements-ci-mac.txt
+
+      - name: ★ 装 Python 依赖（★ Windows）
+        if: matrix.platform == 'win'
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install -r requirements-ci-win.txt
 
       # ── 2. 装 Node 依赖 ──
+      # ★ ★ ★ electron 的 postinstall 要下二进制，★ ★ ★
+      # ★ ★ ★ Windows 上默认源慢，★ ★ ★ 用 npmmirror 加速 ★ ★ ★
       - name: ★ 装 Node 依赖
         working-directory: desktop
-        run: npm install
+        env:
+          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+          ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
+        run: |
+          npm config set registry https://registry.npmmirror.com
+          npm install --no-audit --no-fund --loglevel=error
+          # ★ ★ 确认 electron 二进制真的下来了 ★ ★
+          node -e "const p=require('electron'); console.log('electron:', p)" 
 
       # ── 3. 组装内容（★ 代码 + 配置 + 资产）──
       - name: ★ 组装打包内容
@@ -82,11 +100,17 @@ jobs:
       - name: ★ 构建 .app（★ ★ --dir，★ ★ 绕开 dmg 的原生模块问题）
         if: matrix.platform == 'mac'
         working-directory: desktop
+        env:
+          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+          ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
         run: npx electron-builder --mac dir --publish never
 
-      - name: ★ 构建 .app（★ ★ mac）
+      - name: ★ 构建 .app（★ ★ Windows）
         if: matrix.platform == 'win'
         working-directory: desktop
+        env:
+          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+          ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
         run: npx electron-builder --win dir --publish never
 
       # ── 6. 平台专属的最终打包 ──
@@ -97,6 +121,9 @@ jobs:
       - name: ★ 打 Windows .exe（★ ★ NSIS 安装包）
         if: matrix.platform == 'win'
         working-directory: desktop
+        env:
+          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+          ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
         run: npx electron-builder --win nsis --publish never
 
       # ── 7. 收集产物 ──

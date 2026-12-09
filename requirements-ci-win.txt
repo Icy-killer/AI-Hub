@@ -1,0 +1,31 @@
+# 贾虎 AI 工作台 · Windows CI 依赖（★ 完整）
+#
+# ★ 由 hub/tools/gen_requirements.py 生成，★ ★ 别手改 ★ ★
+
+fastapi>=0.115
+uvicorn>=0.30
+python-multipart>=0.0.9
+jinja2>=3.1
+websockets>=12.0
+sqlalchemy>=2.0
+pyyaml>=6.0
+psutil>=6.0
+httpx>=0.27
+requests>=2.32
+aiohttp>=3.9
+pillow>=10.0
+numpy>=1.26
+python-docx>=1.1
+python-pptx>=0.6.23
+openpyxl>=3.1
+pymupdf>=1.24
+pikepdf>=8.0
+img2pdf>=0.5
+pillow-heif>=0.16
+pydantic>=2.7
+pydantic-settings>=2.3
+cryptography>=42.0
+beautifulsoup4>=4.12
+lxml>=5.0
+pyinstaller>=6.6
+onnxruntime>=1.17
