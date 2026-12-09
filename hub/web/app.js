@@ -722,7 +722,7 @@ function renderToday() {
   const stopped = apps.filter(a => a.state === 'stopped');
   const aiOk = State.aiHealth.filter(p => p.healthy).length;
 
-  let html = `<div class="stat-row">
+  let html = renderHomeChat() + `<div class="stat-row">
     <div class="stat">
       <div class="stat-label">应用总数</div>
       <div class="stat-value">${s.total ?? 0}</div>
@@ -782,30 +782,12 @@ function renderToday() {
        <button class="btn sm danger" data-act="stop-all">■ 全部停止</button>`);
   }
 
-  // 事件流水
-  html += `<div class="section">
-    <span class="section-icon">${iconSvg('book', 15)}</span>
-    <span class="section-title">最近事件</span>
-    <span class="section-desc">操作留痕</span>
-  </div><div class="card">`;
-  if (!State.events.length) {
-    html += `<div class="empty"><div class="empty-text">还没有事件记录</div></div>`;
-  } else {
-    for (const e of State.events.slice(0, 12)) {
-      html += `<div class="event event-level-${esc(e.level)}">
-        <span class="event-time">${fmtTime(e.ts)}</span>
-        <span class="event-msg">${esc(e.message)}</span>
-      </div>`;
-    }
-  }
-  html += `</div>`;
-
-  /* ★★ 2026-12-05 模型档位面板
-     ★ 用户诉求：「工作台无论出图还是做视频的模型还是很混乱」
-     ★ → 在「今天」页顶部直接给出**档位总览**（时间 × 质量），不用钻进模块里找。
-     ★ 档位定义在 hub/presets.py（唯一真源），这里只读 /api/tiers。 */
-  html += renderTierPanel();
-
+  /* ★★ 2026-12-09：★ ★ ★ 首页只做两件事 ★ ★ ★
+     ★ ★ ★ ① 顶部 AI 交流对话框（★ ★ ★ 可选模型与思考深度）★★ ★ ★
+     ★ ★ ★ ② 下面是各个服务（★ ★ ★ 统计条 + 分组卡片）★★ ★ ★
+     ★ ★ ★ 「最近事件」「模型档位面板」都撤了：★ ★ ★
+     ★ ★ ★   · 最近事件 → 各服务自己看历史，★ ★ ★ 或做全局「近期活动」侧栏 ★ ★ ★
+     ★ ★ ★   · 档位面板 → 设置里就有模型配置，★ ★ ★ ★ ★ 首页不再重复 ★ ★ ★ */
   return html;
 }
 
@@ -3269,6 +3251,8 @@ async function deleteMemory(id) {
 /* ---------------- 事件绑定 ---------------- */
 
 function bindContentEvents(root = document) {
+  /* ★ ★ 2026-12-09：★ ★ ★ 首页 AI 对话框绑定 ★ ★ ★ */
+  if (typeof bindHomeChat === 'function') bindHomeChat(root);
   $$('[data-act]', root).forEach(el => {
     el.onclick = (ev) => {
       ev.stopPropagation();

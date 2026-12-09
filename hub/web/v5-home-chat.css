@@ -1,0 +1,84 @@
+/* ============================================================
+   ★ 首页 AI 对话框（★ ★ 2026-12-09）★★ ★
+   —— 扁平 + 纯白，★ ★ ★ 无渐变无发光，★ ★ ★ 跟工作台其它卡片一致 ★ ★ ★
+   ============================================================ */
+
+.home-chat {
+  margin-bottom: 18px;
+  padding: 14px 16px 12px;
+}
+
+.home-chat-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.home-chat-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
+.home-chat-sub {
+  font-size: 13px;
+  color: var(--ui-text-3);
+}
+
+.home-chat-tools {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 8px;
+}
+
+.home-chat-log {
+  max-height: 320px;
+  overflow-y: auto;
+  margin-bottom: 10px;
+}
+
+.home-chat-log:empty {
+  display: none;
+}
+
+.hc-msg {
+  max-width: 86%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin-bottom: 8px;
+}
+
+.hc-me {
+  margin-left: auto;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  color: var(--ui-text);
+}
+
+.hc-ai {
+  background: transparent;
+  border-left: 2px solid var(--ui-accent);
+  padding-left: 12px;
+  color: var(--ui-text);
+}
+
+.home-chat-input {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.home-chat-input .textarea {
+  flex: 1;
+  min-height: 44px;
+  max-height: 160px;
+  font-size: 14px;
+}

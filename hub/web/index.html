@@ -15,6 +15,7 @@
      扁平覆盖层会重置 transform/transition，先加载会被打回。
      （动效层只用 transform/opacity + 实色，零渐变零重投影，不破坏扁平审美） -->
 <link rel="stylesheet" href="/assets/v5-motion.css?v=77">
+  <link rel="stylesheet" href="/assets/v5-home-chat.css?v=1">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%2307C160'/><text y='72' x='50' text-anchor='middle' font-size='58'>虎</text></svg>">
 </head>
 <body data-module="hub">
@@ -138,7 +139,8 @@
      app.js 的 renderSettings() 会直接调 renderLoginCenter() -->
 <script src="/assets/login-center.js?v=1"></script>
 <!-- ★ 2026-12-07 长期记忆页签（工作台级 · 对话自我沉淀） -->
-<script src="/assets/app.js?v=21"></script>
+<script src="/assets/home-chat.js?v=1"></script>
+<script src="/assets/app.js?v=22"></script>
 <!-- ★ 2026-12-05 统一交互动效层（window.V5Motion）
      —— 放最后：它会在 DOMContentLoaded 时自动接线全站按钮，
         晚加载不影响它工作，但早加载能更早接管。 -->
