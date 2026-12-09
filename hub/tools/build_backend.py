@@ -77,7 +77,37 @@ def _collect(src: Path, dest: str, *, skip_dirs=SKIP_DIRS, skip_suffixes=SKIP_SU
 
 def _hidden_imports() -> list[str]:
     """★ ★ 模块的 hidden-imports（★ ★ PyInstaller 静态分析看不到它们）★★ ★"""
-    out = ["hub.modules.fortune.server"]
+    # ★ ★ ★ 运行时动态 import 的第三方包（★ ★ ★ PyInstaller 静态分析看不到）★★★ ★ ★
+    # ★ ★ ★ pydantic_settings：★ ★ ★ trading 等模块在运行时 import，★★ ★ ★
+    # ★ ★ ★ 不加 hidden-import 就会报 ModuleNotFoundError ★ ★ ★
+    # ★ ★ ★ 运行时动态 import 的第三方包（★ ★ ★ PyInstaller 静态分析看不到）★★★ ★ ★
+    # ★ ★ ★ 这些是模块在**运行时**才 import 的，★ ★ ★
+    # ★ ★ ★ 不加 hidden-import 就会报 ModuleNotFoundError ★ ★ ★
+    # ★ ★ ★ ★ pydantic_settings 就是这样挂的（★ ★ trading 模块）★★★ ★ ★
+    out = [
+        "hub.modules.fortune.server",
+        # ★ ★ 配置与校验 ★ ★
+        "pydantic", "pydantic_settings", "dotenv", "email_validator",
+        # ★ ★ 网络 ★ ★
+        "httpx", "httpcore", "h11", "aiohttp", "requests", "urllib3",
+        "websockets", "wsproto", "anyio", "certifi",
+        # ★ ★ Web 框架（★ ★ uvicorn 的循环/协议要显式列）★★ ★
+        "uvicorn.logging", "uvicorn.loops.auto", "uvicorn.loops.asyncio",
+        "uvicorn.protocols.http.auto", "uvicorn.protocols.http.h11_impl",
+        "uvicorn.protocols.websockets.auto",
+        "uvicorn.protocols.websockets.websockets_impl",
+        "uvicorn.lifespan.on", "uvicorn.lifespan.off",
+        # ★ ★ 文档与图片处理 ★ ★
+        "PIL", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont",
+        "numpy", "cv2", "fontTools", "fitz", "pymupdf",
+        "docx", "pptx", "openpyxl", "img2pdf",
+        "pypdf", "pypdfium2", "pdfminer", "PyPDF2",
+        "lxml", "bs4",
+        # ★ ★ 语音/识别（★ ★ 只在装了对应模块时才有）★★ ★
+        "onnxruntime", "rapidocr_onnxruntime",
+        # ★ ★ 数据与工具 ★ ★
+        "psutil", "scipy", "pytesseract",
+    ]
     mods_dir = ROOT / "hub" / "modules"
     if mods_dir.exists():
         for md in sorted(mods_dir.iterdir()):
@@ -140,7 +170,11 @@ def build_spec(spec_path: Path) -> Path:
         "    hookspath=[],",
         "    hooksconfig={},",
         "    runtime_hooks=[],",
-        "    excludes=['tkinter', 'matplotlib', 'IPython', 'pytest', 'notebook'],",
+        # ★ ★ ★ 排除重量的/本包不带的（★ ★ ★ 免得 PyInstaller 找不到时报错）★★★ ★ ★
+        "    excludes=['tkinter', 'matplotlib', 'IPython', 'pytest', 'notebook',"
+        "              'torch', 'torchvision', 'diffusers', 'transformers',"
+        "              'faster_whisper', 'whisper', 'playwright', 'mediapipe',"
+        "              'paddleocr', 'speech_recognition', 'tensorboard'],",
         "    noarchive=False,",
         "    optimize=0,",
         ")",

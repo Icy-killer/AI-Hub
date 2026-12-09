@@ -54,7 +54,26 @@ async function main() {
     darwinDarkModeSupport: true,
   });
 
-  const appPath = paths[0];
+  // ★ ★ ★ packager 的输出结构（★ ★ ★ mac）★★ ★ ★
+  // ★ ★ ★   <out>/AI-Hub-darwin-arm64/AI-Hub.app  ★ ★ ★
+  // ★ ★ ★   —— 目录里**再套一层 .app** ★ ★ ★
+  // ★ ★ ★ ⇒ ★ ★ ★ 真正要用的 .app 是**里面那个** ★ ★ ★
+  const rawPath = paths[0];
+  let appPath = rawPath;
+  if (!rawPath.endsWith('.app')) {
+    const inner = fs.readdirSync(rawPath)
+      .map((n) => path.join(rawPath, n))
+      .find((p) => p.endsWith('.app') && fs.statSync(p).isDirectory());
+    if (inner) appPath = inner;
+  }
+  // ★ ★ 统一改名为 AI-Hub.app（★ ★ ★ dmg 里也好看）★★ ★
+  const finalPath = path.join(path.dirname(appPath), 'AI-Hub.app');
+  if (appPath !== finalPath) {
+    fs.rmSync(finalPath, { recursive: true, force: true });
+    fs.renameSync(appPath, finalPath);
+    console.log(`  ★ 重命名：${path.basename(appPath)} → AI-Hub.app`);
+  }
+  appPath = finalPath;
   console.log(`  ✅ ${appPath}  ${human(dirSize(appPath))}`);
 
   // ── 拷后端与配置进 Resources ──
