@@ -87,5 +87,25 @@ def main() -> None:
     print(f"  ✅ icon.png（{OUT / 'icon.png'}）")
 
 
+def make_ico() -> Path:
+    """★ ★ 生成 Windows 的 .ico（★ ★ 2026-12-08）★★ ★
+
+    ★ ★ ★ Windows 打包需要 ``build/icon.ico``，★ ★ ★
+    ★ ★ ★ 没有它 @electron/packager 会直接报错 ★ ★ ★
+    """
+    from PIL import Image
+    out = OUT / "icon.ico"
+    src = OUT / "icon-1024.png"
+    if not src.exists():
+        src = OUT / "icon.png"
+    img = Image.open(src).convert("RGBA")
+    # ★ ★ ico 里放多个尺寸（★ ★ Windows 会挑合适的）★★ ★
+    img.save(out, format="ICO", sizes=[(16, 16), (32, 32), (48, 48),
+                                      (64, 64), (128, 128), (256, 256)])
+    return out
+
+
 if __name__ == "__main__":
+    make_ico()
     main()
+
