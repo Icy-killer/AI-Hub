@@ -64,12 +64,17 @@ function main() {
       process.env.ELECTRON_BUILDER_BINARIES_MIRROR
       || 'https://npmmirror.com/mirrors/electron-builder-binaries/',
   };
-  // ★ ★ ★ Windows 上 npx 是 ``npx.cmd``（★ ★ ★ 无扩展名的 ``npx`` 会 ENOENT）★★★ ★ ★
-  const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  // ★ ★ ★ Windows 上的两个坑（★ ★ ★ 2026-12-09）★★★ ★ ★
+  // ★ ★ ★ ① npx 是 ``npx.cmd``（★ ★ ★ 无扩展名的 ``npx`` → ENOENT）★★★ ★ ★
+  // ★ ★ ★ ② ``execFileSync`` 不能直接跑 ``.cmd``（★ ★ ★ → EINVAL），★★ ★ ★
+  // ★ ★ ★    ★ ★ ★ 必须走 shell ★ ★ ★
+  // ★ ★ ★ ⇒ ★ ★ Windows 用 ``shell: true`` + ``npx.cmd`` ★ ★ ★
+  const isWin = process.platform === 'win32';
+  const NPX = isWin ? 'npx.cmd' : 'npx';
   execFileSync(NPX, [
     'electron-builder', '--win', 'nsis', '--x64', '--publish', 'never',
     '--config', cfgPath,
-  ], { cwd: __dirname, stdio: 'inherit', env });
+  ], { cwd: __dirname, stdio: 'inherit', env, shell: isWin });
 
   // ── 3. 报产物 ──
   const outDir = path.join(DIST, 'win-builder');
