@@ -323,8 +323,13 @@ apps:
   desc: 笔画级扰动（旋转/平移/笔压/基线起伏/洇染/涂改），59 款手写/楷体/毛笔字体库，标点位置逐字体实测校正（句号重绘为实心），可从照片提取个人笔迹建字体并填进打印好的试卷。
   kind: service
   path: /Users/jiahu/AI-Hub/hub/modules/handwriting
-  entry: run.sh
+  # ★ ★ ★ 2026-12-09：★ ★ ★ 改用 server.py（★ ★ ★ run.sh 是 bash，★ ★ ★ Windows 跑不了）★★★ ★ ★
+  # ★ ★ ★ 2026-12-09：★ ★ ★ 改用 main_entry.py（★ ★ ★ run.sh 是 bash，★ ★ ★ Windows 跑不了）★★★ ★ ★
+  # ★ ★ ★ ★ ★ 而且本模块已有一个 ``server/`` **包**，★ ★ ★ ★ ★
+  # ★ ★ ★ ★ ★ 所以入口**不能**叫 server.py（★ ★ ★ ★ ★ Python 会优先用包）★★★ ★ ★ ★ ★
+  entry: main_entry.py
   args:
+  - '--port'
   - '8914'
   port: 8914
   health: /api/health

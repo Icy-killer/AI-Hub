@@ -444,17 +444,31 @@ def load(path: Path | None = None) -> Registry:
             # ★ ★ ★ ② 模块入口靠 ``AIHUB_MODULE_ENTRY`` 传（★ ★ 冻结后 argv 会被吞）★★ ★
             # ★ ★ ★ ③ 命令行里的 .py 路径要**去掉**（★ 免得被当脚本参数）★★ ★
             # ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★
-            if spec.python:
+            # ★ ★ ★ 2026-12-09：★ ★ ★ **不要**用 ``if spec.python:`` 把关 ★ ★ ★
+            # ★ ★ ★ （★ ★ ★ handwriting 的 registry 里**没有** ``python:`` 字段，★★ ★ ★
+            # ★ ★ ★ ★ ★ 整个 env 赋值块被跳过，★ ★ ★ ★ ★ 模块名/入口都没设）★★★ ★ ★
+            # ★ ★ ★ ⇒ ★ ★ ★ 只要有模块路径就都要设 ★ ★ ★
+            if spec.path:
                 spec.python_bin = _sys.executable
                 spec.env = dict(spec.env or {})
-                entry_path = paths.ROOT / "hub" / "modules" / spec.id / "server.py"
+                # ★ ★ ★ 入口路径按 registry 的 entry 字段算，★ ★ ★
+                # ★ ★ ★ 不能硬编码 server.py（★ ★ ★ handwriting 是 main_entry.py）★★★ ★ ★
+                _entry_file = (spec.entry or "server.py").strip()
+                entry_path = paths.ROOT / "hub" / "modules" / spec.id / _entry_file
                 if entry_path.exists():
                     spec.env["AIHUB_MODULE_ENTRY"] = str(entry_path)
                 # ★ ★ ★ 2026-12-08：★ ★ ★ 同时给**模块名** ★ ★ ★
                 # ★ ★ ★ （★ ★ ★ 打包后磁盘上**没有 .py 文件**（★ ★ ★ 收进归档了）★★ ★ ★
                 # ★ ★ ★ ★ ★ ⇒ ★ ★ ★ 只能按模块名 import ★ ★ ★ ★ ★
-                # ★ ★ ★ ★ ★ ⇒ ★ ★ ★ ``AIHUB_MODULE_NAME`` = ``hub.modules.<id>.server``★★ ★ ★
-                spec.env["AIHUB_MODULE_NAME"] = f"hub.modules.{spec.id}.server"
+                # ★ ★ ★ 模块名按 registry 的 entry 字段推导，★ ★ ★
+                # ★ ★ ★ 不能硬编码 ``.server``（★ ★ ★ handwriting 的入口是 main_entry.py）★★★ ★ ★
+                _entry = _entry_file
+                if _entry.endswith(".py"):
+                    _entry = _entry[:-3]
+                # ★ ★ ★ 入口在子目录时（★ ★ ★ 如 server/app.py）★ ★ ★ ★ ★
+                # ★ ★ ★ 模块名要带上子包：★ ★ ★ hub.modules.<id>.server.app ★ ★ ★ ★ ★
+                _entry = _entry.replace("/", ".").replace("\\", ".")
+                spec.env["AIHUB_MODULE_NAME"] = f"hub.modules.{spec.id}.{_entry}"
                 spec.env["AIHUB_MODULE_ID"] = spec.id
                 spec.args = [a for a in spec.args
                              if not (isinstance(a, str) and a.endswith(".py"))]

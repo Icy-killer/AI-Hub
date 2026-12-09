@@ -1480,9 +1480,41 @@ if WEB_DIR.exists():
 
 
 
+def _resolve_port(default: int) -> int:
+    """★ ★ 决定本模块用哪个端口（★ ★ 2026-12-08）★★ ★
+
+    ★ ★ ★ 优先级：★ ★ ★
+    ★ ★ ★ · argv 里的 ``--port N``（★ ★ ★ supervisor 传进来的）★★★ ★ ★
+    ★ ★ ★ · ``AIHUB_PORT_OFFSET``（★ ★ ★ 桌面版整体偏移，★ ★ ★ 避免和开发版撞）★★★ ★ ★
+    ★ ★ ★ · 模块默认端口 ★ ★ ★
+    """
+    import os
+    import sys as _sys
+    argv = list(_sys.argv)
+    for i, a in enumerate(argv):
+        if a == "--port" and i + 1 < len(argv):
+            try:
+                return int(argv[i + 1])
+            except ValueError:
+                break
+        if a.startswith("--port="):
+            try:
+                return int(a.split("=", 1)[1])
+            except ValueError:
+                break
+    try:
+        off = int(os.environ.get("AIHUB_PORT_OFFSET", "0") or 0)
+    except ValueError:
+        off = 0
+    if off:
+        return default + off
+    return default
+
+
 def main() -> None:
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=8921, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=_resolve_port(8921),
+                   log_level="warning")
 
 
 if __name__ == "__main__":
