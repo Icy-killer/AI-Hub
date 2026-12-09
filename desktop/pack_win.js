@@ -64,7 +64,9 @@ function main() {
       process.env.ELECTRON_BUILDER_BINARIES_MIRROR
       || 'https://npmmirror.com/mirrors/electron-builder-binaries/',
   };
-  execFileSync('npx', [
+  // ★ ★ ★ Windows 上 npx 是 ``npx.cmd``（★ ★ ★ 无扩展名的 ``npx`` 会 ENOENT）★★★ ★ ★
+  const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+  execFileSync(NPX, [
     'electron-builder', '--win', 'nsis', '--x64', '--publish', 'never',
     '--config', cfgPath,
   ], { cwd: __dirname, stdio: 'inherit', env });
