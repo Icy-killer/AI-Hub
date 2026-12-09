@@ -223,6 +223,13 @@ def _run_module_mode(entry: str = "") -> int:
             skip_next = True
             continue
         mod_args.append(a)
+    # ★ ★ ★ 2026-12-09：★ ★ ★ 加 faulthandler（★ ★ ★ 卡住时自动 dump 栈）★★★ ★ ★
+    # ★ ★ ★ ★ ★ 模块 import 可能卡在网络/IO，★ ★ ★ ★ ★ 有了它就能定位 ★ ★ ★ ★ ★
+    try:
+        import faulthandler
+        faulthandler.dump_traceback_later(25, exit=True)
+    except Exception:      # noqa: BLE001
+        pass
     sys.argv = [str(target)] + mod_args
     print(f"[aihub] 模块模式：{target.name if target is not None else entry_s} "
           f"{' '.join(sys.argv[1:])}")
@@ -276,6 +283,14 @@ def _run_module_mode(entry: str = "") -> int:
                     _pkg_name = mod_name.rsplit(".", 1)[0] if "." in mod_name else ""
                     _pkg = _il.import_module(_pkg_name)
                     for _mi in _pu.iter_modules(getattr(_pkg, "__path__", [])):
+                        # ★ ★ ★ 跳过测试脚本与私有模块 ★ ★ ★
+                        # ★ ★ ★ （★ ★ ★ travel 里有 ``_test_localmode_report.py``，★★ ★ ★
+                        # ★ ★ ★ ★ ★ 它 import 时会**发 HTTP 请求**，★ ★ ★ ★ ★
+                        # ★ ★ ★ ★ ★ 不跳过的话模块**永远起不来**）★★★ ★ ★
+                        if _mi.name.startswith("_"):
+                            continue
+                        if _mi.name.startswith("test") or _mi.name.endswith("_test"):
+                            continue
                         _sub = f"{_pkg_name}.{_mi.name}"
                         try:
                             _m = _il.import_module(_sub)
