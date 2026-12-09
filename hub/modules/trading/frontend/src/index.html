@@ -1750,6 +1750,11 @@ async function refreshAll() {
   try {
     const tasks = [loadIndices()];
     if (S.token) tasks.push(loadWatchlist(true), loadPositions('real'), loadPositions('virtual'), loadAccount());
+    // ★ ★ ★ 2026-12-09：★ ★ ★ 持仓面板（★ 仓位 / 当日盈亏 / 浮动盈亏 / 风险仪表）★★ ★ ★
+    // ★ ★ ★ ★ ★ 之前没接进全局轮询，★ ★ ★ ★ ★ 所以「交易台和虚拟仓最上面的仓位盈亏」
+    // ★ ★ ★ ★ ★ 一直不跟着行情实时刷新。★ ★ ★ ★ ★
+    // ★ ★ ★ ★ ★ ⇒ ★ ★ ★ ★ ★ 现在每轮都一起刷新，★ ★ ★ ★ ★ 全页面数据一致 ★ ★ ★ ★ ★
+    if (S.token && window.refreshAllPosPanels) tasks.push(window.refreshAllPosPanels());
     await Promise.allSettled(tasks);     // 并行 + 互不阻塞
   } finally {
     S.refreshing = false;

@@ -371,6 +371,19 @@
   window.redrawPosCharts = redrawCharts;
   window.refreshPosPanel = refreshPanel;
 
+  // ★ ★ ★ 2026-12-09：★ ★ ★ 全局刷新（★ 交易台 / 虚拟仓 / 驾驶舱）★★ ★ ★
+  // ★ ★ ★ 用户诉求：「交易台和虚拟仓最上面的仓位、盈亏之类分析的
+  // ★ ★ ★ ★ ★ 不是跟着情况实时刷新的，★ ★ ★ ★ ★ 要保证全页面一致」★★★ ★ ★ ★ ★ ★
+  // ★ ★ ★ ⇒ ★ ★ ★ ★ ★ 实仓与虚仓**都要刷**，★ ★ ★ ★ ★ 不只是当前激活的那个 ★ ★ ★ ★ ★
+  window.refreshAllPosPanels = async function () {
+    try {
+      await Promise.allSettled([
+        refreshPanel('real'),
+        refreshPanel('virtual'),
+      ]);
+    } catch (e) { /* ignore */ }
+  };
+
   // ★ 主题切换（浅/暗）→ 重画持仓面板
   //   风险仪表是**内联 SVG**（颜色是解析后的 hex，不是 CSS 变量）→ 必须重新生成
   document.addEventListener('themechange', () => {
