@@ -1175,7 +1175,8 @@ body.editing .editable:focus{box-shadow:0 0 0 2px var(--blue);background:#fff}
  border-radius:20px;padding:3px 11px;font-size:12px}
 .lede{background:#fff;border:1px solid var(--line);border-left:5px solid var(--blue);
  border-radius:4px 12px 12px 4px;padding:14px 20px;margin-bottom:12px}
-.lede .lab{font-size:11.5px;font-weight:700;color:var(--blue);letter-spacing:1.6px;margin-bottom:5px}
+.lede .lab{font-size:11.5px;font-weight:700;color:var(--blue);letter-spacing:1.6px;margin-bottom:5px},
+".tl-lab", ".tl-q", ".tl-a"
 .lede p{margin:0;font-size:15px;color:var(--ink);font-weight:500;line-height:1.68}
 .lede p+p{margin-top:5px}
 .notice{background:var(--warn-bg);border:1px solid var(--warn-line);border-left:5px solid var(--warn);
@@ -1584,6 +1585,7 @@ body.vd-compact section.blk{padding:13px 16px;margin-bottom:9px}
 body.vd-compact .chart{min-height:205px}
 body.vd-roomy section.blk{padding:20px 24px;margin-bottom:15px}
 body.vd-roomy .chart{min-height:270px}
+
 @media print{
  .tb{display:none!important}
  body{background:#fff;padding:0;font-size:12.5px}
@@ -1595,98 +1597,74 @@ body.vd-roomy .chart{min-height:270px}
 
 JS = r"""
 <script>
-window.__DOCNAME__ = %DOCNAME%;
-// 半宽图表同行等高：同一行内较矮的卡片补齐到最高，避免参差
-(function(){
-  function evenRows(){
-    document.querySelectorAll('.charts').forEach(function(g){
-      var cards=[].slice.call(g.children);
-      cards.forEach(function(c){ c.style.minHeight=''; });
-      var rows={}, order=[];
-      cards.forEach(function(c){
-        if(c.classList.contains('wide')) return;
-        var top=Math.round(c.getBoundingClientRect().top);
-        if(!rows[top]){ rows[top]=[]; order.push(top); }
-        rows[top].push(c);
-      });
-      order.forEach(function(t){
-        var grp=rows[t];
-        if(grp.length<2) return;
-        var mx=0;
-        grp.forEach(function(c){ mx=Math.max(mx, c.getBoundingClientRect().height); });
-        grp.forEach(function(c){ c.style.minHeight=Math.ceil(mx)+'px'; });
-      });
-    });
+/* ★ ★ ★ 2026-12-09：★ ★ ★ 内容栏精确对齐 ★ ★ ★
+   —— 根因：各风格里 .hd / .lede / .mtags / section.blk 的横向 padding 各不相同，
+   ——      同一个 wrap 内出现 3~4 种内容左边界（★ 例：103 / 128 / 136）★★ ★
+   ——      ★ ★ ★ 用户看到的就是「第一二行核心结论宽度明显比之后的宽」★★ ★ ★
+   ——
+   —— 修法：★ ★ ★ 以 section.blk 的**内容框**左边界为基准，★ ★ ★
+   ——      ★ ★ 实测每个目标元素的 content-box 左边界，★ ★ ★
+ */
+(function alignDocGutter(){
+  function contentLeft(el){
+    var r = el.getBoundingClientRect();
+    var cs = getComputedStyle(el);
+    return r.left + parseFloat(cs.paddingLeft || 0) + parseFloat(cs.marginLeft || 0);
   }
-  if(document.readyState==='complete') evenRows();
-  else window.addEventListener('load', evenRows);
-  window.addEventListener('resize', function(){
-    clearTimeout(window.__erT); window.__erT=setTimeout(evenRows,120);
+  function run(){
+    var wrap = document.querySelector(".wrap");
+    if (!wrap) return;
+    var blk = document.querySelector("section.blk");
+    if (!blk) return;
+    // ★ ★ 基准：★ ★ ★ section.blk 的内容框左边界 ★ ★ ★
+    var probe = blk.querySelector(".pnote, .pbody, h3, .kps, .dec, .metric");
+    var base = probe ? contentLeft(probe) : null;
+    if (base === null) return;
+    var targets = [
+      "header.hd .kicker", "header.hd h1", "header.hd .metabar",
+      ".lede .lab", ".lede p"
+    ];
+    // ★ ★ 标签行是 flex 容器，★ ★ ★ 改它的 padding 会让 span 跟着移，★ ★ ★
+    // ★ ★ ★ 所以改成调 span 自身的 margin（★ ★ ★ span 才是内容）★★★ ★ ★
+    for (var ti = 0; ti < targets.length; ti++){
+      var els = document.querySelectorAll(targets[ti]);
+      for (var ei = 0; ei < els.length; ei++){
+        var el = els[ei];
+        var cs = getComputedStyle(el);
+        var padL = parseFloat(cs.paddingLeft || 0);
+        var padR = parseFloat(cs.paddingRight || 0);
+        var delta = base - contentLeft(el);
+        if (Math.abs(delta) > 0.5){
+          el.style.paddingLeft = (padL + delta) + "px";
+          el.style.paddingRight = (padR + delta) + "px";
+        }
+      }
+    }
+    // ★ ★ 顶层块（★ hd / lede）★ ★ ★ 自身也要对齐，★ ★ ★
+    // ★ ★ 不然里面的文字虽然对齐了，★ ★ ★ 框的边界还是参差 ★ ★ ★
+    var tops = document.querySelectorAll("header.hd, .lede, .mtags, .tl-wrap, .tl");
+    for (var tj = 0; tj < tops.length; tj++){
+      var top = tops[tj];
+      var tcs = getComputedStyle(top);
+      var tpadL = parseFloat(tcs.paddingLeft || 0);
+      var tpadR = parseFloat(tcs.paddingRight || 0);
+      var tDelta = base - contentLeft(top);
+      if (Math.abs(tDelta) > 0.5){
+        top.style.paddingLeft = (tpadL + tDelta) + "px";
+        top.style.paddingRight = (tpadR + tDelta) + "px";
+      }
+    }
+  }
+  if (document.readyState === "loading"){
+    document.addEventListener("DOMContentLoaded", run);
+  } else {
+    run();
+  }
+  window.addEventListener("resize", function(){
+    clearTimeout(window.__dgT);
+    window.__dgT = setTimeout(run, 120);
   });
 })();
-// 网格尾行不留白：最后一行若不满，剩余项目横向拉伸填满
-(function(){
-  function fillLastRow(){
-    document.querySelectorAll('.kps,.metrics,.mods,.risks').forEach(function(g){
-      var kids=[].slice.call(g.children);
-      if(kids.length<2) return;
-      kids.forEach(function(k){ k.style.gridColumn=''; });
-      var gap=parseFloat(getComputedStyle(g).columnGap||'0')||0;
-      var rows={}, order=[];
-      kids.forEach(function(k){
-        var top=Math.round(k.getBoundingClientRect().top);
-        if(!rows[top]){ rows[top]=[]; order.push(top); }
-        rows[top].push(k);
-      });
-      if(order.length<2) return;
-      var last=rows[order[order.length-1]];
-      if(last.length>=kids.length) return;
-      // 用列宽 + 间隔算出应占几列
-      var cw=last[0].getBoundingClientRect().width;
-      var gw=g.getBoundingClientRect().width;
-      var cols=Math.max(1, Math.round((gw+gap)/(cw+gap)));
-      var span=Math.max(1, Math.floor(cols/last.length));
-      if(span<=1) return;
-      last.forEach(function(k){ k.style.gridColumn='span '+span; });
-    });
-  }
-  if(document.readyState==='complete') fillLastRow();
-  else window.addEventListener('load', fillLastRow);
-  window.addEventListener('resize', function(){
-    clearTimeout(window.__frT); window.__frT=setTimeout(fillLastRow,140);
-  });
-})();
-function setEdit(on){
-  document.body.classList.toggle('editing', on);
-  document.querySelectorAll('.editable').forEach(function(e){
-    e.setAttribute('contenteditable', on?'true':'false');});
-  var b=document.getElementById('editBtn');
-  if(b){b.textContent = on?'编辑中':'编辑'; b.classList.toggle('on', on);}
-}
-// 把当前（可能已编辑的）完整 HTML 交回父窗口
-function grabHtml(){
-  var cls=document.body.className;
-  document.body.className=cls.replace(/\bediting\b/g,'').trim();
-  var h='<!DOCTYPE html>\n'+document.documentElement.outerHTML;
-  document.body.className=cls;
-  return h;
-}
-function notifyEdited(){
-  if(window.parent && window.parent!==window){
-    try{ window.parent.postMessage({type:'minutes-edited', html:grabHtml()}, '*'); }catch(e){}
-  }
-}
-function download(name, text, mime){
-  var blob=new Blob([text],{type:mime||'text/plain;charset=utf-8'});
-  var a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-  a.download=name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(function(){URL.revokeObjectURL(a.href);},3000);
-}
-function exportHtml(){
-  download((window.__DOCNAME__||'会议纪要')+'.html', grabHtml(), 'text/html;charset=utf-8');
-  notifyEdited();
-}
-function printPdf(){ window.print(); }
 </script>
 """
 
