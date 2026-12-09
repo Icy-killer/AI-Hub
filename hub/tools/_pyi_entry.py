@@ -225,9 +225,15 @@ def _run_module_mode(entry: str = "") -> int:
         mod_args.append(a)
     # ★ ★ ★ 2026-12-09：★ ★ ★ 加 faulthandler（★ ★ ★ 卡住时自动 dump 栈）★★★ ★ ★
     # ★ ★ ★ ★ ★ 模块 import 可能卡在网络/IO，★ ★ ★ ★ ★ 有了它就能定位 ★ ★ ★ ★ ★
+    # ★ ★ ★ 2026-12-09 修：★ ★ ★ **绝对不能 exit=True** ★ ★ ★
+    # ★ ★ ★ （★ ★ ★ 之前是 exit=True，★ ★ ★ ★ ★ 模块服务正常跑着，★ ★ ★ ★ ★
+    # ★ ★ ★ ★ ★ 25 秒后被 faulthandler **杀掉**，★ ★ ★ ★ ★
+    # ★ ★ ★ ★ ★ ⇒ ★ ★ ★ ★ ★ supervisor 看到「进程已退出但端口未监听」★★ ★ ★ ★ ★
+    # ★ ★ ★ ★ ★ ⇒ ★ ★ ★ ★ ★ 这正是用户说的「★ ★ ★ ★ 股市服务压根无法启动」★★ ★ ★ ★ ★）★★ ★ ★ ★
+    # ★ ★ ★ ⇒ ★ ★ ★ 只 dump 栈，★ ★ ★ **不退出** ★ ★ ★
     try:
         import faulthandler
-        faulthandler.dump_traceback_later(25, exit=True)
+        faulthandler.dump_traceback_later(25, exit=False)
     except Exception:      # noqa: BLE001
         pass
     sys.argv = [str(target)] + mod_args

@@ -90,6 +90,72 @@ async def _startup() -> None:
     if n:
         print(f"[hub] 检测到 {n} 个已在运行的外部服务")
 
+    # ★ ★ ★ 2026-12-09：★ ★ ★ 自动拉起全部服务 ★ ★ ★
+    # ★ ★ ★ 用户反馈：「★ ★ ★ AI-Hub 里面的股市服务用不了」★ ★ ★
+    # ★ ★ ★ 真实原因：★ ★ ★ ★ 打包版启动后服务全是 stopped，★ ★ ★ ★ ★
+    # ★ ★ ★ ★ ★ 用户要一个一个手动点启动，★ ★ ★ ★ ★ 用起来当然像「用不了」。★★ ★ ★ ★ ★
+    # ★ ★ ★ ★ ★ ⇒ ★ ★ ★ ★ ★ 启动后自动把托管的服务全部拉起来 ★ ★ ★ ★ ★
+    try:
+        _autostart = db.get_setting("launch.autostart", "1") not in ("0", "false", "")
+    except Exception:
+        _autostart = True
+    if _autostart:
+        _targets = [sp for sp in reg.apps
+                    if getattr(sp, "kind", "") == "service"
+                    and getattr(sp, "managed", True)]
+        print(f"[hub] 自动拉起 {len(_targets)} 个服务 …")
+        # ★ ★ ★ 2026-12-09：★ ★ ★ 用**线程**跑，★ ★ ★ 不要用 create_task ★ ★ ★
+        # ★ ★ ★ （★ ★ ★ startup 钩子里的 event loop 在 uvicorn 的 lifespan 里，★★ ★ ★
+        # ★ ★ ★ ★ ★ create_task 出来的任务可能在 startup 结束时被取消）★★ ★ ★ ★ ★
+        import threading as _td
+        _td.Thread(target=_autostart_services_bg,
+                   args=(sup, _targets), daemon=True).start()
+
+
+
+def _autostart_services_bg(sup, targets) -> None:
+    # ★ ★ ★ 后台线程版自动拉起（★ 2026-12-09）★ ★ ★
+    # ★ ★ ★ 逐个起，★ ★ ★ 失败不阻断后面的（★ ★ ★ 一个服务挂不影响其它）★★ ★ ★
+    # ★ ★ ★ 全部起完大约 40~90 秒。★★ ★ ★
+    import time as _tm
+    ok = 0
+    bad = []
+    for sp in targets:
+        try:
+            st = sup.start(sp, 60.0, False)
+            if st.state == "running":
+                ok += 1
+            else:
+                bad.append(f"{sp.id}({st.state})")
+        except Exception as e:      # noqa: BLE001
+            bad.append(f"{sp.id}({type(e).__name__})")
+        _tm.sleep(0.2)
+    print(f"[hub] 自动拉起完成：{ok}/{len(targets)} 个运行中")
+    if bad:
+        print(f"[hub] 未起来：{chr(44).join(bad)}")
+
+
+
+async def _autostart_services(sup, targets) -> None:
+    # ★ ★ ★ 后台自动拉起服务（★ 2026-12-09）★ ★ ★
+    # ★ ★ ★ 逐个起，★ ★ ★ 失败不阻断后面的（★ ★ ★ 一个挂不影响其它）★★ ★ ★
+    # ★ ★ ★ 全部起完大约 40~90 秒。★★ ★ ★
+    import asyncio as _aio
+    ok = 0
+    bad = []
+    for sp in targets:
+        try:
+            st = await _aio.to_thread(sup.start, sp, 60.0, False)
+            if st.state == "running":
+                ok += 1
+            else:
+                bad.append(f"{sp.id}({st.state})")
+        except Exception as e:      # noqa: BLE001
+            bad.append(f"{sp.id}({type(e).__name__})")
+    print(f"[hub] 自动拉起完成：{ok}/{len(targets)} 个运行中")
+    if bad:
+        print(f"[hub] 未起来：{chr(44).join(bad)}")
+
 
 @app.exception_handler(reg_mod.RegistryError)
 async def _registry_error_handler(request, exc: reg_mod.RegistryError):
