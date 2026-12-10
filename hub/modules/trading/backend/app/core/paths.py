@@ -117,15 +117,99 @@ def _resource_dir(name: str) -> Path:
     return candidates[0] if candidates else Path(name)
 
 
+def _bundle_roots() -> List[Path]:
+    """
+    ★ ★ ★ 打包版的 **bundle 根目录**候选（就是含 ``hub/`` 的那一层）★★ ★
+
+    ★ ★ ★ 跟 ``_resource_dir`` 的区别：★ ★ ★
+    ★ ★ ★ 那个函数找的是 **bundle 根级**的某个子目录（``web`` / ``seed``），★★ ★
+    ★ ★ ★ 这个找的是 **bundle 根本身**，★★ ★ ★ 用来拼 ``hub/modules/<id>``。★★ ★
+    """
+    out: List[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        out.append(Path(meipass))
+    try:
+        exe_dir = Path(sys.executable).resolve().parent
+        out += [
+            exe_dir,
+            exe_dir / "_internal",
+            exe_dir.parent / "Resources",
+            exe_dir.parent / "Resources" / "backend" / "_internal",
+            exe_dir.parent / "Frameworks",
+        ]
+    except Exception:
+        pass
+    # 去重但保持顺序
+    seen = set()
+    uniq: List[Path] = []
+    for p in out:
+        s = str(p)
+        if s not in seen:
+            seen.add(s)
+            uniq.append(p)
+    return uniq
+
+
+def _module_dir() -> Path:
+    """
+    ★ ★ ★ 本模块的根目录（``hub/modules/trading``）★★ ★
+
+    ★ ★ ★ 打包版（PyInstaller）必须走**模块相对**定位，★★ ★
+    不能像以前那样用 ``_resource_dir("web")`` 去 bundle 根目录找 ``web/``：
+      · ``_resource_dir("web")`` 只会探测 ``<bundle>/web``、``<exe_dir>/web`` 等
+        **bundle 根级别**的路径，★ ★ ★ 而本模块的前端在
+        ``<bundle>/hub/modules/trading/frontend/src/``，★★ ★ ★ 压根不在那儿 ⇒
+      · 它会退回 ``candidates[0]``（**一个不存在的路径**）★★ ★
+        ⇒ ``main.py`` 的 ``_mount_frontend()`` 看到没有 index.html 就**静默 return** ★ ★
+        ⇒ 静态中间件**根本没挂上** ⇒ ``GET /`` 404 ⇒ ★ ★ 「服务起不来」★★ ★
+
+    ★ ★ ★ 所以这里改成跟其它模块一致的做法：★ ★ ★ **从本文件上溯**到模块根。★★ ★
+    """
+    # ① 打包版：★★ ★ __file__ 在 PYZ 归档里，★★ ★ 上溯拿不到真实路径 ⇒
+    #    改从 **bundle 根**（``_internal/``）拼：★ ★ ★ _internal/hub/modules/trading ★ ★ ★
+    if _is_frozen():
+        for base in _bundle_roots():
+            cand = base / "hub" / "modules" / "trading"
+            if cand.is_dir():
+                return cand
+
+    # ② 开发版：backend/app/core/paths.py → 上溯 = 模块根（hub/modules/trading）
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        # 认得这个目录才算数（模块根下应有 backend/ 或 frontend/）
+        if (parent / "backend").is_dir() or (parent / "frontend").is_dir():
+            return parent
+    return here.parent.parent.parent.parent
+
+
 def web_dir() -> Path:
-    """前端静态资源目录（迁入工作台后是 frontend/src/）"""
+    """
+    前端静态资源目录（**真正放 index.html 的那个目录**）
+
+    ★ ★ ★ 本模块的前端页面在 ``frontend/src/``（index.html 在那儿），★★ ★
+    ★ ★ ★ 而 ``web/`` 只是**共享的 CSS/JS**，**没有 index.html** ⇒ ★ ★
+    ★ ★ ★ 以前打包版解析到 ``web/``，静态挂载直接失效。★★ ★
+    """
     env = os.environ.get("TQ_WEB_DIR")
     if env:
         return Path(env)
-    if _is_frozen():
-        return _resource_dir("web")
-    # backend/app/core/paths.py → 上溯 3 层 = 模块根 → frontend/src
-    return Path(__file__).resolve().parent.parent.parent.parent / "frontend" / "src"
+
+    mod = _module_dir()
+    # ① 模块自己的 frontend/src —— index.html 在这儿
+    cand = mod / "frontend" / "src"
+    if (cand / "index.html").exists():
+        return cand
+    # ② 兜底：有些构建把前端平铺到 web/
+    cand = mod / "web"
+    if (cand / "index.html").exists():
+        return cand
+    # ③ 再兜底：bundle 根级别的 web/（老布局）
+    cand = _resource_dir("web")
+    if (cand / "index.html").exists():
+        return cand
+    # 都没有 ⇒ 返回最可能的那个（调用方会检查 index.html 并给出明确报错）
+    return mod / "frontend" / "src"
 
 
 def hub_db_path() -> Path:

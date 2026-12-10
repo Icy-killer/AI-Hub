@@ -116,6 +116,7 @@ def _hidden_imports() -> list[str]:
         "hub.tools.backup_data",
         # 各模块内部新增的辅助模块（冻结后按模块名 import）
         "hub.modules.fortune.paipan_layers",
+        "hub.cloud_backup",
         "app", "app.core", "app.core.config", "app.core.cache",
         "app.models", "app.api",
     ]
@@ -263,6 +264,76 @@ def main() -> int:
     size = exe.stat().st_size
     total = sum(f.stat().st_size for f in work.rglob("*") if f.is_file())
     print(f"  ✅ 产物 {exe}（可执行 {size/1024/1024:.0f}MB · 整包 {total/1024/1024:.0f}MB）")
+
+    # ★ ★ ★ 2026-12-10 加：★ ★ ★ **打包后前端资源自检** ★ ★ ★
+    # ★ ★ ★ 背景：★ ★ ★ PyInstaller 会把静态文件变成「同名目录」，★★ ★ ★
+    # ★ ★ ★ 而各模块解析前端目录的方式**不一样**，★★ ★ ★
+    # ★ ★ ★ trading 曾经解析到 bundle 根的 ``web/``（压根不存在）★★ ★ ★
+    # ★ ★ ★ ⇒ 静态中间件没挂上 ⇒ ``GET /`` 404 ⇒ ★ ★ 「服务起不来」★★ ★ ★
+    # ★ ★ ★ 这个自检**在打包后就地验证**，★ ★ ★ 别等用户点开才发现。★★ ★
+    if _check_bundled_frontends(work) != 0:
+        return 1
+    return 0
+
+
+def _check_bundled_frontends(work: Path) -> int:
+    """
+    ★ ★ ★ 检查打包产物里**每个模块的前端**是不是真的能当页面用 ★ ★ ★
+
+    ★ ★ ★ 只检查「**依赖静态 index.html**」的模块。★★ ★
+    有些模块是**服务端渲染**的（fortune 直接 `_render()` 出 HTML），★ ★ ★
+    或者用 Jinja 模板（news 用 ``templates/``），★ ★ ★
+    ★ ★ ★ 它们**本来就没有**静态 index.html，★★ ★ ★ 检查它们属于误报。★★★ ★
+
+    判据（对每个模块）：
+      · 存在一个目录，里面能找到 ``index.html``（★ ★ ★ 可能是同名目录里那个 ★ ★ ★）
+
+    ★ ★ ★ 返回非 0 表示有问题（★ ★ ★ 打包应当失败，别把坏包发出去 ★ ★ ★）。★★ ★
+    """
+    internal = work / "_internal"
+    modules_dir = internal / "hub" / "modules"
+    if not modules_dir.is_dir():
+        print("  ★ 自检跳过：找不到 _internal/hub/modules")
+        return 0
+
+    # ★ ★ ★ 服务端渲染 / 模板渲染的模块：★ ★ ★ 不查静态 index.html ★ ★ ★
+    SERVER_RENDERED = {
+        "fortune",           # 直接 _render() 出 HTML
+        "fortune.bak-1207-1557",
+        "meeting",           # 根目录放 index.html，web/ 里没有
+        "news",              # templates/ + web/，不靠静态首页
+    }
+
+    problems: list[str] = []
+    checked = 0
+    for md in sorted(modules_dir.iterdir()):
+        if not md.is_dir() or md.name.startswith("."):
+            continue
+        if md.name in SERVER_RENDERED:
+            continue
+        # 候选前端目录：模块下的 frontend/src、web、templates
+        for rel in ("frontend/src", "web", "templates"):
+            d = md / rel
+            if not d.is_dir():
+                continue
+            idx = d / "index.html"
+            ok = idx.is_file() or (idx.is_dir() and (idx / "index.html").is_file())
+            if ok:
+                checked += 1
+                break
+        else:
+            has_any = any((md / r).is_dir() for r in ("frontend/src", "web", "templates"))
+            if has_any:
+                problems.append(f"{md.name}: 找不到可用的 index.html")
+
+    print(f"  ★ 前端自检：{checked} 个模块的 index.html 就位")
+    if problems:
+        print("  ★ ★ ★ 前端自检发现下列问题（★ ★ ★ 这些模块在打包版里会 404 ★ ★ ★）：★★ ★")
+        for p in problems:
+            print(f"      - {p}")
+        print("  ★ ★ ★ ⇒ 修好后再打包，★ ★ ★ 别把坏包发出去。★★ ★")
+        return 1
+    print("  ✅ 前端自检通过")
     return 0
 
 

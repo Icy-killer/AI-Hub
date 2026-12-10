@@ -254,7 +254,85 @@ class StaticFrontendMiddleware:
     def __init__(self, app, static_dir):
         from fastapi.staticfiles import StaticFiles
         self.app = app
+        self.static_dir = static_dir
         self.static_app = StaticFiles(directory=str(static_dir), html=True)
+
+    # ★ ★ ★ 2026-12-10 修：★ ★ ★ **兼容 PyInstaller 的「嵌套目录」布局** ★ ★ ★
+    # ★ ★ ★ 打包后每个静态文件都会变成 **同名目录**，★ ★ ★ 真正的文件在目录里面：
+    #     web/index.html/index.html
+    #     web/v5-core.css/v5-core.css
+    # ★ ★ ★ Starlette 的 StaticFiles **只认「同名目录里的那个文件」**（/index.html 可以），
+    # ★ ★ ★ 但 **目录根**（/）不会去找 ⇒ GET / 直接 404。★★ ★ ★
+    # ★ ★ ★ 所以这里手工把 / 映射到 index.html，★★ ★ ★ 并对静态文件做「目录穿透」。★★ ★ ★
+    def _resolve_nested(self, path: str):
+        """返回可直接读取的真实文件路径，或 None（表示按普通方式处理）。"""
+        from pathlib import Path
+
+        base = Path(self.static_dir)
+        if path in ("", "/"):
+            cand = base / "index.html"
+            if cand.is_dir() and (cand / "index.html").is_file():
+                return cand / "index.html"
+            return None
+        # 相对路径逐段走；任何一段是目录 ⇒ 在它里面找**下一段同名文件**
+        rel = path.lstrip("/")
+        if not rel:
+            return None
+        try:
+            cur = base
+            parts = [p for p in rel.split("/") if p and p != "."]
+            for i, part in enumerate(parts):
+                if part == "..":
+                    return None
+                cand = cur / part
+                if cand.is_file():
+                    # ★ 走到最后一段之前就是文件 ⇒ 不该发生，但保险起见继续 ★
+                    cur = cand
+                    continue
+                if not cand.is_dir():
+                    return None
+                # ★ ★ ★ cand 是目录：★ ★ ★
+                #   · 如果它是**最后一段** ⇒ 找同名文件穿透（index.html 那种）★★ ★
+                #   · 否则 ⇒ 它是**前缀目录**（assets/、vendor/ 那种）★★ ★
+                #     ⇒ 下一段就在它里面，**直接进去**，★ ★ ★ 不要求目录名重复 ★ ★
+                if i == len(parts) - 1:
+                    found = self._find_same_name(cand, part)
+                    if found is not None:
+                        return found
+                    return None
+                cur = cand
+            if cur.is_file():
+                return cur
+        except OSError:
+            return None
+        return None
+
+    @staticmethod
+    def _find_same_name(directory, name, depth: int = 3):
+        """
+        在 ``directory`` 里找名为 ``name`` 的文件（★ ★ ★ 支持多层嵌套 ★ ★ ★）
+
+        PyInstaller 的嵌套布局有两种深度：
+          · ``web/index.html/index.html``      （1 层）
+          · ``assets/bg-trader.jpg/bg-trader.jpg``（1 层，但前缀目录也变了）
+        有时还会更深，所以递归找。
+        """
+        from pathlib import Path
+
+        direct = Path(directory) / name
+        if direct.is_file():
+            return direct
+        if depth <= 0:
+            return None
+        try:
+            for child in sorted(Path(directory).iterdir()):
+                if child.is_dir():
+                    found = StaticFrontendMiddleware._find_same_name(child, name, depth - 1)
+                    if found is not None:
+                        return found
+        except OSError:
+            return None
+        return None
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
@@ -266,6 +344,12 @@ class StaticFrontendMiddleware:
                 for p in self.API_PREFIXES
             )
             if not is_api:
+                # ★ ★ ★ 先试「嵌套目录穿透」★★ ★ ★
+                real = self._resolve_nested(path)
+                if real is not None:
+                    from starlette.responses import FileResponse
+                    await FileResponse(str(real))(scope, receive, send)
+                    return
                 await self.static_app(scope, receive, send)
                 return
         await self.app(scope, receive, send)
@@ -281,6 +365,13 @@ def _mount_frontend() -> None:
 
         web = web_dir()
         if not web.exists() or not (web / "index.html").exists():
+            # ★ ★ ★ 2026-12-10 修：★ ★ ★ **不要静默 return** ★ ★ ★
+            # ★ ★ ★ 以前这里直接 return，★ ★ ★ 静态中间件没挂上，★ ★ ★
+            # ★ ★ ★ 用户看到的就是「服务起不来 / 页面 404」，★ ★ ★ 一点线索都没有。★★ ★ ★
+            # ★ ★ ★ ⇒ 现在**大声报出来**，★ ★ ★ 让人一眼看出是资源没打进来。★★ ★
+            print(f"[Main] ★ 前端资源缺失：{web} 下没有 index.html ★")
+            print(f"[Main] ★ 该目录是否存在：{web.exists()} ★")
+            print(f"[Main] ★ ⇒ 静态页面无法访问（GET / 会 404），请检查打包是否带上了 frontend/src ★")
             return
         app.add_middleware(StaticFrontendMiddleware, static_dir=web)
         print(f"[Main] 前端静态资源已挂载：{web}")
