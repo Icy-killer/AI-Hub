@@ -130,6 +130,11 @@
       "status": "done",
       "note": "持仓面板接入全局轮询：real+virtual 都刷（实测 2 账户 analytics 每轮都调）",
       "at": "2026-12-09 16:07:15"
+    },
+    "P1-3c": {
+      "status": "done",
+      "note": "★ 根因：faulthandler exit=True 25秒后杀模块服务；已改 exit=False + 启动自动拉起 18 个服务（打包版实测 18/18）",
+      "at": "2026-12-09 16:40:55"
     }
   }
 }

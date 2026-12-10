@@ -247,6 +247,19 @@ def period_body(reading: dict[str, Any], profile: dict[str, Any],
         f'<div class="v2-txt-item"><div class="v2-txt-k">{esc(k)}</div>'
         f'<div class="v2-txt-v">{esc(v)}</div></div>'
         for k, v in advice)
+    # ★ ★ ★ 2026-12-09：★ ★ ★ 盘面推演层（★ ★ 借鉴 heige 的 12 步骨架）★★ ★ ★
+    # ★ ★ ★ ★ ★ 目的：★ ★ ★ ★ ★ 让结论从**真实盘面**长出来，★★ ★ ★ ★ ★
+    # ★ ★ ★ ★ ★ 而不是从分数分档来（★ ★ ★ ★ ★ 那是「波澜不惊」的根因）。★★★ ★ ★ ★ ★ ★
+    paipan_block = ""
+    try:
+        from hub.modules.fortune import paipan_layers as PL
+        paipan_block = PL.render_paipan_layers(reading, cycle, date_str, bazi)
+    except Exception as _pe:
+        import traceback as _tb
+        print("[paipan] 渲染失败:", _pe)
+        _tb.print_exc()
+        paipan_block = ""
+
     advice_block = f"""
 <section class="v2-sec">
   <div class="v2-sec-h"><h2>本期判断</h2>
@@ -347,7 +360,7 @@ def period_body(reading: dict[str, Any], profile: dict[str, Any],
   <div class="v2-note-d">{esc(_disclaimer_text())}</div>
 </div>"""
 
-    return (hero + advice_block + dims_block + dim_detail
+    return (hero + advice_block + paipan_block + dims_block + dim_detail
             + narrative_block + cal_block + dy_block
             + events_block + charts_block + detail + disclaimer)
 
