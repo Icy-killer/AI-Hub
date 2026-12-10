@@ -43,14 +43,17 @@ function main() {
   }
 
   // ★ ★ ★ 后端与配置要在 extraResources 里，★ ★ ★
-  // ★ ★ ★ 先确认它们在（★ ★ ★ CI 上可能没打出来）★★ ★ ★
-  const backendSrc = path.join(DIST, 'backend', 'aihub-backend');
-  const configSrc = path.join(DIST, '_stage', 'app', 'config');
-  for (const [label, p] of [['backend', backendSrc], ['config', configSrc]]) {
-    if (!fs.existsSync(p)) {
-      console.error(`  ★ 缺 ${label}：${p}`);
-      process.exit(1);
-    }
+  // ★ ★ ★ ★ ★ 与 macOS 侧保持一致：★ ★ ★ ★ ★
+  // ★ ★ ★ ★ ★ stage_backend.js 把后端 + hub 代码 + config 拼成 dist/_res/backend/，★★ ★ ★ ★ ★
+  // ★ ★ ★ ★ ★ Windows 侧用同一个目录（★ ★ ★ ★ ★ electron-builder.win.yml 指向它 ★ ★ ★ ★ ★）。★★ ★ ★ ★ ★
+  console.log('★ 预置打包资源 …');
+  execFileSync(process.execPath, [path.join(__dirname, 'stage_backend.js')],
+    { stdio: 'inherit' });
+
+  const resBackend = path.join(DIST, '_res', 'backend');
+  if (!fs.existsSync(resBackend)) {
+    console.error('  ★ 缺预置资源：', resBackend);
+    process.exit(1);
   }
   console.log('  ✅ 后端与配置都在位');
 

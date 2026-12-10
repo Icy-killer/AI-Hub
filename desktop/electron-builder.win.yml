@@ -16,11 +16,15 @@ files:
   - package.json
 
 # ★ ★ ★ 后端与配置（★ ★ ★ ★ 后端要**平铺**进 resources/backend/）★★★ ★ ★
+# ★ ★ ★ ★ ★ 与 macOS 侧保持一致：★ ★ ★ ★
+# ★ ★ ★ ★ ★ stage_backend.js 已经把后端 + hub 代码 + config 拼成 ★ ★ ★ ★ ★
+# ★ ★ ★ ★ ★ dist/_res/backend/，★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★
+# ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★
+# ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★
+# ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★
 extraResources:
-  - from: ../dist/backend/aihub-backend
+  - from: ../dist/_res/backend
     to: backend
-  - from: ../dist/_stage/app/config
-    to: backend/config
 
 win:
   target:
