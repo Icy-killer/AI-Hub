@@ -1545,6 +1545,8 @@ function renderSettings() {
                 ['longterm', '长期记忆'],
                 ['paths', '资料位置'], ['general', '通用'], ['login', '登录中心'],
                 ['backup', '备份还原'],
+                /* ★ 2026-12-10：★ 云备份（★ 传到网盘/NAS，★ 换电脑可恢复）*/
+                ['cloud', '云备份'],
                 /* ★ 2026-12-08：★ 「一键清空历史信息」（★ 只保留模型配置）*/
                 ['clear', '清空历史'],
                 ['registry', '注册表'], ['about', '关于']];
@@ -1557,6 +1559,13 @@ function renderSettings() {
   const tab = State.settingsTab || 'ai';
 
   if (tab === 'ai') return html + renderAI();
+  if (tab === 'cloud') {
+    if (typeof CB !== 'undefined' && !State.cloudLoaded) {
+      State.cloudLoaded = true;
+      CB.load().then(() => { if (State.settingsTab === 'cloud') render(); });
+    }
+    return html + (typeof CB !== 'undefined' ? CB.render() : '<div class="empty">加载中…</div>');
+  }
 
   if (tab === 'perm') return html + renderPermissions();
 
@@ -2061,6 +2070,8 @@ function render() {
 
   $('#navSettings').classList.toggle('active', State.view === 'settings');
   bindContentEvents();
+  /* ★ 2026-12-10：★ 云备份面板事件绑定 */
+  if (typeof CB !== 'undefined' && State.settingsTab === 'cloud') CB.bind(content);
   wireBackupOpts();
   enhanceCards(content);
   /* ★ 2026-12-05 统一动效接入：卡片 hover 抬升 + 交错进场 + 按钮涟漪 */

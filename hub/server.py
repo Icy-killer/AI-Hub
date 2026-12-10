@@ -1918,6 +1918,88 @@ async def api_data_restore(zip_path: str = Body(..., embed=True),
         raise HTTPException(status_code=500, detail=f"恢复失败：{e}")
 
 
+# ★ ★ ★ 2026-12-10：★ ★ ★ 云备份（★ ★ ★ 存储适配层）★★ ★ ★
+# ★ ★ ★ 后端：AList / WebDAV / 本地目录（★ ★ ★ NAS）★ ★ ★
+
+
+@app.get("/api/cloud/backends")
+async def api_cloud_backends():
+    """★ 可用的云备份后端（★ ★ ★ 凭据存 .env，★ ★ ★ 不回显明文）★★ ★"""
+    from hub import cloud_backup as CB
+    return {"ok": True, "backends": CB.list_backends()}
+
+
+@app.post("/api/cloud/configure")
+async def api_cloud_configure(backend: str = Body(..., embed=True),
+                              params: dict[str, Any] = Body({}, embed=True)):
+    """★ 配置一个云备份后端 ★ ★"""
+    from hub import cloud_backup as CB
+    try:
+        return CB.configure(backend, params)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/cloud/probe")
+async def api_cloud_probe(backend: str = Body(..., embed=True)):
+    """★ 测一下能不能连通 ★ ★"""
+    from hub import cloud_backup as CB
+    return CB.probe(backend)
+
+
+@app.post("/api/cloud/backup-and-upload")
+async def api_cloud_backup_and_upload(backend: str = Body(..., embed=True),
+                                       note: str = Body("", embed=True)):
+    """★ ★ ★ 生成全量备份并直接上传到云端（★ ★ ★ 一条龙）★★ ★ ★"""
+    import asyncio as _aio
+    import time as _t
+    from hub import cloud_backup as CB
+    from hub.tools import backup_data as BD
+
+    tmp = Path("/tmp") / f"aihub-cloud-{int(_t.time())}.zip"
+    try:
+        info = await _aio.to_thread(BD.do_backup, tmp, paths.DATA_DIR)
+        r = await _aio.to_thread(CB.upload, backend, str(tmp))
+        return {"ok": bool(r.get("ok")), "backup": {
+            "bytes": info.get("zip_bytes"), "tables": info.get("table_count"),
+            "rows": info.get("total_rows")}, "upload": r}
+    except Exception as e:      # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"备份并上传失败：{e}")
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+
+
+@app.post("/api/cloud/upload")
+async def api_cloud_upload(backend: str = Body(..., embed=True),
+                            local_path: str = Body(..., embed=True),
+                            remote_name: str = Body("", embed=True)):
+    """★ 把一个本地文件（比如备份 zip）上传到云端 ★ ★"""
+    import asyncio as _aio
+    from hub import cloud_backup as CB
+    return await _aio.to_thread(CB.upload, backend, local_path, remote_name)
+
+
+@app.post("/api/cloud/download")
+async def api_cloud_download(backend: str = Body(..., embed=True),
+                              remote_name: str = Body(..., embed=True),
+                              dest: str = Body(..., embed=True)):
+    """★ 从云端下载一个文件到本地 ★ ★"""
+    import asyncio as _aio
+    from hub import cloud_backup as CB
+    return await _aio.to_thread(CB.download, backend, remote_name, dest)
+
+
+@app.post("/api/cloud/list")
+async def api_cloud_list(backend: str = Body(..., embed=True)):
+    """★ 列出云端备份文件 ★ ★"""
+    from hub import cloud_backup as CB
+    return CB.list_files(backend)
+
+
 @app.get("/api/data/clear-plan")
 async def api_data_clear_plan():
     """★ ★ 预览要清什么（★ ★ 前端先展示明细，★ ★ 用户确认后再执行）。"""

@@ -1,0 +1,40 @@
+/* 云备份面板（2026-12-10）—— 扁平纯白，跟工作台一致 */
+.cloud-wrap { margin: 4px 0 0; }
+.cloud-sec { margin-bottom: 18px; }
+.cloud-sec-h { font-size: 14px; font-weight: 600; color: var(--ui-text); margin-bottom: 6px; }
+.cloud-hint { font-size: 13px; color: var(--ui-text-3); line-height: 1.7; margin-bottom: 10px; }
+.cloud-empty { font-size: 13px; color: var(--ui-text-3); padding: 18px 0; }
+
+.cloud-bs { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.cloud-b {
+  text-align: left; background: var(--ui-surface); border: 1px solid var(--ui-line);
+  border-radius: 10px; padding: 12px 14px; cursor: pointer; font: inherit;
+}
+.cloud-b:hover { border-color: var(--ui-accent); }
+.cloud-b.on { border-color: var(--ui-accent); background: var(--ui-accent-soft); }
+.cloud-b-t { font-size: 14px; font-weight: 600; color: var(--ui-text); margin-bottom: 4px; }
+.cloud-b-d { font-size: 12.5px; color: var(--ui-text-3); line-height: 1.6; min-height: 38px; }
+.cloud-b-s { font-size: 12px; color: var(--ui-text-2); margin-top: 6px; }
+
+.cloud-form { border: 1px solid var(--ui-line); border-radius: 10px; padding: 14px; margin-bottom: 16px; }
+.cloud-fld { margin-bottom: 10px; }
+.cloud-fld label { display: block; font-size: 12.5px; color: var(--ui-text-2); margin-bottom: 4px; }
+.cloud-fld .inp {
+  width: 100%; font-size: 13.5px; padding: 7px 10px; color: var(--ui-text);
+  background: var(--ui-bg); border: 1px solid var(--ui-line); border-radius: 6px;
+}
+.cloud-fld .inp:focus { outline: none; border-color: var(--ui-accent); }
+
+.cloud-files { border: 1px solid var(--ui-line); border-radius: 10px; overflow: hidden; }
+.cloud-f {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px;
+  border-bottom: 1px solid var(--ui-line);
+}
+.cloud-f:last-child { border-bottom: none; }
+.cloud-f-n { font-size: 13.5px; color: var(--ui-text); flex: 1; min-width: 0; word-break: break-all; }
+.cloud-f-m { font-size: 12px; color: var(--ui-text-3); white-space: nowrap; }
+
+.cloud-acts { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.cloud-msg { font-size: 13px; margin-top: 10px; color: var(--ui-text-2); min-height: 18px; }
+.cloud-msg.good { color: var(--ui-ok-text); }
+.cloud-msg.bad { color: var(--ui-err-text); }

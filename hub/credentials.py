@@ -37,6 +37,7 @@ from hub import paths as hub_paths
 _LOCK = threading.RLock()
 
 #: 凭据前缀 → 分类
+PREFIX_CLOUD = "CLOUD_"
 PREFIX_API = "APIKEY_"
 PREFIX_COOKIE = "COOKIE_"
 
@@ -260,6 +261,8 @@ def credential_key(kind: str, name: str) -> str:
         return PREFIX_COOKIE + n
     if k in ("api", "apikey", "key"):
         return PREFIX_API + n
+    if k in ("cloud", "storage", "drive"):
+        return PREFIX_CLOUD + n
     raise ValueError(f"未知的凭据类型：{kind}")
 
 
