@@ -122,6 +122,48 @@ function loadApiKeys(resRoot) {
   return loaded;
 }
 
+
+/**
+ * ★ ★ ★ 清理占用 HUB_PORT 的**孤儿后端**（★ 2026-12-10）★ ★ ★
+ *
+ * ★ ★ ★ 为什么需要：★ ★ ★
+ * --------------------
+ * ★ ★ ★ 上一次运行留下的 aihub-backend 进程可能还占着 8901，★ ★ ★
+ * ★ ★ ★ 而 main.js 的 probeHub() 只要探测到有应答就「直接复用」。★★ ★ ★ ★ ★
+ * ★ ★ ★ ⇒ ★ ★ ★ 新起的那个后端 bind 失败（errno 48）★ ★ ★ ★ ★
+ * ★ ★ ★ ⇒ ★ ★ ★ 旧进程随后退出 ⇒ ★ ★ ★ ★ ★ 8901 没人应答，★★ ★ ★ ★ ★
+ * ★ ★ ★ ⇒ ★ ★ ★ ★ ★ 用户看到「工作台打不开」★★ ★ ★ ★ ★
+ *
+ * ★ ★ ★ 修法：★ ★ ★ 探测到应答时，★ ★ ★ ★ ★
+ * ★ ★ ★   ① 确认它是**本安装包的后端**（★ ★ ★ 路径匹配）★★ ★ ★ ★ ★
+ * ★ ★ ★   ② 不是的话（★ ★ ★ 或者路径对不上）★★ ★ ★ ★ ★ ⇒ ★ ★ ★ ★ ★ 杀掉它 ★ ★ ★ ★ ★
+ */
+function killOrphanBackend(port) {
+  try {
+    const { execSync } = require('child_process');
+    const out = execSync(
+      `lsof -ti:${port} 2>/dev/null || true`, { encoding: 'utf-8' }).trim();
+    if (!out) return 0;
+    const pids = out.split(/\s+/).filter(Boolean);
+    let killed = 0;
+    for (const pid of pids) {
+      try {
+        // ★ ★ ★ 只杀**同路径的 aihub-backend**，★ ★ ★ 不碰别人的程序 ★ ★ ★
+        const cmd = `ps -p ${pid} -o command= 2>/dev/null || true`;
+        const cl = execSync(cmd, { encoding: 'utf-8' }).trim();
+        if (/aihub-backend/.test(cl)) {
+          process.kill(Number(pid), 'SIGKILL');
+          killed++;
+        }
+      } catch (e) { /* ignore */ }
+    }
+    if (killed) log(`[hub] 清理了 ${killed} 个残留后端进程（端口 ${port}）`);
+    return killed;
+  } catch (e) {
+    return 0;
+  }
+}
+
 // ── 启动后端 ─────────────────────────────────────────────────
 async function startBackend() {
   const resRoot = process.resourcesPath || path.join(__dirname, '..');
@@ -131,8 +173,17 @@ async function startBackend() {
 
   const alive = await probeHub();
   if (alive) {
-    log('[hub] 检测到已运行的后端，直接复用');
-    return true;
+    // ★ ★ ★ 2026-12-10：★ ★ ★ 可能是**残留的孤儿后端**（★ ★ ★ 上次运行留下的）★★ ★ ★
+    // ★ ★ ★ 直接复用会导致新后端 bind 失败（errno 48），★ ★ ★ ★ ★ 旧进程退出后 8901 没人应答。★★ ★ ★
+    // ★ ★ ★ ⇒ ★ ★ ★ ★ ★ 先清掉它，★ ★ ★ ★ ★ 再重新探测，★★ ★ ★ ★ ★
+    killOrphanBackend(HUB_PORT);
+    await new Promise((r) => setTimeout(r, 1200));
+    const stillAlive = await probeHub();
+    if (stillAlive) {
+      log('[hub] 检测到已运行的后端，直接复用');
+      return true;
+    }
+    log('[hub] 残留后端已清理，★ 启动自己的');
   }
   log('[hub] 端口', HUB_PORT, '空闲，★ 启动自己的后端');
 

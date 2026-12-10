@@ -114,6 +114,8 @@ def _hidden_imports() -> list[str]:
         "jose", "jose.jwt",
         # ★ ★ ★ 2026-12-09：★ ★ ★ 全量数据备份工具（★ ★ ★ 服务端按模块名 import）★★★ ★ ★
         "hub.tools.backup_data",
+        # 各模块内部新增的辅助模块（冻结后按模块名 import）
+        "hub.modules.fortune.paipan_layers",
         "app", "app.core", "app.core.config", "app.core.cache",
         "app.models", "app.api",
     ]

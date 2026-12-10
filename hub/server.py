@@ -122,14 +122,18 @@ def _autostart_services_bg(sup, targets) -> None:
     bad = []
     for sp in targets:
         try:
-            st = sup.start(sp, 60.0, False)
+            # ★ ★ ★ 2026-12-10：★ ★ ★ **必须 wait_healthy=True** ★ ★ ★
+            # ★ ★ ★ （★ ★ ★ 否则刚 spawn 完就查端口，★ ★ ★ ★ ★ 进程还没起来，★★ ★ ★ ★ ★
+            # ★ ★ ★ ★ ★ 18 个服务会全部被判失败）★★ ★ ★ ★ ★
+            st = sup.start(sp, 45.0, True)
             if st.state == "running":
                 ok += 1
             else:
                 bad.append(f"{sp.id}({st.state})")
         except Exception as e:      # noqa: BLE001
             bad.append(f"{sp.id}({type(e).__name__})")
-        _tm.sleep(0.2)
+        # ★ ★ ★ 2026-12-10：★ ★ ★ 错开启动，★ ★ ★ 别 18 个一起抢 CPU ★ ★ ★
+        _tm.sleep(0.8)
     print(f"[hub] 自动拉起完成：{ok}/{len(targets)} 个运行中")
     if bad:
         print(f"[hub] 未起来：{chr(44).join(bad)}")
