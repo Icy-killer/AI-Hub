@@ -106,6 +106,22 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      # ★ ★ ★ ★ ★ 2026-12-10 加：★ ★ ★ 发 **Release**（★ ★ ★
+      # ★ ★ ★ GitHub Actions 的 artifact 下载**必须带 token**（401），★★ ★ ★
+      # ★ ★ ★ 而 Release 附件是**公开可下载**的，★★ ★ ★
+      # ★ ★ ★ ⇒ 用户在别的电脑上能直接下载安装包，★★ ★ ★
+      # ★ ★ ★ ★ 不用装 gh、也不用配 token。★★★★ ★
+      - name: 发 Release（公开可下载）
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.dmg
+            dist/win-builder/*.exe
+          fail_on_unmatched_files: false
+          draft: false
+          prerelease: false
+
       - name: 校验 dmg
         if: matrix.platform == 'mac'
         run: |
