@@ -84,6 +84,13 @@
       html += 'value="' + esc(cfg[key] || '') + '" /></div>';
     };
     if (b.id === 'alist') {
+      html += '<div class="cloud-tip">AList 一次挂载所有网盘。'
+        + '<b>填用户名密码</b>最省事；'
+        + '如果 AList 开着二次验证，'
+        + '就打开管理页复制 Token 填下面。</div>';
+      html += '<div class="cloud-acts" style="margin:0 0 10px">';
+      html += '<button class="btn sm" data-cb-open-alist>打开 AList 管理页</button>';
+      html += '</div>';
       F('AList 地址', 'url', 'http://127.0.0.1:5244');
       F('用户名', 'username', 'admin');
       F('密码', 'password', '', 'password');
@@ -171,6 +178,15 @@
           up.disabled = false;
           up.textContent = '上传当前备份';
         }
+      };
+    }
+
+    const oa = root.querySelector('[data-cb-open-alist]');
+    if (oa) {
+      oa.onclick = () => {
+        const base = (State.cloudConfig && State.cloudConfig.url)
+          || 'http://127.0.0.1:5244';
+        window.open(base + '/@manage', '_blank');
       };
     }
 

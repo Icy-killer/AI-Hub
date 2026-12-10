@@ -38,3 +38,10 @@
 .cloud-msg { font-size: 13px; margin-top: 10px; color: var(--ui-text-2); min-height: 18px; }
 .cloud-msg.good { color: var(--ui-ok-text); }
 .cloud-msg.bad { color: var(--ui-err-text); }
+
+.cloud-tip {
+  font-size: 12.5px; color: var(--ui-text-2); line-height: 1.7;
+  background: var(--ui-surface); border: 1px solid var(--ui-line);
+  border-left: 3px solid var(--ui-accent); border-radius: 6px;
+  padding: 9px 12px; margin-bottom: 10px;
+}
