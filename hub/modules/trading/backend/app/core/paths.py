@@ -213,10 +213,40 @@ def web_dir() -> Path:
 
 
 def hub_db_path() -> Path:
-    """工作台统一数据库的位置（hub.db）。"""
+    """
+    工作台统一数据库的位置（hub.db）。
+
+    ★ ★ ★ 2026-12-10 修：★ ★ ★ **打包版以前读的是老的独立库** ★ ★ ★
+    打包版里模块服务是**独立进程**，★ ★ ★ 拿不到 hub.paths 的数据目录重定向，★★ ★ ★
+    于是 ``_hub_paths()`` 找不到 hub/paths.py（它在 PYZ 归档里），★ ★ ★
+    ``hub.DB_FILE`` 又是在导入时算的**旧常量**，★★ ★ ★
+    ⇒ 退回 ``data_dir()/hub.db`` = ``老虎炒股/ai_trader.db``（★ ★ ★ 老的独立库 ★ ★ ★）
+    ⇒ 那个库里的表还是**迁移前的旧表名**（``watchlists`` / ``trade_positions``），★★ ★ ★
+    而本模块现在读的是 ``trading_*`` 前缀的新表 ⇒ ★ ★ ★ **查出来全是空的**。★★ ★ ★
+    ⇒ 用户看到「自选股、持仓全没了」。★★ ★ ★
+
+    ★ ★ ★ 现在优先用工作台告诉我们的路径：★★ ★ ★
+      ① 环境变量 ``AIHUB_DB_FILE``（★ ★ ★ 工作台在拉起模块进程时设的 ★ ★ ★）
+      ② 环境变量 ``AIHUB_DATA_DIR`` + ``hub.db``
+      ③ 退回工作台的 ``hub.paths``（★ ★ ★ 开发版走这条 ★ ★ ★）
+      ④ 最后才退回模块自己的 ``data_dir()``
+    """
+    env_db = os.environ.get("AIHUB_DB_FILE", "").strip()
+    if env_db:
+        return Path(env_db)
+
+    env_data = os.environ.get("AIHUB_DATA_DIR", "").strip()
+    if env_data:
+        return Path(env_data) / "hub.db"
+
     hp = _hub_paths()
     if hp is not None:
-        return Path(hp.DB_FILE)
+        # ★ ★ ★ 用 DATA_DIR 而不是 DB_FILE：★ ★ ★
+        # ★ ★ ★ DATA_DIR 是运行时值（重定向会改），DB_FILE 是导入时的旧常量。★★ ★
+        try:
+            return Path(hp.DATA_DIR) / "hub.db"
+        except Exception:
+            return Path(hp.DB_FILE)
     return data_dir() / "hub.db"
 
 

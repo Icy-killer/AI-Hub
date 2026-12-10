@@ -619,68 +619,24 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
     </table></div>
   </div>
 
-  <div class="card">
-    <div class="card-h"><div class="card-t">📊 行业分布</div></div>
-    <div class="card-b"><div id="industryChart" class="empty">暂无数据</div></div>
-  </div>
-</div>
-
-
-<!-- ================= 深度研判（v1.5 并入驾驶舱） ================= -->
-<div class="view" id="v-deep">
-  <!-- ★ 2026-12-07 方案 B（区隔）：本视图定位 = **完整推理链 + 假设推演 + 反面情形**。
-       ★ 原来这里把「K线 / 九维雷达 / 价格位置 / 成交量 / 全量技术指标」
-         又画了一遍（与分析室 100% 重复：实测 5 个卡片标题相同、
-         37 个技术指标逐条相同）→ 现在这些图**默认折叠**，
-         保留在「研判图表（按需展开）」里，只在需要对照时展开。 -->
-
-  <div class="card view-lead">
+  <!-- 2026-12-10：筹码与行业（替换原来的「研判图表」）
+       原因：K线/雷达/支撑压力这些图表在**分析室**已经有一份，
+       放在这里只是重复，所以撤掉，换成更有信息量的筹码动态。 -->
+  <div class="card" id="dchipCard">
+    <div class="card-h">
+      <div class="card-t">主力筹码动态 · 行业判断</div>
+      <span class="sub" id="dchipSub">—</span>
+    </div>
     <div class="card-b">
-      <div class="view-lead-h">本节是<b>深度推演</b></div>
-      <div class="view-lead-b">
-        回答「<b>为什么</b>」：AI 推理链、九维逐维依据、假设推演、反面证据、
-        风险触发条件与操作纪律。<br>
-        只要「<b>是什么</b>」（当前偏强偏弱、关键位置、全部技术指标），请看<b>分析室</b> ——
-        那边一屏读完，而且不消耗 AI 额度。
+      <div id="dchipWrap">
+        <div class="empty sm" style="grid-column:1/-1">
+          点击「开始深度研判」后加载筹码分布与行业判断
+        </div>
       </div>
     </div>
   </div>
 
-<div class="deep-toolbar">
-  <div class="ctrls">
-    <div style="position:relative;flex:0 1 auto;max-width:250px;min-width:160px">
-      <select class="inp" id="dcodePicker" style="width:100%;height:28px;padding:0 30px 0 11px;font-size:var(--fs-12)"
-              onchange="onPickerChange('dcodePicker','dManualWrap','dManual','dcode')">
-        <option value="">加载自选股…</option>
-      </select>
-    </div>
-    <input type="hidden" id="dcode" value="">
-    <div id="dManualWrap" style="display:none">
-      <input class="inp" id="dManual" style="width:150px;height:28px;padding:0 11px;font-size:var(--fs-12)"
-             placeholder="输入代码 如 00700"
-             oninput="onManualInput('dManual','dcode')" onblur="onManualBlur('dManual','dcode')">
-    </div>
-    <select class="inp" id="dengine" style="width:190px;height:28px;padding:0 30px 0 11px;font-size:var(--fs-12)">
-      <option value="">智能路由（云端优先）</option>
-      <option value="local">本地 LM Studio Qwen3.6-35B</option>
-      <option value="cloud">在线 MiniMax M3</option>
-    </select>
-    <button class="btn" id="dbtnRun" onclick="runDeepAnalysis(true)"><span class="t-ico" data-ico="search"></span> 开始深度研判</button>
-    <button class="btn plain" onclick="go('cockpit')">← 返回驾驶舱</button>
-  </div>
-  <div class="hint" style="margin-top:var(--sp-2)" id="dPickHint">
-    先选标的 → 再点「开始深度研判」。（云端约 20-70 秒 / 本地约 3-5 分钟；同一标的 30 分钟内重复研判走缓存，秒回不耗额度）
-  </div>
-</div>
 
-  <div id="dprogress" style="display:none"></div>
-  <div id="dverdict"></div>
-
-  <div class="card">
-    <div class="card-h"><div class="card-t"><span class="t-ico" data-ico="bot"></span> LLM 深度研判</div><span class="sub" id="dllmSub">—</span></div>
-    <div class="card-b" id="dllmOut">
-      <div class="empty sm"><div class="empty-ico"><span class="t-ico" data-ico="bot"></span></div>运行后显示 9 维拆解、风险清单与操作纪律</div>
-    </div>
   </div>
 
   <!-- ==================== 公司新闻 + 产业链传导（v2.6） ==================== -->
@@ -703,21 +659,6 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
     </div></div>
   </div>
 
-  <!-- ★ 2026-12-07 方案 B：图表区**按需展开**（★ 默认折叠，
-       ★ 不再与分析室抢首屏；★ 想对照推理结论看图时再展开） -->
-  <div class="card">
-    <div class="card-h">
-      <div class="card-t">研判图表（按需展开）</div>
-      <span class="sub" id="dkSub">—</span>
-    </div>
-    <div class="card-b">
-      <div class="deep-charts-toggle">
-        <button class="btn plain sm" id="dchartToggle" onclick="toggleDeepCharts()">展开图表</button>
-        <span class="hint">这些图表在<b>分析室</b>里已经有一份（同一批数据）。
-          这里展开只是为了对照推理结论看图，<b>不是新数据</b>。</span>
-      </div>
-      <div id="dchartsWrap" style="display:none">
-        <div class="grid g23" style="margin-top:var(--sp-3)">
           <div class="card">
             <div class="card-h"><div class="card-t">K线与均线系统</div></div>
             <div class="card-b"><div class="chart lg" id="dcKline"></div></div>
@@ -1431,6 +1372,10 @@ function showSkeleton(containerId, kind, count = 4) {
   } else {
     el.innerHTML = SKEL.card;
   }
+  // ★ 2026-12-10 BUG1：骨架屏是**绕过表格组件**直接写 DOM 的
+  //   ⇒ 必须让表格的「内容没变就不重绘」缓存失效，
+  //   否则下一次 setBody 会以为内容一样而跳过写入 → 骨架屏卡住不消失。
+  if (window.TQTable && TQTable.invalidate) TQTable.invalidate(containerId);
 }
 
 // ==================== 表格实例（v1.8 排序/搜索/列控制） ====================
@@ -1775,7 +1720,11 @@ async function loadIndices() {
     if (box) box.innerHTML = `<div class="empty" style="grid-column:1/-1">${esc(j.message || '暂无大盘数据')}</div>`;
     return;
   }
-  box.innerHTML = list.map(i => {
+  // ★ ★ ★ 2026-12-10 BUG1 修：★ ★ ★ 大盘指数整块重绘 → 每 3 秒闪一次 ★ ★ ★
+  // ★ 根因：idxBox.innerHTML = ... 每轮轮询都把指数区整个重建
+  // ★      （驾驶舱顶部最显眼的位置 ⇒ 晃眼感最强）。
+  // ★ 修法：**HTML 一样就不碰 DOM**。
+  const idxHtml = list.map(i => {
     const p = i.change_pct;
     const c = p > 0 ? 'var(--red)' : (p < 0 ? 'var(--green)' : 'var(--ink3)');
     const w = Math.min(Math.abs(p) / 2 * 50, 50);
@@ -1787,6 +1736,10 @@ async function loadIndices() {
       <div class="idx-bar v5-bar"><span class="mid"></span><i style="left:${left}%;width:${w}%;background:${c}"></i></div>
     </div>`;
   }).join('');
+  if (box._lastHtml !== idxHtml) {
+    box.innerHTML = idxHtml;
+    box._lastHtml = idxHtml;
+  }
   $('idxUpdated').textContent = '更新于 ' + timeStr(new Date());
 }
 
@@ -2047,6 +2000,14 @@ function switchTradeAcc(acc) {
   const real = $('acc-real'), virt = $('acc-virtual');
   if (real) real.style.display = acc === 'real' ? '' : 'none';
   if (virt) virt.style.display = acc === 'virtual' ? '' : 'none';
+
+  // ★ ★ ★ 2026-12-10 BUG2 修：★ ★ ★ 切账户先作废在飞请求 ★ ★ ★
+  //   持仓面板 #posPanel 是**实仓/虚拟仓共用**的一个 DOM 节点。
+  //   原来切换账户时，上一账户尚未返回的响应会在切换后才回来，
+  //   然后把「上一账户」的数据写进这个共享节点 ⇒ 实仓视图闪出虚拟持仓。
+  //   switchPosPanelAccount() 会把两个账户的请求代号都 +1，
+  //   切换前发出的旧响应回来后一律丢弃。
+  if (window.switchPosPanelAccount) window.switchPosPanelAccount(acc);
 
   if (acc === 'real') {
     loadPositions('real');
@@ -3588,9 +3549,16 @@ async function clearAllOrders() {
 async function deletePosition(id) {
   if (!confirm('确认删除这条持仓记录？（不会返还资金）')) return;
   const j = await api(`/api/v1/trade/positions/${id}`, { method: 'DELETE' });
-  if (j.code === 0) { toast('持仓记录已删除', 'ok'); loadPositions(); loadAccount(); }
+  // ★ 2026-12-10 BUG2 修：原来 loadPositions() **不传参** → 默认 'virtual'
+  //   ⇒ 删的是**实仓**记录，却刷新了虚拟仓表 ⇒ 实仓表不更新（看起来「删不掉」）。
+  //   改成刷新当前正在看的账户。
+  if (j.code === 0) { toast('持仓记录已删除', 'ok'); loadPositions(_tradeAcc); loadAccount(); }
   else toast(j.message || '删除失败', 'err');
 }
+
+/* ★ 2026-12-10 BUG2 修：持仓请求代号（real / virtual 各一个）
+   —— 用来丢弃晚到的旧响应，避免旧快照覆盖新数据。 */
+const _posGen = { real: 0, virtual: 0 };
 
 /**
  * 加载持仓（v3.4：按账户类型分离）
@@ -3606,7 +3574,14 @@ async function loadPositions(accountType) {
     if (tb) tb.innerHTML = `<tr><td colspan="8"><div class="empty"><div class="empty-ico">🔒</div>登录后查看持仓</div></td></tr>`;
     return;
   }
+  // ★ ★ ★ 2026-12-10 BUG2 修：★ ★ ★ stale response 守卫 ★ ★ ★
+  //   实仓和虚仓写的是**不同**的 DOM 节点（realBody / recBody），
+  //   所以这里不会出现「实仓里出现虚仓」的串台；
+  //   但同一账户的**旧响应**晚到会覆盖新数据（例如刚下完单，旧快照把新仓覆盖掉）。
+  //   用请求代号保证「后发先到」时旧数据被丢弃。
+  const myGen = (++_posGen[at]);
   const j = await api(`/api/v1/trade/positions?account_type=${at}`);
+  if (myGen !== _posGen[at]) return;   // ★ 已有更新的请求在飞 → 丢弃本次旧响应
   if (TQCore.isNetworkError(j)) {
     if (table) table.setData([], 'offline', '后端未连接，请确认服务已启动', { actionText: '重试', onAction: () => loadPositions(at) });
     return;
@@ -3718,7 +3693,14 @@ function renderRealPositions(list, mv, pnl) {
   }
   if (!list.length) {
     const tb0 = $('realBody');
-    if (tb0) tb0.innerHTML = `<tr><td colspan="14"><div class="empty sm"><div class="empty-ico">💰</div>暂无实仓<br><span class="sub">用上方「📥 录入已持仓」添加</span></div></td></tr>`;
+    // ★ 2026-12-10 BUG1：空态也要走「内容没变就不动 DOM」的判断
+    if (tb0) {
+      const emptyHtml = `<tr><td colspan="14"><div class="empty sm"><div class="empty-ico">💰</div>暂无实仓<br><span class="sub">用上方「📥 录入已持仓」添加</span></div></td></tr>`;
+      if (tb0._lastHtml !== emptyHtml) {
+        tb0.innerHTML = emptyHtml;
+        tb0._lastHtml = emptyHtml;
+      }
+    }
     return;
   }
   renderRealRows(list);
@@ -3738,7 +3720,11 @@ function renderRealRows(list) {
     const r = (typeof av === 'number' && typeof bv === 'number') ? av - bv : String(av).localeCompare(String(bv));
     return desc ? -r : r;
   });
-  tb.innerHTML = rows.map((p) => {
+  // ★ ★ ★ 2026-12-10 BUG1 修：★ ★ ★ 实仓表整块重绘 → 每 3 秒闪一次 ★ ★ ★
+  // ★ 根因：tb.innerHTML = ... 每轮轮询都重建整个 tbody
+  // ★      （含 14 行 × 15 列 ⇒ 210 个单元格全部销毁重建）⇒ 晃眼 + 费 CPU。
+  // ★ 修法：**HTML 一样就不碰 DOM**（顺带保住滚动位置和 hover 态）。
+  const realHtml = rows.map((p) => {
     const isHK = /\.HK$/i.test(p.stock_code || '') || p.is_hk;
     const costCell = isHK && p.cost_price_native
       ? `<td class="num">${fmtCost(p.avg_cost)}<div class="sub2">${fmtCost(p.cost_price_native)} 港币</div></td>`
@@ -3784,6 +3770,11 @@ function renderRealRows(list) {
       <td><button class="btn ghost sm" onclick="editPosition(${p.id})">改</button> <button class="btn danger sm" onclick="deletePosition(${p.id})">删</button></td>
     </tr>`;
   }).join('');
+
+  if (tb._lastHtml !== realHtml) {
+    tb.innerHTML = realHtml;
+    tb._lastHtml = realHtml;
+  }
 }
 
 // ==================== 推演记录 ====================
@@ -4302,10 +4293,13 @@ async function checkEngine() {
 
   // 登录态事件
   document.addEventListener('tq:login', () => {
-    loadWatchlist(true); loadPositions(); loadOrders(); loadAccount(); loadEvents();
+    // ★ 2026-12-10 BUG2 修：原来 loadPositions() 不传参 → 只刷虚拟仓，
+    //   实仓表要等下一次轮询才更新（切换标签那一下看到的是旧数据）。
+    //   改成**两个账户都刷**（各自的 DOM 节点互不干扰）。
+    loadWatchlist(true); loadPositions('real'); loadPositions('virtual'); loadOrders(); loadAccount(); loadEvents();
   });
   document.addEventListener('tq:logout', () => {
-    loadWatchlist(); loadPositions(); loadOrders();
+    loadWatchlist(); loadPositions('real'); loadPositions('virtual'); loadOrders();
   });
 
   await checkEngine();
@@ -4313,10 +4307,11 @@ async function checkEngine() {
   restartTimer();
 
   if (S.token) {
-    loadWatchlist(true); loadPositions(); loadOrders(); loadEvents(); loadAccount();
+    // ★ 2026-12-10 BUG2 修：实仓 + 虚仓都刷（原来只刷了虚拟仓）
+    loadWatchlist(true); loadPositions('real'); loadPositions('virtual'); loadOrders(); loadEvents(); loadAccount();
   } else {
     // ★ 核心修复：未登录时明确提示并弹登录框（原来静默什么都不做 → 看起来像"加载失败"）
-    loadWatchlist(); loadPositions(); loadOrders();
+    loadWatchlist(); loadPositions('real'); loadPositions('virtual'); loadOrders();
     setTimeout(() => TQ.requireLogin('登录后即可查看自选股、持仓、委托与 AI 深度研判'), 400);
   }
   setInterval(checkEngine, 30000);

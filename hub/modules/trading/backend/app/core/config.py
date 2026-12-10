@@ -55,21 +55,40 @@ def _hub_paths():
 
 def _default_db_url() -> str:
     """
-    数据库路径：迁入工作台后统一指向 ``~/AI-Hub/data/hub.db``。
+    数据库路径：迁入工作台后统一指向 **工作台的统一库** ``hub.db``。
 
-    优先级：TQ_DB_URL 环境变量 > 工作台 hub.paths.DB_FILE > 原用户数据目录。
+    ★ ★ ★ 2026-12-10 修：★ ★ ★ **打包版也要用统一库** ★ ★ ★
+    以前这里写的是「桌面版（打包成 APP）仍留在原处、仍用自己的库」，★★ ★ ★
+    ★ ★ ★ 但**安装版本身就是工作台**！★★ ★ ★
+    ★ ★ ★ 它跑的是同一个工作台、同一份数据，★★ ★ ★
+    ★ ★ ★ 却连到老库 ``ai_trader.db``（表名还是迁移前的 ``watchlists``）★★ ★ ★
+    ⇒ 新代码读 ``trading_*`` 表 ⇒ **查出来全是空的** ⇒ ★ ★ 「数据没了」★★ ★ ★
 
-    ★ 桌面版（打包成 APP）仍留在原处、仍用自己的库，
-      所以保留了「打包模式 → 用户数据目录」的兜底。
-      工作台里的服务进程不是 frozen，所以走工作台分支。
+    ★ ★ ★ 现在的优先级：★★ ★ ★
+      ① ``TQ_DB_URL``（显式指定，最优先）★★ ★ ★
+      ② ``AIHUB_DB_FILE``（★ ★ ★ 工作台拉起模块进程时给的统一库路径 ★ ★ ★）
+      ③ ``AIHUB_DATA_DIR`` + ``hub.db``
+      ④ 工作台的 ``hub.paths``（开发版）★★ ★ ★
+      ⑤ 兜底到模块自己的 ``data_dir()``
     """
     env_url = os.environ.get("TQ_DB_URL")
     if env_url:
         return env_url
 
-    if not _is_frozen():
-        hp = _hub_paths()
-        if hp is not None:
+    # ★ ★ ★ 2026-12-10：★ ★ ★ 工作台直接告诉我们统一库在哪 ★ ★ ★
+    # ★ ★ ★ 打包版尤其重要：★ ★ ★ 它是独立进程，★ ★ ★ 拿不到 hub.paths 的重定向。★★ ★ ★
+    env_db = os.environ.get("AIHUB_DB_FILE", "").strip()
+    if env_db:
+        return f"sqlite+aiosqlite:///{env_db}"
+    env_data = os.environ.get("AIHUB_DATA_DIR", "").strip()
+    if env_data:
+        return f"sqlite+aiosqlite:///{os.path.join(env_data, 'hub.db')}"
+
+    hp = _hub_paths()
+    if hp is not None:
+        try:
+            return f"sqlite+aiosqlite:///{Path(hp.DATA_DIR) / 'hub.db'}"
+        except Exception:
             return f"sqlite+aiosqlite:///{hp.DB_FILE}"
 
     data_dir = os.environ.get("TQ_DATA_DIR")
@@ -86,9 +105,19 @@ def _default_db_url_sync() -> str:
     if env_url:
         return env_url
 
-    if not _is_frozen():
-        hp = _hub_paths()
-        if hp is not None:
+    # ★ ★ ★ 2026-12-10：★ ★ ★ 与异步版保持同一套优先级 ★ ★ ★
+    env_db = os.environ.get("AIHUB_DB_FILE", "").strip()
+    if env_db:
+        return f"sqlite:///{env_db}"
+    env_data = os.environ.get("AIHUB_DATA_DIR", "").strip()
+    if env_data:
+        return f"sqlite:///{os.path.join(env_data, 'hub.db')}"
+
+    hp = _hub_paths()
+    if hp is not None:
+        try:
+            return f"sqlite:///{Path(hp.DATA_DIR) / 'hub.db'}"
+        except Exception:
             return f"sqlite:///{hp.DB_FILE}"
 
     data_dir = os.environ.get("TQ_DATA_DIR")
@@ -212,10 +241,29 @@ settings = _load_settings()
 
 
 # ---------- 强制把数据库指向工作台统一库 ----------
-# ★ 迁入工作台后，工作台里的服务进程一律用 ~/AI-Hub/data/hub.db。
-#   桌面版（打包）走原用户数据目录，不受影响。
-if not _is_frozen() and not os.environ.get("TQ_DATA_DIR"):
-    hp = _hub_paths()
-    if hp is not None:
-        settings.DATABASE_URL = f"sqlite+aiosqlite:///{hp.DB_FILE}"
-        settings.DATABASE_URL_SYNC = f"sqlite:///{hp.DB_FILE}"
+# ★ 迁入工作台后，工作台里的服务进程一律用工作台的统一库 hub.db。
+# ★ ★ ★ 2026-12-10 修：★ ★ ★ **打包版也必须用统一库** ★ ★ ★
+# ★ ★ ★ 以前这里写着「桌面版（打包）走原用户数据目录，不受影响」，★★ ★ ★
+# ★ ★ ★ 但**安装版就是工作台**，★★ ★ ★ 它连到老库（表名还是迁移前的）⇒
+# ★ ★ ★ 新代码读 trading_* 表 ⇒ **自选股/持仓全空** ⇒ ★ ★ 「数据没了」★★ ★ ★
+# ★ ★ ★ 现在统一走「环境变量 → 工作台 hub.paths → 兜底」这条链，★ ★ ★
+# ★ ★ ★ 打包版靠环境变量（AIHUB_DB_FILE）拿到统一库位置。★★ ★ ★
+if not os.environ.get("TQ_DATA_DIR") and not os.environ.get("TQ_DB_URL"):
+    env_db = os.environ.get("AIHUB_DB_FILE", "").strip()
+    env_data = os.environ.get("AIHUB_DATA_DIR", "").strip()
+    if env_db:
+        settings.DATABASE_URL = f"sqlite+aiosqlite:///{env_db}"
+        settings.DATABASE_URL_SYNC = f"sqlite:///{env_db}"
+    elif env_data:
+        _db = os.path.join(env_data, "hub.db")
+        settings.DATABASE_URL = f"sqlite+aiosqlite:///{_db}"
+        settings.DATABASE_URL_SYNC = f"sqlite:///{_db}"
+    else:
+        hp = _hub_paths()
+        if hp is not None:
+            try:
+                _db = str(Path(hp.DATA_DIR) / "hub.db")
+            except Exception:
+                _db = str(hp.DB_FILE)
+            settings.DATABASE_URL = f"sqlite+aiosqlite:///{_db}"
+            settings.DATABASE_URL_SYNC = f"sqlite:///{_db}"

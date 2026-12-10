@@ -237,8 +237,10 @@ const TQTable = (() => {
       const colspan = (inst.cfg.columns || []).length;
       const action = inst.stateOpts.actionText
         ? `<div style="margin-top:12px"><button class="btn sm" id="${inst.cfg.tbodyId}_retry">${inst.stateOpts.actionText}</button></div>` : '';
-      tbody.innerHTML = `<tr><td colspan="${colspan}"><div class="empty" style="color:${color}">
+      const html = `<tr><td colspan="${colspan}"><div class="empty" style="color:${color}">
         <div class="empty-ico">${icon}</div><div>${TQ.esc(inst.stateMsg || '暂无数据')}</div>${action}</div></td></tr>`;
+      // ★ 2026-12-10 BUG1：内容没变就不写 DOM（见 render() 末尾的说明）
+      setBody(inst, tbody, html);
       const btn = document.getElementById(inst.cfg.tbodyId + '_retry');
       if (btn && inst.stateOpts.onAction) btn.onclick = inst.stateOpts.onAction;
       updateSortIcons(inst);
@@ -247,8 +249,9 @@ const TQTable = (() => {
 
     if (!inst.filtered.length) {
       const colspan = (inst.cfg.columns || []).length;
-      tbody.innerHTML = `<tr><td colspan="${colspan}"><div class="empty" style="color:var(--ink3)">
+      const html = `<tr><td colspan="${colspan}"><div class="empty" style="color:var(--ink3)">
         <div class="empty-ico"><span class="tq-ico" data-ico="search"></span></div><div>${inst.keyword ? '没有匹配「' + TQ.esc(inst.keyword) + '」的记录' : (inst.cfg.emptyMsg || '暂无数据')}</div></div></td></tr>`;
+      setBody(inst, tbody, html);
       updateSortIcons(inst);
       return;
     }
@@ -285,7 +288,14 @@ const TQTable = (() => {
     } else {
       inst.filtered.forEach((it, i) => rowsHtml.push(renderRow(it, i)));
     }
-    tbody.innerHTML = rowsHtml.join('');
+
+    // ★ ★ ★ 2026-12-10 BUG1 修：★ ★ ★ 表格整块重绘 → 每 3 秒闪一次 ★ ★ ★
+    // ★ 根因：行情轮询每 3 秒调一次 setData() → render() → tbody.innerHTML = ...
+    // ★      innerHTML 赋值会**销毁并重建全部 DOM 节点**（103 行自选股 / 8 行虚拟持仓），
+    // ★      浏览器要重新布局 + 重新绘制 ⇒ 用户看到整张表在「跳」⇒ 晃眼。
+    // ★ 修法：**HTML 字符串一样就不碰 DOM**（值变了才重绘）。
+    // ★      注意：滚动位置、选中态、hover 态因此也不会被莫名重置。
+    setBody(inst, tbody, rowsHtml.join(''));
 
     // 隐藏列
     const table = findTable(inst);
@@ -309,7 +319,30 @@ const TQTable = (() => {
     }
   }
 
-  return { create, setData, instances };
+  /**
+   * ★ 2026-12-10 BUG1：写 tbody 的唯一入口 —— **内容没变就不动 DOM**
+   * @param {object} inst 表格实例（缓存上次 HTML 在 inst._lastHtml）
+   * @param {HTMLElement} tbody
+   * @param {string} html 要写入的 HTML
+   */
+  function setBody(inst, tbody, html) {
+    if (inst._lastHtml === html) return;      // ★ 没变 → 什么都不做
+    tbody.innerHTML = html;
+    inst._lastHtml = html;
+  }
+
+  /**
+   * ★ 2026-12-10 BUG1：**外部直接改了 tbody（骨架屏等）→ 让缓存失效**
+   *   否则 setBody 会以为「内容没变」而跳过写入 → DOM 停在骨架屏上。
+   * @param {string} tbodyId
+   */
+  function invalidate(tbodyId) {
+    instances.forEach(inst => {
+      if (inst.cfg.tbodyId === tbodyId) inst._lastHtml = null;
+    });
+  }
+
+  return { create, setData, invalidate, instances };
 })();
 
 window.TQTable = TQTable;

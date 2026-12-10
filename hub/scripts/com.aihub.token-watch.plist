@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.aihub.token-watch</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/jiahu/AI-Hub/.venv/bin/python</string>
+        <string>/Users/jiahu/AI-Hub/hub/scripts/token_watch.py</string>
+        <string>--watch</string>
+        <string>--interval</string>
+        <string>600</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/jiahu/AI-Hub</string>
+
+    <key>StartInterval</key>
+    <integer>600</integer>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/jiahu/Library/Application Support/AI-Hub/logs/token-watch.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/jiahu/Library/Application Support/AI-Hub/logs/token-watch.err.log</string>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

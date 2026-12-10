@@ -498,6 +498,20 @@ def load(path: Path | None = None) -> Registry:
                 _entry = _entry.replace("/", ".").replace("\\", ".")
                 spec.env["AIHUB_MODULE_NAME"] = f"hub.modules.{spec.id}.{_entry}"
                 spec.env["AIHUB_MODULE_ID"] = spec.id
+                # ★ ★ ★ 2026-12-10 修：★ ★ ★ **告诉模块服务统一库在哪** ★ ★ ★
+                # ★ ★ ★ 打包版里模块服务是**独立进程**，★ ★ ★ 拿不到 hub.paths 的重定向，★★ ★ ★
+                # ★ ★ ★ 而 trading 自己的路径解析在冻结态会退回老的独立库（ai_trader.db），★★ ★ ★
+                # ★ ★ ★ ⇒ 用户看到「自选股/持仓全空」，★ ★ ★ 其实数据在统一库里好好的。★★ ★ ★
+                # ★ ★ ★ ⇒ 这里把 hub.db 的**真实位置**传给模块进程。★★ ★ ★
+                # ★ ★ ★ 注意用 DATA_DIR 而不是 DB_FILE：★★ ★ ★
+                # ★ ★ ★ DATA_DIR 是**运行时**算的（_redirect_data 会改它），★★ ★ ★
+                # ★ ★ ★ DB_FILE 是导入时的常量，★ ★ ★ 重定向之后它**还是旧值**。★★ ★ ★
+                try:
+                    _db_file = Path(paths.DATA_DIR) / "hub.db"
+                    spec.env["AIHUB_DB_FILE"] = str(_db_file)
+                    spec.env["AIHUB_DATA_DIR"] = str(paths.DATA_DIR)
+                except Exception:
+                    pass
                 spec.args = [a for a in spec.args
                              if not (isinstance(a, str) and a.endswith(".py"))]
 

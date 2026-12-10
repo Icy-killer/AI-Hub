@@ -46,9 +46,21 @@ def user_data_dir() -> Path:
 
 
 def _redirect_data() -> None:
-    """★ ★ ★ 只把**数据目录**指到用户目录 ★ ★ ★
+    """★ ★ ★ 把**数据相关路径**指到用户目录 ★ ★ ★
 
     ★ ★ 资源（assets / web）★ ★ **留在安装包里** ★ ★（★ ★ 那里是只读的，★ ★ 但只读没问题）★★
+
+    ★ ★ ★ ★ 2026-12-10 修（★ ★ ★ 装版云备份凭据写错位置的根因）：★★ ★ ★
+    ★ ★ ★ 原来**只改** ``paths.DATA_DIR``，★ ★ ★
+    ★ ★ ★ ★ ★ 而 ``paths.ENV_FILE`` / ``paths.DB_FILE`` 是**导入时的常量**，★★ ★ ★
+    ★ ★ ★ ★ ★ 重定向后它们**还指着源码树**（★ ★ ★ `/Users/jiahu/AI-Hub/data/.env`）★★★ ★ ★
+    ★ ★ ★ ⇒ ★ ★ ★ 装版在设置页填的 AList 地址/密码，★★ ★ ★
+    ★ ★ ★ ★ ★ **写进了源码树的 .env**，★★ ★ ★
+    ★ ★ ★ ★ ★ 装版自己的数据目录里**永远没有** CLOUD_* 键（★ ★ ★ 装版重启就丢）★★★ ★ ★
+    ★ ★ ★ ⇒ ★ ★ ★ 现在**三个一起改**：★★ ★ ★
+    ★ ★ ★ ★ ★ · ``DATA_DIR``  —— 数据根目录 ★ ★ ★ ★ ★
+    ★ ★ ★ ★ ★ · ``ENV_FILE``  —— 凭据文件（★ ★ ★ 云备份凭据就在这）★★ ★ ★ ★ ★
+    ★ ★ ★ ★ ★ · ``DB_FILE``   —— 统一库 ★ ★ ★ ★ ★
     """
     try:
         from hub import paths
@@ -60,15 +72,30 @@ def _redirect_data() -> None:
     for sub in ("data", "exports", "logs", "keys"):
         (ud / sub).mkdir(parents=True, exist_ok=True)
 
+    data_dir = ud / "data"
     try:
-        paths.DATA_DIR = ud / "data"
+        paths.DATA_DIR = data_dir
     except Exception as e:
         print(f"[aihub] ★ DATA_DIR 重定向失败: {e}")
         return
 
+    # ★ ★ ★ ★ 凭据文件跟着走（★ ★ ★ ★ 云备份的 AList 地址/token 就在这里）★★★ ★ ★
+    try:
+        paths.ENV_FILE = data_dir / ".env"
+    except Exception as e:
+        print(f"[aihub] ★ ENV_FILE 重定向失败: {e}")
+    # ★ ★ ★ ★ 统一库跟着走（★ ★ ★ ★ 与 DATA_DIR / "hub.db" 保持一致）★★★ ★ ★
+    try:
+        paths.DB_FILE = data_dir / "hub.db"
+    except Exception as e:
+        print(f"[aihub] ★ DB_FILE 重定向失败: {e}")
+
     os.environ["AIHUB_HOME"] = str(ud)
-    os.environ["AIHUB_DATA_DIR"] = str(ud / "data")
+    os.environ["AIHUB_DATA_DIR"] = str(data_dir)
+    # ★ ★ ★ 模块进程也靠这个环境变量找统一库（★ ★ ★ 别让它落回老库）★★★ ★ ★
+    os.environ["AIHUB_DB_FILE"] = str(data_dir / "hub.db")
     print(f"[aihub] 数据目录 → {paths.DATA_DIR}")
+    print(f"[aihub] 凭据文件 → {paths.ENV_FILE}")
 
 
 def _import_config() -> None:

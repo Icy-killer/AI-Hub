@@ -215,6 +215,7 @@ from app.api.v1 import backup as backup_api
 from app.api.v1 import screener as screener_api
 from app.api.v1 import conditional_orders as conditional_orders_api
 from app.api.v1 import ai_advisor as ai_advisor_api
+from app.api.v1 import chip as chip_api
 
 app.include_router(auth.router, prefix=settings.API_PREFIX)
 app.include_router(market.router, prefix=settings.API_PREFIX)
@@ -235,6 +236,8 @@ app.include_router(backup_api.router, prefix=settings.API_PREFIX)
 app.include_router(screener_api.router, prefix=settings.API_PREFIX)
 app.include_router(conditional_orders_api.router, prefix=settings.API_PREFIX + "/conditional-orders")
 app.include_router(ai_advisor_api.router, prefix=settings.API_PREFIX + "/ai-advisor")
+# ★ ★ ★ 2026-12-10：★ ★ ★ 筹码分布 + 龙虎榜 ★ ★ ★
+app.include_router(chip_api.router, prefix=settings.API_PREFIX)
 
 
 # ==================== 前端静态托管（打包成 APP 后单端口访问） ====================

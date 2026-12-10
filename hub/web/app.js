@@ -32,7 +32,6 @@ const State = {
   backupJob: null,        /* ★ 打包进度 {progress,message,status} */
   backupPoller: null,     /* ★ 轮询定时器 */
   registry: null,
-  tiers: null,
   status: null,
   view: 'today',
   detailApp: null,
@@ -56,6 +55,12 @@ const State = {
   // ★ 登录中心（设置页新页签）
   clearPlan: null,          /* ★ 2026-12-08：★ 清空历史的预览清单 */
   settingsTab: 'ai',        /* 设置页当前页签 */
+  /* ★ 2026-12-10：★ 云备份（★ 设置页「云备份」页签）★★ ★ */
+  cloudBackends: [],        /* 可用存储通道 */
+  cloudBackend: '',         /* 当前选中的通道 id */
+  cloudConfig: {},          /* ★ 当前通道的配置（★ ★ ★ 回显用，★ 不含密码明文）★★ ★ ★ */
+  cloudFiles: [],           /* 云端备份文件列表 */
+  cloudLoaded: false,       /* 云备份面板是否已加载过 */
   // ★ 长期记忆（★ 2026-12-07 工作台级 · 对话自我沉淀）
   longterm: null,           /* /api/longterm 返回 */
   longtermFilter: 'all',    /* all / enabled / disabled / conflict */
@@ -205,9 +210,8 @@ function posterHtml(appId) {
 
 async function loadRegistry() {
   State.registry = await api('/api/registry');
-  /* ★ 2026-12-05：档位总览（失败不影响主页） */
-  try { State.tiers = await api('/api/tiers'); } catch (e) { State.tiers = null; }
-  /* ★ 2026-12-05：视频提示词库（风格 / 景别 / 素材库） */
+  /* ★ 2026-12-05：视频提示词库（风格 / 景别 / 素材库）
+     ★ ★ ★ 2026-12-10：「模型档位」面板下线后，提示词库**独立**成为设置页一个标签。★★ ★ ★ */
   try { await loadPromptLibrary(); } catch (e) { State.promptLib = null; }
   $('#hubVersion').textContent = 'v' + (State.registry.version || '1');
 }
@@ -791,45 +795,14 @@ function renderToday() {
   return html;
 }
 
-/* ---------------- 模型档位面板 ---------------- */
-
-/** 档位卡片（出图 / 视频各一组）。 */
-function renderTierPanel() {
-  const t = State.tiers;
-  if (!t || !t.image || !t.video) return '';
-  const groups = [
-    { key: 'image', title: '出图档位', icon: 'camera', desc: '文生图 / 专人专图 / 关键帧' },
-    { key: 'video', title: '视频档位', icon: 'film', desc: '漫剧镜头片段' },
-  ];
-  let html = `<div class="card" id="tierPanel" style="margin-top:14px">
-    <div class="card-head">
-      <h3>模型档位</h3>
-      <span class="hint">按「时间 × 质量」选，底层引擎由系统自动匹配</span>
-    </div>`;
-  for (const g of groups) {
-    const list = (t[g.key] && t[g.key].tiers) || [];
-    if (!list.length) continue;
-    html += `<div style="margin-top:12px">
-      <div class="tier-group-title">${iconSvg(g.icon, 14, '')} ${esc(g.title)}
-        <span class="hint" style="margin-left:8px">${esc(g.desc)}</span></div>
-      <div class="tier-grid">`;
-    for (const x of list) {
-      const audio = x.supports_audio ? ' · 原生音频' : '';
-      html += `<div class="tier-card">
-        <div class="tier-name">${esc(x.name)}</div>
-        <div class="tier-time">${esc(x.time_label)}</div>
-        <div class="tier-quality">${esc(x.quality)}${audio}</div>
-        <div class="tier-desc">${esc(x.quality_desc || '')}</div>
-        <div class="tier-tech">${esc(x.tech && x.tech.model_label || '')}</div>
-      </div>`;
-    }
-    html += `</div></div>`;
-  }
-  html += `</div>`;
-  html += renderPromptLibrary();
-  html += `</div>`;
-  return html;
-}
+/* ★★★ 2026-12-10 下线「模型与档位」服务入口 ★★★
+   ★ ★ ★ 原「模型档位」面板（renderTierPanel）**整块删除** ★ ★ ★
+   ★ ★ ★ 原因：① 它是死代码（源码里从来没有调用点）；★★ ★ ★
+   ★ ★ ★       ② 用户诉求「有一个服务是模型与档位，取消掉」——★★ ★ ★
+   ★ ★ ★          设置里本来就有模型配置，档位面板点不动任何东西。★★ ★ ★
+   ★ ★ ★ 后端 /api/tiers **保留**（imagegen / manju 模块自己的前端在用）。★★ ★ ★
+   ★ ★ ★ 「视频提示词库」（renderPromptLibrary）**保留**，★★ ★ ★
+   ★ ★ ★ 它是独立可用功能 ⇒ 挪到设置页「提示词库」标签。★★ ★ ★ */
 
 /* ---------------- 视频提示词库（★ 风格 / 景别 / 素材库） ---------------- */
 
@@ -845,13 +818,16 @@ async function loadPromptLibrary() {
 
 function renderPromptLibrary() {
   const lib = State.promptLib;
-  if (!lib) return '';
+  if (!lib) return '<div class="card"><div class="empty"><span class="loading"></span></div></div>';
   const st = lib.styles || [];
   const sl = lib.shot_languages || [];
   const as = lib.asset_sources || [];
-  let html = `<div style="margin-top:16px;border-top:1px solid var(--ui-line);padding-top:12px">
-    <div class="tier-group-title">${iconSvg('book', 14, '')} 视频提示词库
-      <span class="hint" style="margin-left:8px">选风格 → 选景别 → 对照素材库</span></div>
+  let html = `<div class="section">
+      <span class="section-icon">${iconSvg(iconKeyFromEmoji('📚'), 15)}</span>
+      <span class="section-title">视频提示词库</span>
+      <span class="section-desc">选风格 → 选景别 → 对照素材库</span>
+    </div>
+    <div class="card">
     <div class="tier-grid" style="margin-top:8px">`;
   for (const x of st) {
     html += `<div class="tier-card">
@@ -1543,6 +1519,9 @@ function renderSettings() {
   const S = State.settings;
   const tabs = [['ai', 'AI 引擎'], ['perm', '权限体检'], ['profile', '我的档案'],
                 ['longterm', '长期记忆'],
+                /* ★ 2026-12-10：「模型档位」面板下线后，★ ★ ★
+                   ★ ★ ★ 视频提示词库独立成标签（它本来就是独立可用功能）。★★ ★ ★ */
+                ['prompts', '提示词库'],
                 ['paths', '资料位置'], ['general', '通用'], ['login', '登录中心'],
                 ['backup', '备份还原'],
                 /* ★ 2026-12-10：★ 云备份（★ 传到网盘/NAS，★ 换电脑可恢复）*/
@@ -1559,6 +1538,13 @@ function renderSettings() {
   const tab = State.settingsTab || 'ai';
 
   if (tab === 'ai') return html + renderAI();
+
+  /* ★ 2026-12-10：视频提示词库（★ 原先被塞在「模型档位」面板里） */
+  if (tab === 'prompts') {
+    if (!State.promptLib) loadPromptLibrary().then(render);
+    return html + renderPromptLibrary();
+  }
+
   if (tab === 'cloud') {
     if (typeof CB !== 'undefined' && !State.cloudLoaded) {
       State.cloudLoaded = true;

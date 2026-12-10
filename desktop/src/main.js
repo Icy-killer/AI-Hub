@@ -15,6 +15,31 @@
 // ★ ★ ★ Electron 的 utility / renderer 子进程**也会加载主进程脚本** ★ ★ ★
 // ★ ★ 必须提前退出，★ ★ 否则每个 helper 都会去拉后端（★ ★ 端口冲突、★ ★ 进程混乱）★★
 // ★ ★ 判据：★ ★ ``process.type`` ★ ★ —— 主进程是 ``browser``，★ ★ helper 是 ``utility`` / ``renderer`` ★ ★
+// ★ ★ ★ ★ ★ 2026-12-10 修（★ ★ ★ **应用秒退的真凶** ★ ★ ★）★ ★ ★ ★ ★
+// ★ ★ ★ 环境里如果带着 ``ELECTRON_RUN_AS_NODE=1``，★★ ★ ★
+// ★ ★ ★ Electron 的**启动器**会在**加载任何 JS 之前**就切成「纯 Node 模式」，★★ ★ ★
+// ★ ★ ★ 此时 ``require('electron')`` 直接报 "Cannot find module 'electron'"，★★ ★ ★
+// ★ ★ ★ ⇒ 应用 **90ms 就 exit(0)**，★ ★ ★ 后端起不来、窗口也没有。★★ ★ ★
+// ★ ★ ★
+// ★ ★ ★ ★ 所以 JS 里 ``delete process.env.*`` **太晚了**（启动器早就分支了）。★★ ★ ★
+// ★ ★ ★ ★ 正确做法：**自己重新 exec 一次**，★ ★ ★ 把这个变量从环境里摘掉。★★★★ ★
+// ★ ★ ★ （用 ``_AIHUB_RESPAWNED`` 防递归；★ ★ ★ 只在「确实是 Node 模式」时才重启。）
+if (process.env.ELECTRON_RUN_AS_NODE && !process.env._AIHUB_RESPAWNED) {
+  const { spawnSync } = require('child_process');
+  const env = Object.assign({}, process.env);
+  delete env.ELECTRON_RUN_AS_NODE;
+  env._AIHUB_RESPAWNED = '1';
+  const r = spawnSync(process.execPath, process.argv.slice(1), {
+    env,
+    stdio: 'inherit',
+  });
+  process.exit(r.status === null ? 1 : r.status);
+}
+delete process.env.ELECTRON_RUN_AS_NODE;
+
+// ★ ★ ★ Electron 的 utility / renderer 子进程**也会加载主进程脚本** ★ ★ ★
+// ★ ★ 必须提前退出，★ ★ 否则每个 helper 都会去拉后端（★ ★ 端口冲突、★ ★ 进程混乱）★★
+// ★ ★ 判据：★ ★ ``process.type`` ★ ★ —— 主进程是 ``browser`，★ ★ helper 是 ``utility`` / ``renderer`` ★ ★
 if (process.type !== 'browser') {
   process.exit(0);
 }

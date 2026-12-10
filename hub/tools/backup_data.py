@@ -14,6 +14,7 @@ import os
 import shutil
 import sqlite3
 import sys
+import tempfile
 import time
 import zipfile
 from pathlib import Path
@@ -144,9 +145,10 @@ def scan_data(data_dir: Path) -> dict:
 def do_backup(out_zip: Path, data_dir: Path) -> dict:
     started = time.time()
     manifest = []
-    tmpdir = Path("/tmp/aihub-backup-work")
-    shutil.rmtree(tmpdir, ignore_errors=True)
-    tmpdir.mkdir(parents=True, exist_ok=True)
+    # ★ ★ ★ 2026-12-10 修：★ ★ ★ 固定目录 ``/tmp/aihub-backup-work`` ★ ★ ★
+    # ★ ★ ★ ⇒ ★ ★ ★ 两个备份并发会互相踩（★ ★ ★ 后一个 rmtree 掉前一个的工作区）★★ ★ ★
+    # ★ ★ ★ ⇒ ★ ★ ★ 改成**每次一个独立临时目录**。★★ ★ ★
+    tmpdir = Path(tempfile.mkdtemp(prefix="aihub-backup-"))
 
     db_src = data_dir / "hub.db"
     db_dst = tmpdir / "db" / "hub.db"
@@ -265,21 +267,48 @@ def do_backup(out_zip: Path, data_dir: Path) -> dict:
 
 def do_restore(zip_path: Path, data_dir: Path, keep_config: bool = True) -> dict:
     started = time.time()
-    tmpdir = Path("/tmp/aihub-restore-work")
-    shutil.rmtree(tmpdir, ignore_errors=True)
-    tmpdir.mkdir(parents=True, exist_ok=True)
+    # ★ ★ ★ 2026-12-10 修：★ ★ ★
+    # ★ ★ ★ 原来用固定目录 ``/tmp/aihub-restore-work``，★ ★ ★
+    # ★ ★ ★ ★ ★ 两个恢复并发会互相踩（★ ★ ★ 一个 extract 另一个 shutil.rmtree）★★ ★ ★
+    # ★ ★ ★ ⇒ ★ ★ ★ 改成**每次一个独立临时目录**，★ ★ ★ ★ ★ 完事清掉。★★ ★ ★
+    tmpdir = Path(tempfile.mkdtemp(prefix="aihub-restore-"))
     with zipfile.ZipFile(zip_path) as z:
         z.extractall(tmpdir)
 
     db = tmpdir / "db" / "hub.db"
     if not db.exists():
+        shutil.rmtree(tmpdir, ignore_errors=True)
         raise RuntimeError("备份包里没有 db/hub.db")
     data_dir.mkdir(parents=True, exist_ok=True)
+    live_db = data_dir / "hub.db"
+
+    # ★ ★ ★ ★ 旧库先留一份（★ ★ ★ 恢复错了还能退回去）★★ ★ ★
+    backup_db = ""
+    if live_db.exists():
+        backup_db = str(live_db) + ".before-restore"
+        try:
+            shutil.copy2(live_db, backup_db)
+        except OSError:
+            backup_db = ""
+
     for suffix in ("-wal", "-shm"):
-        p = Path(str(data_dir / "hub.db") + suffix)
+        p = Path(str(live_db) + suffix)
         if p.exists():
-            p.unlink()
-    shutil.copy2(db, data_dir / "hub.db")
+            try:
+                p.unlink()
+            except OSError:
+                pass
+    # ★ ★ ★ 原子替换（★ ★ ★ 先写临时名再 rename，★ ★ ★ 避免半截文件）★★ ★ ★
+    staged = Path(str(live_db) + ".restoring")
+    try:
+        shutil.copy2(db, staged)
+        staged.replace(live_db)
+    except OSError:
+        shutil.copy2(db, live_db)
+        try:
+            staged.unlink()
+        except OSError:
+            pass
 
     restored_cfg = 0
     if not keep_config and (tmpdir / "config").exists():
@@ -309,7 +338,10 @@ def do_restore(zip_path: Path, data_dir: Path, keep_config: bool = True) -> dict
     for suffix in ("-wal", "-shm"):
         p = data_dir / ("hub.db" + suffix)
         if p.exists():
-            p.unlink()
+            try:
+                p.unlink()
+            except OSError:
+                pass
 
     manifest = {}
     mpath = tmpdir / "manifest.json"
@@ -317,9 +349,15 @@ def do_restore(zip_path: Path, data_dir: Path, keep_config: bool = True) -> dict
         manifest = json.loads(mpath.read_text(encoding="utf-8"))
     shutil.rmtree(tmpdir, ignore_errors=True)
     return {
-        "db": str(data_dir / "hub.db"),
-        "db_bytes": (data_dir / "hub.db").stat().st_size,
+        "db": str(live_db),
+        "db_bytes": live_db.stat().st_size if live_db.exists() else 0,
         "restored_files": restored_files, "restored_config": restored_cfg,
+        # ★ ★ ★ 旧库副本（★ ★ ★ 恢复错了可以退回去）★★ ★ ★
+        "previous_db": backup_db,
+        # ★ ★ ★ ★ 恢复会换掉数据库文件，★ ★ ★ ★
+        # ★ ★ ★ ★ ★ **已经打开着这个库的进程（★ ★ ★ 各个模块的 server）会拿着旧句柄**，★★★ ★ ★
+        # ★ ★ ★ ★ ★ ⇒ ★ ★ ★ ★ ★ 必须重启工作台才完全生效。★★★ ★ ★
+        "restart_required": True,
         "manifest": {k: manifest.get(k) for k in
                      ("created", "table_count", "total_rows", "file_count")},
         "elapsed": round(time.time() - started, 1),

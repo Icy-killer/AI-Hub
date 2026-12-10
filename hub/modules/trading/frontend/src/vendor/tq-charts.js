@@ -124,7 +124,16 @@
   //   → 连续 draw 4 个图时，后面的会把前面的容器清掉（实测只有第一个渲染成功）
   const _inst = {};
 
-  function draw(domId, option) {
+  /**
+   * @param {string} domId
+   * @param {object} option
+   * @param {boolean} merge  ★ 2026-12-10 BUG1：
+   *   false（默认）= setOption(opt, true) → **notMerge** → ECharts 会销毁并重建 canvas
+   *        （DOM 里有 childList 变更 ⇒ 用户看到图表在闪）
+   *   true = setOption(opt) → **merge** → ECharts 只改差异，canvas 不动（不闪）
+   *        适合「结构不变、只是数值变了」的实时刷新。
+   */
+  function draw(domId, option, merge) {
     const el = document.getElementById(domId);
     if (!el || typeof echarts === 'undefined' || !option) return null;
     try {
@@ -149,27 +158,31 @@
         c = echarts.init(el);
         _inst[domId] = c;
       }
-      c.setOption(opt, true);
+      // ★ merge 模式：不 notMerge → ECharts 只更新差异 → **canvas 不重建 → 不闪**
+      c.setOption(opt, !merge);
       // ★ 登记（主题切换后要重画：文字令牌是运行时解析的）
       if (window.TQFlat && window.TQFlat.register) window.TQFlat.register(c, option);
       // ★★ 容器在隐藏的 view/容器里时 ECharts 不会生成 canvas（尺寸 0）
       //   → 延迟多帧后检查 + resize；还没有 canvas 就**重新 init**
+      // ★ 2026-12-10 BUG1：**用 _inst 里的当前实例**，不要用捕获的 c ——
+      //   否则并发 draw + dispose 时，旧定时器会 dispose 掉新实例 / 建出多余实例。
       [0, 80, 260, 600].forEach(ms => setTimeout(() => {
         try {
           const e2 = document.getElementById(domId);
           if (!e2) return;
           if (!e2.offsetWidth) e2.style.width = '100%';
           if (!e2.offsetHeight) e2.style.height = '168px';
+          const cur = _inst[domId] || c;
           if (!e2.querySelector('canvas')) {
             // 还没有 canvas → 容器之前是隐藏的 → 重新 init
-            try { c.dispose(); } catch (err) { }
+            try { cur.dispose(); } catch (err) { }
             const c2 = echarts.init(e2);
             c2.setOption(opt, true);
             if (window.TQFlat && window.TQFlat.register) window.TQFlat.register(c2, option);
             _inst[domId] = c2;
             return;
           }
-          c.resize();
+          cur.resize();
         } catch (err) { }
       }, ms));
       return c;
@@ -183,6 +196,19 @@
     Object.values(_inst).forEach(c => { try { c && c.resize(); } catch (e) { } });
   }
   window.addEventListener('resize', resizeAll);
+
+  /**
+   * ★ 2026-12-10 BUG1：销毁某个图表实例
+   *   场景：承载图表的 DOM 被 innerHTML 整体替换 → 旧实例挂在**已销毁**的 canvas 上
+   *        → 必须 dispose 掉，否则 draw() 会复用一个失效实例（画不出图 / 报错）。
+   * @param {string} domId
+   */
+  function dispose(domId) {
+    const c = _inst[domId];
+    if (!c) return;
+    try { c.dispose(); } catch (e) { }
+    delete _inst[domId];
+  }
 
   // ==================== 各图表 option 生成器 ====================
 
@@ -494,7 +520,7 @@
 
   TQCharts = {
     C: { UP, DOWN, BLUE, AMBER, INK: INK(), INK2: INK2(), INK3: INK3(), INK4: INK4(), LINE: LINE() },
-    PALETTE, esc, fmt, fmtShort, num, empty, draw, resizeAll,
+    PALETTE, esc, fmt, fmtShort, num, empty, draw, resizeAll, dispose,
     waterfallOption, scatterOption, vbarsOption, gaugeSvg, gaugeGroup,
     sectorOption, donutOption, hbarOption,
   };

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -1950,26 +1951,48 @@ async def api_cloud_probe(backend: str = Body(..., embed=True)):
 @app.post("/api/cloud/backup-and-upload")
 async def api_cloud_backup_and_upload(backend: str = Body(..., embed=True),
                                        note: str = Body("", embed=True)):
-    """★ ★ ★ 生成全量备份并直接上传到云端（★ ★ ★ 一条龙）★★ ★ ★"""
+    """★ ★ ★ 生成全量备份并直接上传到云端（★ ★ ★ 一条龙）★★ ★ ★
+
+    ★ ★ ★ 2026-12-10 改：★ ★ ★
+    ★ ★ ★ 原来上传的文件名是 ``aihub-cloud-<时间戳>.zip``，★ ★ ★
+    ★ ★ ★ **不含日期格式** ⇒ ★ ★ ★ 备份历史里看不出是哪天的备份，★★ ★ ★
+    ★ ★ ★ ★ ★ 而且本地临时文件写在 /tmp（★ ★ ★ 装版也能写，★ ★ ★ 但不干净）★★★ ★ ★
+    ★ ★ ★ ⇒ ★ ★ ★ 现在命名成 ``aihub-backup-YYYYmmdd-HHMMSS.zip``，★★ ★ ★
+    ★ ★ ★ ★ ★ 临时文件用 tempfile，★ ★ ★ ★ ★ 完事自动清。★★ ★ ★
+    """
     import asyncio as _aio
+    import tempfile as _tf
     import time as _t
     from hub import cloud_backup as CB
     from hub.tools import backup_data as BD
 
-    tmp = Path("/tmp") / f"aihub-cloud-{int(_t.time())}.zip"
+    # ★ ★ ★ ★ 统一库路径：★ ★ ★ DATA_DIR 是运行时值（★ ★ ★ 装版会重定向）★★ ★ ★
+    data_dir = paths.DATA_DIR
+    tmpdir = Path(_tf.mkdtemp(prefix="aihub-cloud-backup-"))
+    stamp = _t.strftime("%Y%m%d-%H%M%S")
+    tmp = tmpdir / f"aihub-backup-{stamp}.zip"
+    remote_name = f"aihub-backup-{stamp}.zip"
     try:
-        info = await _aio.to_thread(BD.do_backup, tmp, paths.DATA_DIR)
-        r = await _aio.to_thread(CB.upload, backend, str(tmp))
-        return {"ok": bool(r.get("ok")), "backup": {
-            "bytes": info.get("zip_bytes"), "tables": info.get("table_count"),
-            "rows": info.get("total_rows")}, "upload": r}
+        info = await _aio.to_thread(BD.do_backup, tmp, data_dir)
+        r = await _aio.to_thread(CB.upload, backend, str(tmp), remote_name)
+        ok = bool(r.get("ok"))
+        return {
+            "ok": ok,
+            "remote": remote_name,
+            "created": info.get("created"),
+            "backup": {
+                "bytes": info.get("zip_bytes"), "tables": info.get("table_count"),
+                "rows": info.get("total_rows"), "files": info.get("file_count"),
+                "elapsed": info.get("elapsed")},
+            "upload": r,
+            "error": None if ok else (r.get("error") or "上传失败"),
+        }
     except Exception as e:      # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"备份并上传失败：{e}")
     finally:
         try:
-            if tmp.exists():
-                tmp.unlink()
-        except OSError:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        except Exception:
             pass
 
 
@@ -1998,6 +2021,98 @@ async def api_cloud_list(backend: str = Body(..., embed=True)):
     """★ 列出云端备份文件 ★ ★"""
     from hub import cloud_backup as CB
     return CB.list_files(backend)
+
+
+@app.get("/api/cloud/config")
+async def api_cloud_config(backend: str = Query("alist")):
+    """★ 回显一个后端的配置（★ ★ ★ **不含密码/token 明文**）★★ ★"""
+    from hub import cloud_backup as CB
+    return {"ok": True, "backend": backend, "config": CB.get_config(backend)}
+
+
+@app.post("/api/cloud/delete")
+async def api_cloud_delete(backend: str = Body(..., embed=True),
+                           remote_name: str = Body(..., embed=True)):
+    """★ 删除云端的一个备份文件 ★ ★"""
+    from hub import cloud_backup as CB
+    return await asyncio.to_thread(CB.delete, backend, remote_name)
+
+
+@app.post("/api/cloud/restore")
+async def api_cloud_restore(backend: str = Body(..., embed=True),
+                             remote_name: str = Body(..., embed=True),
+                             keep_config: bool = Body(True, embed=True)):
+    """★ ★ ★ 从云端下载并**直接恢复**到本机数据目录 ★ ★ ★
+
+    流程：下载到临时目录 → ``backup_data.do_restore()`` 覆盖回 DATA_DIR。
+    ★ ★ ★ 恢复的是**统一库 + 各模块数据**（★ ★ ★ 与本地备份同一套逻辑）★★ ★ ★
+    """
+    import asyncio as _aio
+    import tempfile as _tf
+    from hub import cloud_backup as CB
+    from hub.tools import backup_data as BD
+
+    # ★ ★ ★ ★ 注意：★ ★ ★ DB_FILE 是**导入时**的常量，★ ★ ★
+    # ★ ★ ★ ★ DATA_DIR 才是运行时值（★ ★ ★ 装版会重定向）★★ ★ ★
+    # ★ ★ ★ ★ ⇒ ★ ★ ★ 一律用 paths.DATA_DIR / "hub.db" ★ ★ ★ ★
+    data_dir = paths.DATA_DIR
+    tmpdir = Path(_tf.mkdtemp(prefix="aihub-cloud-restore-"))
+    zip_path = tmpdir / "restore.zip"
+    try:
+        dl = await _aio.to_thread(CB.download, backend, remote_name, str(zip_path))
+        if not dl.get("ok"):
+            raise HTTPException(status_code=400,
+                                detail=f"下载失败：{dl.get('error') or '未知错误'}")
+        res = await _aio.to_thread(BD.do_restore, zip_path, data_dir, keep_config)
+        return {"ok": True, "remote": remote_name, "restore": res,
+                "data_dir": str(data_dir)}
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"云端恢复失败：{e}")
+    finally:
+        try:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        except Exception:
+            pass
+
+
+@app.get("/api/cloud/history")
+async def api_cloud_history(backend: str = Query("alist")):
+    """★ ★ ★ 备份历史（★ ★ ★ 时间 / 大小 / 版本）★★ ★
+
+    ★ 来自云端目录列表 + 备份包 manifest（★ ★ ★ manifest 要下下来才准）★★ ★
+    """
+    import asyncio as _aio
+    from hub import cloud_backup as CB
+
+    lst = CB.list_files(backend)
+    if not lst.get("ok"):
+        return lst
+    items = lst.get("items") or []
+    out = []
+    for it in items:
+        name = it.get("name") or ""
+        if it.get("is_dir"):
+            continue
+        out.append({
+            "name": name,
+            "size": it.get("size") or 0,
+            "modified": it.get("modified"),
+            "version": _backup_version(name),
+        })
+    # ★ ★ ★ 按时间倒序（★ ★ ★ 新的在前）★★ ★
+    out.sort(key=lambda x: str(x.get("modified") or ""), reverse=True)
+    return {"ok": True, "backend": backend, "history": out}
+
+
+def _backup_version(name: str) -> str:
+    """★ 从文件名里抽出时间戳（★ ★ ★ 备份包命名：aihub-backup-YYYYmmdd-HHMMSS.zip）★★ ★"""
+    import re as _re
+    m = _re.search(r"(\d{4})(\d{2})(\d{2})[-_](\d{2})(\d{2})(\d{2})", name)
+    if not m:
+        return ""
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)} {m.group(4)}:{m.group(5)}:{m.group(6)}"
 
 
 @app.get("/api/data/clear-plan")
