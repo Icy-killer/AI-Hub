@@ -42,6 +42,21 @@ class PositionAnalyticsService:
 
         与 account_type 无关的部分（渲染逻辑）完全一致，
         只有数据来源不同 → 界面天然统一。
+
+        ★ ★ ★ 2026-12-10 BUG 修（子项 4）：★ ★ ★
+        虎哥原话：「交易台和虚拟仓最上面的最仓位、盈亏之类分析的不是跟着情况实时刷新的，
+        这个要保值全页面一致」
+
+        ★ ★ ★ 真实根因 ★ ★ ★
+        原来这里**直接读数据库里的 current_price / unrealized_pnl / extra_info.today_pnl**，
+        而这些字段只有在 trade_service.refresh_prices() 被调用时才会更新。
+        ⇒ 面板显示的是**上一次刷价时的快照**（可能是几小时前的）⇒
+          数字看着"不闪"（前端只做就地更新），但**值本身是死的** ★ ★ ★
+        ⇒ 这才是「不是实时刷新」的根因，不是前端刷新逻辑的问题。
+
+        ★ 修法：★ 分析之前**先刷一遍现价**（批量行情 + 一次 commit），
+          让 current_price / unrealized_pnl / today_pnl 都是当下的值。
+          刷价用 MarketCache（5 秒 TTL）⇒ 轮询 3 秒一次也不会打爆行情源。 ★
         """
         async with async_session_factory() as session:
             result = await session.execute(
@@ -64,6 +79,9 @@ class PositionAnalyticsService:
                 "risk": {},
                 "advice": {},
             }
+
+        # ★ ★ ★ 先刷现价（★ 让面板上的数字是**当下**的，★ 而不是快照 ★）★★ ★ ★
+        await self._refresh_live_prices(positions)
 
         # ---- 行业标签（v3.6.6）----
         #   持仓表本身没有 industry 字段 → 从自选股表借（同一支股票）
@@ -196,6 +214,108 @@ class PositionAnalyticsService:
             "risk": risk,
             "advice": advice,
         }
+
+    async def _refresh_live_prices(self, positions: List[TradePosition]) -> None:
+        """★ ★ ★ 刷一遍现价（★ 让面板数字是**当下**的 ★）★★ ★ ★
+
+        ★ 为什么必须有这一步（★ 子项 4 的真正根因 ★）：
+            面板的「仓位 / 浮动盈亏 / 当日盈亏」全部来自持仓表里的
+            current_price / unrealized_pnl / extra_info.today_pnl，
+            而这几个字段**只有刷价时才会变**。
+            ⇒ 不刷 ⇒ 面板看着"不闪"（前端只就地更新），
+              但**值是上一次刷价时的旧值** ⇒ 用户看到的就是"不实时" ★ ★ ★
+
+        ★ 口径与 trade_service.refresh_prices / account_service._refresh_prices 一致：
+            现价（港股按实时汇率折人民币）
+            浮动盈亏 = (现价 - 成本) × 数量          ← 累计
+            当日盈亏 = (现价 - 昨收) × 数量          ← 今天
+        ★ 用 MarketCache（5 秒 TTL）⇒ 3 秒轮询也不会打爆行情源 ★
+        """
+        if not positions:
+            return
+
+        from app.services.market_service import MarketService
+        from app.services.fx_service import get_hkd_cny_rate, is_hk_code
+
+        try:
+            fx = get_hkd_cny_rate()
+        except Exception:
+            fx = None
+
+        market = MarketService()
+        codes = [p.stock_code for p in positions]
+
+        # ★ 批量取行情（一次请求拿全部，★ 比逐只 get_quote 快很多 ★）
+        quotes: Dict[str, Dict[str, Any]] = {}
+        try:
+            for q in await market.get_batch_quotes(codes):
+                if q and q.get("stock_code"):
+                    quotes[q["stock_code"]] = q
+        except Exception:      # noqa: BLE001
+            quotes = {}
+
+        changed = False
+        for p in positions:
+            q = quotes.get(p.stock_code)
+            if not q:
+                continue
+            raw = q.get("close")
+            if raw is None:
+                continue
+            hk = is_hk_code(p.stock_code)
+            price_cny = float(raw) * fx if (hk and fx) else float(raw)
+            p.current_price = round(price_cny, 6)
+            p.market_value = round(price_cny * (p.quantity or 0), 2)
+            # ★ 浮动盈亏（累计）★★ ★ ★
+            p.unrealized_pnl = round((price_cny - (p.avg_cost or 0)) * (p.quantity or 0), 2)
+
+            extra = dict(p.extra_info or {})
+            if hk:
+                extra["current_price_native"] = raw
+                extra["native_currency"] = "HKD"
+                extra["fx_rate_current"] = round(fx, 6) if fx else None
+            if not extra.get("stock_name") and q.get("stock_name"):
+                extra["stock_name"] = q["stock_name"]
+
+            # ★ ★ ★ 当日盈亏（今天）★★ ★ ★
+            prev_close = q.get("prev_close") or q.get("pre_close")
+            if not prev_close:
+                change_pct = q.get("change_pct")
+                if change_pct is not None and raw is not None:
+                    try:
+                        prev_close = float(raw) / (1 + float(change_pct) / 100.0)
+                    except (TypeError, ValueError, ZeroDivisionError):
+                        prev_close = None
+            if prev_close:
+                prev_cny = float(prev_close) * (fx if hk else 1.0)
+                extra["today_pnl"] = round((price_cny - prev_cny) * (p.quantity or 0), 2)
+                extra["today_pnl_pct"] = (
+                    round((price_cny - prev_cny) / prev_cny * 100, 2) if prev_cny else None
+                )
+                extra["quote"] = {
+                    "stock_name": q.get("stock_name") or extra.get("stock_name") or "",
+                    "open": q.get("open"), "high": q.get("high"), "low": q.get("low"),
+                    "prev_close": prev_close,
+                    "change": q.get("change"), "change_pct": q.get("change_pct"),
+                    "volume": q.get("volume"), "amount": q.get("amount"),
+                    "turnover_rate": q.get("turnover_rate"), "amplitude": q.get("amplitude"),
+                    "source": q.get("source") or "",
+                }
+            else:
+                extra["today_pnl"] = None
+                extra["today_pnl_pct"] = None
+            p.extra_info = extra
+            changed = True
+
+        # ★ 落库（★ 让交易台的持仓表、驾驶舱价值仓也拿到同一份新价 ★）
+        if changed:
+            try:
+                async with async_session_factory() as session:
+                    for p in positions:
+                        await session.merge(p)
+                    await session.commit()
+            except Exception:      # noqa: BLE001
+                pass
 
     async def _industry_map(self, codes: List[str]) -> Dict[str, str]:
         """

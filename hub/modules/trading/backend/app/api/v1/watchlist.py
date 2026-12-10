@@ -16,6 +16,7 @@ from app.models.user import User
 from app.schemas.base import APIResponse
 from app.schemas.watchlist import (
     WatchlistCreateRequest,
+    WatchlistBatchCreateRequest,
     WatchlistListResponse,
     WatchlistResponse,
     WatchlistUpdateRequest,
@@ -76,6 +77,40 @@ async def add_watchlist(
         return APIResponse(code=0, message="添加成功", data=item)
     except ValueError as e:
         return APIResponse(code=409, message=str(e), data=None)
+
+
+@router.post(
+    "/batch",
+    response_model=APIResponse,
+    summary="★ 批量添加自选股（龙虎榜勾选录入）",
+    description=(
+        "一次添加多条自选股。★ 配合「近期龙虎榜建议」使用："
+        "前端勾选若干只 → 一次提交 → 批量入库。"
+        "已存在的按 on_exist 处理（skip 跳过 / overwrite 覆盖名称与行业）。"
+    ),
+)
+async def add_watchlist_batch(
+    payload: WatchlistBatchCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    service: WatchlistService = Depends(_service),
+) -> APIResponse:
+    """★ 批量添加自选股 —— 龙虎榜勾选后一次录入 ★"""
+    try:
+        result = await service.add_watchlist_batch(
+            user_id=current_user.id,
+            requests=list(payload.items),
+            db=db,
+            on_exist=payload.on_exist,
+        )
+        msg = f"已录入 {result['ok']} 只"
+        if result["skipped"]:
+            msg += f"，跳过 {result['skipped']} 只（已在股池）"
+        if result["failed"]:
+            msg += f"，失败 {result['failed']} 只"
+        return APIResponse(code=0, message=msg, data=result)
+    except Exception as e:
+        return APIResponse(code=500, message=f"批量录入失败: {str(e)[:160]}", data=None)
 
 
 @router.put(

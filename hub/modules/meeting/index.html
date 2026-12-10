@@ -526,6 +526,86 @@ textarea{resize:vertical;min-height:64px;line-height:1.6}
   padding:1px 8px;border-radius:20px}
 .ibact{display:flex;align-items:center;gap:7px;margin-top:8px}
 .ibact select{flex:1;max-width:220px;padding:6px 9px;font-size:12px}
+
+/* ── ★ 2026-12-10：右侧「纪要 / 项目」双视图 ★ ───────────────────
+   —— 用户要「一个新的项目页」：★ 从纪要里提取关键事项，★ ★ ★
+   —— 允许框选后一键同步到个人行程日历和电脑日历 APP ★ ★ ★ */
+.viewtabs{display:flex;gap:3px;background:var(--ui-bg-sunken);padding:3px;border-radius:9px;
+  flex:none;margin-left:4px}
+.viewtabs button{border:0;background:transparent;padding:5px 12px;border-radius:7px;
+  font-size:12.5px;font-weight:600;color:var(--muted);cursor:pointer;font-family:inherit}
+.viewtabs button:hover{color:var(--sub)}
+.viewtabs button.on{background:var(--chrome);color:var(--ink);
+  box-shadow:0 1px 2px rgba(20,30,40,.08)}
+/* ★ 项目页容器：★ 与纪要预览（iframe）互斥显示 ★ ★ ★ */
+.projpane{flex:1;display:none;flex-direction:column;min-height:0;
+  background:var(--chrome);overflow:hidden}
+.projpane.on{display:flex}
+.projbody{flex:1;overflow-y:auto;padding:14px 16px 20px;display:flex;
+  flex-direction:column;gap:12px}
+.projhead{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.projhead .pt{font-size:13.5px;font-weight:700;color:var(--ink)}
+.projhead .ph{font-size:12px;color:var(--muted)}
+.projhead .sp{flex:1}
+/* ★ 框选提示条 ★ */
+.projhint{background:var(--ui-bg-sunken);border:1px solid var(--line);border-radius:10px;
+  padding:9px 12px;font-size:12.2px;color:var(--sub);line-height:1.7}
+.projhint b{color:var(--blue)}
+.projhint.hidden{display:none}
+/* ★ 事项列表 ★ */
+.projsect{display:flex;flex-direction:column;gap:7px}
+.projsect .sh{display:flex;align-items:center;gap:8px;font-size:12px;
+  font-weight:700;color:var(--sub);letter-spacing:.4px}
+.projsect .sh .cnt{font-size:11.5px;color:var(--muted);font-weight:600}
+.projsect .sh .sp{flex:1}
+.pitem{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--line);
+  border-radius:10px;padding:9px 11px;background:var(--chrome);cursor:pointer;
+  transition:border-color .12s,background .12s}
+.pitem:hover{border-color:var(--ui-line)}
+.pitem.sel{border-color:var(--blue);background:var(--ui-blue-soft)}
+.pitem input{margin-top:2px;flex:none;accent-color:var(--blue)}
+.pitem .pmain{flex:1;min-width:0}
+.pitem .ptxt{font-size:13px;color:var(--ink);line-height:1.6}
+.pitem .pmeta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:5px}
+.pitem .pk{font-size:11px;padding:1px 7px;border-radius:20px;background:var(--soft);
+  color:var(--sub);font-weight:600}
+.pitem .pk.k-todo{background:#EAF2FF;color:#1D5FBF}
+.pitem .pk.k-decision{background:#FFF3E6;color:#B26A00}
+.pitem .pk.k-timeline{background:#EAF7F0;color:#1B7A4B}
+.pitem .po{font-size:11.5px;color:var(--muted)}
+.pitem .pd{font-size:11.5px;color:var(--blue);font-weight:600}
+.pitem .pnone{font-size:11.5px;color:var(--muted);font-style:italic}
+/* ★ 底部操作条 ★ */
+.projbar{flex:none;border-top:1px solid var(--line);background:var(--chrome);
+  padding:10px 14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.projbar .lb{font-size:12px;color:var(--muted)}
+.projbar .sp{flex:1}
+.projbar .xbtn.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+/* ★ 提示 ★ */
+.projmsg{font-size:12px;color:var(--muted);padding:2px 0}
+.projmsg.ok{color:var(--ui-ok-text, #1B7A4B)}
+.projmsg.err{color:var(--ui-danger-text, #C8102E)}
+.projempty{padding:26px 10px;text-align:center;color:var(--muted);font-size:12.5px;
+  line-height:1.9}
+/* ★ 导出弹窗（文档美化）★ */
+.bfx{position:fixed;inset:0;background:rgba(12,18,26,.42);display:flex;
+  align-items:center;justify-content:center;z-index:9000}
+.bfx.hidden{display:none}
+.bfw{background:var(--chrome);border-radius:14px;width:min(460px,92vw);
+  border:1px solid var(--line);box-shadow:0 18px 50px rgba(10,18,30,.28);overflow:hidden}
+.bfh{padding:15px 18px 12px;border-bottom:1px solid var(--line)}
+.bfh .bt{font-size:14.5px;font-weight:700;color:var(--ink)}
+.bfh .bs{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.6}
+.bfb{padding:14px 18px;display:flex;flex-direction:column;gap:11px}
+.bfrow{display:flex;flex-direction:column;gap:5px}
+.bfrow label{font-size:12px;color:var(--sub);font-weight:600}
+.bfrow select{width:100%;padding:7px 10px;font-size:13px;border-radius:8px;
+  border:1px solid var(--line);background:var(--chrome);color:var(--ink);font-family:inherit}
+.bffoot{padding:12px 18px 15px;display:flex;gap:9px;align-items:center}
+.bffoot .sp{flex:1}
+.bfmsg{font-size:12px;color:var(--muted)}
+.bfmsg.err{color:var(--ui-danger-text, #C8102E)}
+.bfmsg.ok{color:var(--ui-ok-text, #1B7A4B)}
 .ibempty{font-size:12px;color:var(--muted);padding:6px 0}
 .ibcands{margin-top:6px;font-size:12.5px;color:var(--muted);display:flex;
   flex-wrap:wrap;gap:6px;align-items:center}
@@ -1235,6 +1315,10 @@ body.v5-on .content{
     <div class="rcol">
       <div class="rbar">
         <div class="t" id="docTitle">尚未生成纪要</div>
+        <div class="viewtabs" id="viewTabs">
+          <button class="on" data-view="doc">纪要</button>
+          <button data-view="proj">项目</button>
+        </div>
         <button class="mini" id="openTabBtn" disabled>新标签打开</button>
         <button class="mini" id="folderBtn">输出文件夹</button>
       </div>
@@ -1244,6 +1328,28 @@ body.v5-on .content{
         <p>左侧开始录音或上传音频 → 自动转写 → 生成多图表纪要，可直接在这里预览和编辑。</p>
       </div>
       <iframe class="frame hidden" id="preview" sandbox="allow-scripts allow-same-origin allow-modals"></iframe>
+      <!-- ★ ★ ★ 2026-12-10 新增：★ 项目页（关键事项 → 框选 → 同步日历）★★ ★ ★ -->
+      <div class="projpane" id="projPane">
+        <div class="projbody">
+          <div class="projhead">
+            <span class="pt">关键事项</span>
+            <span class="ph" id="projMeta">从纪要里自动提取</span>
+            <span class="sp"></span>
+            <button class="mini" id="projPick" title="先在左边纪要里框选一段文字，再点这个按钮">从纪要框选</button>
+            <button class="mini" id="projRefresh">刷新</button>
+          </div>
+          <div class="projhint hidden" id="projHint"></div>
+          <div id="projList"></div>
+        </div>
+        <div class="projbar">
+          <span class="lb">同步到</span>
+          <button class="xbtn on" id="projToSched" title="写进「个人行程日历」模块">个人行程日历</button>
+          <button class="xbtn on" id="projToCal" title="写进 macOS / Windows 系统日历">电脑日历 APP</button>
+          <span class="sp"></span>
+          <span class="projmsg" id="projMsg"></span>
+          <button class="btn primary" id="projSync" disabled>同步选中项</button>
+        </div>
+      </div>
       <div class="insightbar hidden" id="insightBar">
         <div class="ibhead">
           <span class="ibt">核心观点发言人</span>
@@ -1268,6 +1374,8 @@ body.v5-on .content{
         <button class="xbtn" id="exTxt" style="display:none">转写全文</button>
         <button class="xbtn" id="exHtml">下载 HTML</button>
         <button class="xbtn" id="exChat">AI 对话</button>
+        <!-- ★ ★ ★ 2026-12-10 新增：★ 一键导入美化文档（PPT/Word/Excel）★★ ★ ★ -->
+        <button class="xbtn" id="exBeautify" style="display:none">美化导出</button>
       </div>
     </div>
     <div class="chatpane hidden" id="chatPane">
@@ -1310,6 +1418,47 @@ body.v5-on .content{
 </div>
 
 <div id="toast"></div>
+
+<!-- ★ ★ ★ 2026-12-10 新增：★ 文档美化导出弹窗（PPT / Word / Excel）★★ ★ ★ -->
+<div class="bfx hidden" id="bfDialog">
+  <div class="bfw">
+    <div class="bfh">
+      <div class="bt">一键导入美化文档</div>
+      <div class="bs">把这份纪要交给「文档美化」模块重新排版，导出成品。<br>
+        纪要内容会作为草稿上传，★ 不会离开这台机器 ★（本地渲染）。</div>
+    </div>
+    <div class="bfb">
+      <div class="bfrow">
+        <label for="bfFmt">输出格式</label>
+        <select id="bfFmt">
+          <option value="pptx">PPT（.pptx）</option>
+          <option value="docx">Word（.docx）</option>
+          <option value="xlsx">Excel（.xlsx）</option>
+          <option value="html">HTML（.html）</option>
+        </select>
+      </div>
+      <div class="bfrow">
+        <label for="bfStyle">风格</label>
+        <select id="bfStyle"></select>
+      </div>
+      <div class="bfrow">
+        <label for="bfAudience">汇报对象</label>
+        <select id="bfAudience">
+          <option value="leader">对领导（上级）</option>
+          <option value="peer">对平级（同级）</option>
+          <option value="team">对下级（团队）</option>
+        </select>
+      </div>
+    </div>
+    <div class="bffoot">
+      <span class="bfmsg" id="bfMsg"></span>
+      <span class="sp"></span>
+      <button class="btn line" id="bfCancel">取消</button>
+      <button class="btn primary" id="bfGo">开始生成</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -1343,6 +1492,371 @@ $$('.tab').forEach(b => b.onclick = () => {
 });
 $('#toSet').onclick = () => document.querySelector('.tab[data-pane="set"]').click();
 $('#doctorBtn').onclick = () => openWizard(true);
+
+/* ==================================================================
+   ★ ★ ★ 2026-12-10：★ 右侧「纪要 / 项目」双视图 ★ ★ ★
+   —— 用户要「一个新的项目页」：★ 从纪要里提取关键事项，★ ★ ★
+   —— 允许框选后一键同步到个人行程日历和电脑日历 APP ★ ★ ★
+   ================================================================== */
+let PROJ = {items: [], sel: new Set(), base: '', loading: false};
+
+/* ★ 视图切换：★ 「纪要」= iframe 预览，★ 「项目」= 关键事项页 ★ ★ ★ */
+function switchView(v) {
+  const isProj = v === 'proj';
+  $$('#viewTabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  $('#projPane').classList.toggle('on', isProj);
+  // ★ 纪要预览：★ iframe 与 empty 互斥 ★ ★ ★
+  const hasDoc = !!LAST && !!LAST.html;
+  $('#preview').classList.toggle('hidden', isProj || !hasDoc);
+  $('#emptyBox').classList.toggle('hidden', isProj || hasDoc);
+  if (isProj) loadProject();
+}
+$$('#viewTabs button').forEach(b => b.onclick = () => switchView(b.dataset.view));
+
+/* ★ ★ ★ 关键事项：★ 从后端读（★ 后端读 meeting_highlights，★ 不重跑 LLM ★）★★ ★ ★ */
+async function loadProject() {
+  const base = (LAST && LAST.base) || '';
+  if (!base) {
+    $('#projList').innerHTML =
+      '<div class="projempty">还没有纪要。<br>先录一场会或打开纪要库里的某份纪要，'
+      + '这里会自动列出它的关键事项。</div>';
+    $('#projSync').disabled = true;
+    return;
+  }
+  if (PROJ.loading) return;
+  PROJ.loading = true;
+  PROJ.base = base;
+  $('#projList').innerHTML = '<div class="projempty">正在提取关键事项…</div>';
+  try {
+    const r = await fetch('/api/projects/items', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({base: base})
+    }).then(x => x.json());
+    if (!r.ok) {
+      $('#projList').innerHTML =
+        '<div class="projempty">提取失败：' + (r.error || r.message || '未知错误') + '</div>';
+      return;
+    }
+    PROJ.items = r.items || [];
+    PROJ.sel = new Set();
+    const s = r.session || {};
+    $('#projMeta').textContent =
+      (s.title || base) + (s.meta_date ? ' · ' + s.meta_date : '')
+      + ' · ' + PROJ.items.length + ' 条';
+    renderProject();
+  } catch (e) {
+    $('#projList').innerHTML = '<div class="projempty">提取失败：' + e + '</div>';
+  } finally {
+    PROJ.loading = false;
+  }
+}
+
+function renderProject() {
+  const box = $('#projList');
+  if (!PROJ.items.length) {
+    box.innerHTML = '<div class="projempty">这份纪要里没有提取到关键事项。<br>'
+      + '（待办 / 拍板 / 时间节点）</div>';
+    $('#projSync').disabled = true;
+    return;
+  }
+  // ★ 按类型分组（★ 用后端给的 kind_label ★）★★ ★ ★
+  const groups = {};
+  PROJ.items.forEach((it, i) => {
+    const k = it.kind_label || it.kind || '其它';
+    (groups[k] = groups[k] || []).push([i, it]);
+  });
+  const order = ['行动项', '待办', '拍板结论', '拍板', '时间节点', '要点'];
+  const keys = Object.keys(groups).sort((a, b) => {
+    const ia = order.indexOf(a), ib = order.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  let html = '';
+  keys.forEach(k => {
+    const rows = groups[k];
+    html += '<div class="projsect"><div class="sh"><span>' + k + '</span>'
+      + '<span class="cnt">' + rows.length + ' 条</span><span class="sp"></span>'
+      + '<button class="mini" data-all="' + k + '">全选 / 全不选</button></div>';
+    rows.forEach(([i, it]) => {
+      const sel = PROJ.sel.has(i);
+      const kindCls = it.kind === 'todo' ? 'k-todo'
+        : (it.kind === 'decision' ? 'k-decision'
+        : (it.kind === 'timeline' ? 'k-timeline' : ''));
+      html += '<div class="pitem' + (sel ? ' sel' : '') + '" data-i="' + i + '">'
+        + '<input type="checkbox" ' + (sel ? 'checked' : '') + '>'
+        + '<div class="pmain"><div class="ptxt">' + escHtml(it.text || it.content || '') + '</div>'
+        + '<div class="pmeta">'
+        + '<span class="pk ' + kindCls + '">' + escHtml(it.kind_label || it.kind || '') + '</span>'
+        + (it.owner ? '<span class="po">负责人 ' + escHtml(it.owner) + '</span>' : '')
+        + (it.deadline ? '<span class="pd">截止 ' + escHtml(it.deadline) + '</span>'
+                       : '<span class="pnone">时间未定</span>')
+        + (it.priority && it.priority !== '中'
+           ? '<span class="po">' + escHtml(it.priority) + '</span>' : '')
+        + '</div></div></div>';
+    });
+    html += '</div>';
+  });
+  box.innerHTML = html;
+  // ★ 勾选 ★
+  box.querySelectorAll('.pitem input').forEach(cb => {
+    cb.onchange = e => {
+      e.stopPropagation();
+      const i = +cb.closest('.pitem').dataset.i;
+      if (cb.checked) PROJ.sel.add(i); else PROJ.sel.delete(i);
+      cb.closest('.pitem').classList.toggle('sel', cb.checked);
+      updateProjBtn();
+    };
+  });
+  box.querySelectorAll('.pitem').forEach(el => {
+    el.onclick = e => {
+      if (e.target.tagName === 'INPUT') return;
+      const i = +el.dataset.i;
+      if (PROJ.sel.has(i)) PROJ.sel.delete(i); else PROJ.sel.add(i);
+      const cb = el.querySelector('input');
+      cb.checked = PROJ.sel.has(i);
+      el.classList.toggle('sel', cb.checked);
+      updateProjBtn();
+    };
+  });
+  box.querySelectorAll('[data-all]').forEach(b => {
+    b.onclick = () => {
+      const k = b.dataset.all;
+      const idxs = PROJ.items.map((it, i) => [it, i])
+        .filter(([it]) => (it.kind_label || it.kind) === k).map(([, i]) => i);
+      const allOn = idxs.every(i => PROJ.sel.has(i));
+      idxs.forEach(i => allOn ? PROJ.sel.delete(i) : PROJ.sel.add(i));
+      renderProject();
+      updateProjBtn();
+    };
+  });
+  updateProjBtn();
+}
+
+function updateProjBtn() {
+  const n = PROJ.sel.size;
+  $('#projSync').disabled = !n;
+  $('#projSync').textContent = n ? ('同步选中项（' + n + '）') : '同步选中项';
+}
+
+$('#projRefresh').onclick = () => loadProject();
+
+/* ★ ★ ★ 框选：★ 从纪要预览（iframe）里取用户选中的文字 ★ ★ ★
+   —— 纪要渲染在 iframe 里（★ sandbox="allow-scripts allow-same-origin" ★），
+   ——   所以父页面**能**访问 iframe.contentWindow.getSelection() ★ ★ ★
+   —— ★ ★ ★ 关键坑：★ 切到「项目」页时 iframe 被 display:none 隐藏，
+   ——   ★ ★ ★ 浏览器会在隐藏时**清掉选区** ★ ★ ★
+   ——   ⇒ 所以在 iframe 里监听 mouseup，★ ★ ★ **立刻把选区缓存下来** ★ ★ ★
+   —— 流程：★ 用户在纪要里拖选一段文字 → 点「从纪要框选」★ ★ ★
+   ——      → 把选中的原文 POST 给后端 → ★ 纯规则解析成事项 ★ ★ ★
+   ——      → 追加到事项列表并自动勾上 ★ ★ ★ */
+let PROJ_SEL_TEXT = '';   // ★ 缓存的选区原文 ★
+
+function readFrameSelection() {
+  const fr = document.getElementById('preview');
+  if (!fr || !fr.contentWindow) return PROJ_SEL_TEXT || '';
+  try {
+    const sel = fr.contentWindow.getSelection();
+    const txt = String((sel && sel.toString()) || '').trim();
+    if (txt) { PROJ_SEL_TEXT = txt; return txt; }
+  } catch (e) { /* 跨域 / 未加载 */ }
+  return PROJ_SEL_TEXT || '';
+}
+
+/* ★ ★ ★ 在 iframe 的文档加载后挂 mouseup 监听，★ ★ ★
+   ★ 每次鼠标松开就把当前选区缓存下来（★ ★ ★ 解决「隐藏即清空」★）★★ ★ ★ */
+function hookFrameSelection() {
+  const fr = document.getElementById('preview');
+  if (!fr) return;
+  const hook = () => {
+    try {
+      const d = fr.contentDocument;
+      if (!d) return;
+      if (d.__projHooked) return;
+      d.__projHooked = true;
+      d.addEventListener('mouseup', () => {
+        try {
+          const s = fr.contentWindow.getSelection();
+          const t = String((s && s.toString()) || '').trim();
+          if (t) PROJ_SEL_TEXT = t;
+        } catch (e) {}
+      }, true);
+      d.addEventListener('keyup', () => {
+        try {
+          const s = fr.contentWindow.getSelection();
+          const t = String((s && s.toString()) || '').trim();
+          if (t) PROJ_SEL_TEXT = t;
+        } catch (e) {}
+      }, true);
+    } catch (e) {}
+  };
+  try { fr.addEventListener('load', hook); } catch (e) {}
+  hook();
+}
+hookFrameSelection();
+$('#projPick').onclick = async () => {
+  const hint = $('#projHint');
+  const txt = readFrameSelection();
+  if (!txt) {
+    hint.className = 'projhint';
+    hint.innerHTML = '没有读到选区。<br>'
+      + '请先切到<b>「纪要」</b>页，在正文里<b>用鼠标拖选一段文字</b>，'
+      + '再回到这里点「从纪要框选」。';
+    return;
+  }
+  hint.className = 'projhint';
+  hint.innerHTML = '正在解析选中的 <b>' + txt.length + '</b> 个字…';
+  try {
+    const r = await fetch('/api/projects/selection', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({base: (LAST && LAST.base) || '', texts: [txt]})
+    }).then(x => x.json());
+    if (!r.ok) {
+      hint.className = 'projhint';
+      hint.innerHTML = '<b>解析失败</b>：' + escHtml(r.message || r.error || '未知错误');
+      return;
+    }
+    const items = r.items || [];
+    // ★ 追加到列表尾部（★ 不覆盖自动提取的那些 ★）★★ ★ ★
+    let base = PROJ.items.length;
+    items.forEach((it, i) => {
+      PROJ.items.push(Object.assign({}, it, {id: 'sel' + (base + i), _sel: true}));
+      PROJ.sel.add(base + i);
+    });
+    renderProject();
+    $('#projMeta').textContent =
+      (($('#projMeta').textContent || '').split(' · ')[0])
+      + ' · 共 ' + PROJ.items.length + ' 条（含框选 ' + items.length + ' 条）';
+    hint.className = 'projhint';
+    hint.innerHTML = '已把框选的文字解析成 <b>' + items.length + '</b> 条事项并勾选上。'
+      + '<br>选中的原文：' + escHtml(txt.slice(0, 120))
+      + (txt.length > 120 ? '…' : '') + '<br>'
+      + '★ 识别不出负责人 / 时间时会<b>留空</b>，★ ★ ★ 不会瞎猜 ★ ★ ★';
+    updateProjBtn();
+  } catch (e) {
+    hint.className = 'projhint';
+    hint.innerHTML = '<b>解析失败</b>：' + escHtml(String(e));
+  }
+};
+
+/* ★ ★ ★ 一键同步：★ 个人行程日历 + 电脑日历 APP ★ ★ ★ */
+$('#projSync').onclick = async () => {
+  if (!PROJ.sel.size) return;
+  const items = [...PROJ.sel].map(i => PROJ.items[i]).filter(Boolean);
+  const targets = [];
+  if ($('#projToSched').classList.contains('on')) targets.push('schedule');
+  if ($('#projToCal').classList.contains('on')) targets.push('calendar');
+  if (!targets.length) { toast('至少选一个同步目标', 'err'); return; }
+  const btn = $('#projSync');
+  btn.disabled = true;
+  const msg = $('#projMsg');
+  msg.className = 'projmsg';
+  msg.textContent = '正在同步…';
+  try {
+    const r = await fetch('/api/projects/sync', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({base: PROJ.base, items: items, targets: targets})
+    }).then(x => x.json());
+    if (!r.ok) {
+      msg.className = 'projmsg err';
+      msg.textContent = '同步失败：' + (r.error || '未知错误');
+    } else {
+      const bits = [];
+      const sc = r.schedule || {}, ca = r.calendar || {};
+      if (sc.count !== undefined)
+        bits.push('个人行程日历 ' + (sc.created || 0) + ' 条'
+          + (sc.skipped ? '（跳过 ' + sc.skipped + ' 条重复）' : ''));
+      if (ca.count !== undefined)
+        bits.push('电脑日历 ' + (ca.created || 0) + ' 条'
+          + (ca.failed ? '（失败 ' + ca.failed + '）' : ''));
+      msg.className = 'projmsg ok';
+      msg.textContent = '已同步：' + bits.join(' · ');
+      toast('同步完成', 'ok');
+    }
+  } catch (e) {
+    msg.className = 'projmsg err';
+    msg.textContent = '同步失败：' + e;
+  } finally {
+    btn.disabled = !PROJ.sel.size;
+  }
+};
+$('#projToSched').onclick = function () { this.classList.toggle('on'); };
+$('#projToCal').onclick = function () { this.classList.toggle('on'); };
+
+/* ==================================================================
+   ★ ★ ★ 2026-12-10：★ 一键导入美化文档（PPT / Word / Excel）★★ ★ ★
+   —— meeting **转发**调用 docbeautify 的 HTTP API（★ 见 beautify.py ★）★★ ★ ★
+   ================================================================== */
+let BF_META = null;
+$('#exBeautify').onclick = async () => {
+  if (!LAST || !LAST.base) { toast('先打开一份纪要', 'err'); return; }
+  const dlg = $('#bfDialog');
+  dlg.classList.remove('hidden');
+  $('#bfMsg').className = 'bfmsg';
+  $('#bfMsg').textContent = '';
+  if (!BF_META) {
+    $('#bfMsg').textContent = '正在读取文档美化的风格清单…';
+    try {
+      const r = await fetch('/api/beautify/meta').then(x => x.json());
+      if (r.ok) {
+        BF_META = r;
+        const sel = $('#bfStyle');
+        sel.innerHTML = (r.styles || []).map(s =>
+          '<option value="' + s.key + '">' + escHtml(s.name) + '</option>').join('');
+        if (r.styles && r.styles.length) sel.value = 'business';
+      } else {
+        $('#bfMsg').className = 'bfmsg err';
+        $('#bfMsg').textContent = r.error || '文档美化服务没连上';
+      }
+    } catch (e) {
+      $('#bfMsg').className = 'bfmsg err';
+      $('#bfMsg').textContent = '文档美化服务没连上';
+    }
+  }
+};
+$('#bfCancel').onclick = () => $('#bfDialog').classList.add('hidden');
+$('#bfGo').onclick = async () => {
+  const btn = $('#bfGo');
+  btn.disabled = true;
+  const msg = $('#bfMsg');
+  msg.className = 'bfmsg';
+  msg.textContent = '正在生成（可能要一两分钟，取决于文档大小）…';
+  try {
+    const res = await fetch('/api/beautify/export', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        base: LAST.base,
+        out_format: $('#bfFmt').value,
+        style_key: $('#bfStyle').value || 'business',
+        audience: $('#bfAudience').value || 'leader'
+      })
+    });
+    if (!res.ok) {
+      let e2 = '';
+      try { e2 = (await res.json()).error || ''; } catch (x) {}
+      msg.className = 'bfmsg err';
+      msg.textContent = '生成失败：' + (e2 || ('HTTP ' + res.status));
+      return;
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get('Content-Disposition') || '';
+    let fname = '会议纪要.' + ($('#bfFmt').value);
+    const m = /filename\*=UTF-8''([^;]+)/.exec(cd);
+    if (m) { try { fname = decodeURIComponent(m[1]); } catch (x) {} }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = fname;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    msg.className = 'bfmsg ok';
+    msg.textContent = '已生成并下载：' + fname;
+    setTimeout(() => $('#bfDialog').classList.add('hidden'), 1200);
+  } catch (e) {
+    msg.className = 'bfmsg err';
+    msg.textContent = '生成失败：' + e;
+  } finally {
+    btn.disabled = false;
+  }
+};
 
 /* ==================================================================
    录音页：今日条（日期 / 时钟 / 今日概况）
@@ -4069,6 +4583,9 @@ function showResult(r) {
   box.classList.remove('hidden');
   $('#emptyBox').classList.add('hidden');
   box.srcdoc = r.html;
+  // ★ ★ ★ 纪要 iframe 换了内容 ⇒ ★ 重新挂「框选监听」（★ 见 hookFrameSelection ★）★★ ★ ★
+  try { box.addEventListener('load', hookFrameSelection, {once: true}); } catch (e) {}
+  PROJ_SEL_TEXT = '';
   $('#exportbar').classList.add('on');
   $('#openTabBtn').disabled = false;
   ['#exIma', '#exMd', '#exPng'].forEach(s => $(s).disabled = false);
@@ -4085,6 +4602,17 @@ function showResult(r) {
   if (er) { er.style.display = r.base ? '' : 'none'; er.disabled = !r.base; }
   const sv = $('#exSave');
   if (sv) { sv.style.display = r.base ? '' : 'none'; sv.disabled = !r.base; }
+  // ★ ★ ★ 2026-12-10：★ 美化导出按钮（★ 要有 base 才有内容可导 ★）★★ ★ ★
+  const bf = $('#exBeautify');
+  if (bf) { bf.style.display = r.base ? '' : 'none'; bf.disabled = !r.base; }
+  // ★ ★ ★ 换一份纪要 ⇒ 项目页重置（★ 关键事项是「按会议」缓存的 ★）★★ ★ ★
+  PROJ.items = []; PROJ.sel = new Set(); PROJ.base = r.base || '';
+  $('#projList').innerHTML = '';
+  $('#projMeta').textContent = '从纪要里自动提取';
+  $('#projMsg').textContent = '';
+  updateProjBtn();
+  // ★ 如果正停在「项目」页 ⇒ ★ 重新拉一次 ★ ★ ★
+  if ($('#projPane').classList.contains('on')) loadProject();
   // ima 自动同步状态
   updateImaBadge(r);
   // 换一份纪要 → 对话上下文清空（别把上一场的内容带过来）

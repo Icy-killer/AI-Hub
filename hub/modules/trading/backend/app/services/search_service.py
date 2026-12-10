@@ -266,6 +266,43 @@ def _fetch_hk_symbols_akshare_sync() -> List[Dict[str, Any]]:
         return []
 
 
+def _unescape_unicode(s: str) -> str:
+    """★ ★ ★ 把 "\\uXXXX" 形式的转义还原成真正的中文 ★ ★ ★
+
+    ★ 背景（2026-12-10）：★ 腾讯 smartbox 对**退市 / ST 股票**返回的名字
+      是**已经 JSON 转义过的字面量**，例如：
+        "sh~600242~\\u9000\\u5e02\\u4e2d\\u660c~tszc~GP-A"
+      ⇒ 直接用会得到 `\\u9000\\u5e02\\u4e2d\\u660c` 这种**代码型错误** ★ ★ ★
+
+    ★ 做法：★ 只在字符串**确实含 \\u 转义**时才解码 ★
+      （json.loads 对普通中文会报错，★ 所以先探测 ★）
+    ★ 兼容 surrogate pair（\\ud83d\\ude00 这类 emoji）★
+    """
+    if not s or "\\u" not in s:
+        return s
+    try:
+        # json.loads 能正确处理 surrogate pair（\ud83d\ude00）★★ ★ ★
+        return json.loads(f'"{s}"')
+    except (ValueError, TypeError):
+        # 兜底：逐个转义还原（忽略不合法的）
+        out = []
+        i = 0
+        n = len(s)
+        while i < n:
+            if s[i] == "\\" and i + 5 < n + 1 and s[i + 1] == "u":
+                hexs = s[i + 2:i + 6]
+                if len(hexs) == 4:
+                    try:
+                        out.append(chr(int(hexs, 16)))
+                        i += 6
+                        continue
+                    except ValueError:
+                        pass
+            out.append(s[i])
+            i += 1
+        return "".join(out)
+
+
 async def _fetch_smartbox(keyword: str, limit: int = 12) -> List[Dict[str, Any]]:
     """
     腾讯 smartbox 远程搜索（兜底）
@@ -294,6 +331,15 @@ async def _fetch_smartbox(keyword: str, limit: int = 12) -> List[Dict[str, Any]]
                 continue
             mkt, code, name, py = parts[0], parts[1], parts[2], parts[3]
             kind = parts[4] if len(parts) > 4 else ""
+            # ★ ★ ★ 2026-12-10 修：★ 腾讯 smartbox 的名字**有时是 JSON 转义的** ★ ★ ★
+            #   实测：查 "600242" 返回
+            #     v_hint="sh~600242~\\u9000\\u5e02\\u4e2d\\u660c~tszc~GP-A"
+            #   ⇒ 第 3 段是**字面量** "\u9000\u5e02\u4e2d\u660c"，★ 不是中文 ★
+            #   （退市/ST 股票的腾讯侧名字就是转义过的）
+            #   ⇒ 以前原样塞进 name ⇒ 用户在自选股里看到
+            #     "\u9000\u5e02\u4e2d\u660c" 这种**代码型错误** ★ ★ ★
+            #   ⇒ 这里把 \uXXXX 还原成真正的中文 ★ ★ ★
+            name = _unescape_unicode(name)
             # 过滤：只要股票（GP/GP-A），排除权证(QZ)/债券(KJ)/指数(ZS)/基金(LOF)
             if kind and not kind.startswith("GP"):
                 continue

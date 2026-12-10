@@ -2,6 +2,8 @@
 
 路由：
     GET  /                    **当期报纸**（直接看版面，不用再点按钮）
+    GET  /portal              ★ **信息门户首页**（2026-12-10 大改版新入口）
+    GET  /portal/article/<id> ★ 文章详情页
     GET  /history             **历史期数列表页**（HTML）
     GET  /report/<date>       某一期报纸（date 形如 2026-11-22）
     GET  /img/<file>          配图（模块素材目录）
@@ -15,6 +17,15 @@
     GET  /api/report/<date>   日报 HTML（直接读库）
     GET  /api/registry        采集源登记表
     POST /api/generate        触发一次出报
+
+    ★ 门户 API（`/api/portal/*`）：
+    GET  /api/portal/feed            新闻流 JSON
+    GET  /api/portal/ticker          滚动词条 JSON
+    GET  /api/portal/categories      类目 + 计数 + 订阅态
+    GET  /api/portal/subscriptions   关注列表
+    GET  /api/portal/analyze/<id>    ★ AI 大白话剖析（带缓存）
+    GET  /api/portal/stats           门户统计
+    POST /api/portal/subscribe       关注 / 取消关注
 
 数据全部来自工作台统一库 `data/hub.db`。
 """
@@ -37,6 +48,7 @@ if __package__ in (None, ""):
 
 from hub import db                                     # noqa: E402
 from hub.modules.news import paths, store               # noqa: E402
+from hub.modules.news import portal                     # noqa: E402
 from hub.modules.news.render import neutralize_deep    # noqa: E402
 from hub.modules.news.sources_map import describe as describe_sources  # noqa: E402
 
@@ -226,7 +238,9 @@ class Handler(BaseHTTPRequestHandler):
                         "/v5-particles.js",
                         # ★ 2026-12-05 统一动效层（进度条纹 / 按下涟漪 / 状态脉冲）
                         "/v5-motion.css", "/v5-motion.js",
-                        "/v5-motion-boot.js"):
+                        "/v5-motion-boot.js",
+                        # ★ 2026-12-10 信息门户版式与交互脚本
+                        "/portal.css", "/portal.js"):
             rel = path.lstrip("/")
         elif path.startswith("/assets/"):
             rel = path.lstrip("/")
@@ -262,13 +276,30 @@ class Handler(BaseHTTPRequestHandler):
                         "/v5-flat.css", "/v5-theme.js", "/v5-icons.js",
                         "/v5-particles.js",
                         "/v5-motion.css", "/v5-motion.js",
-                        "/v5-motion-boot.js") or path.startswith("/assets/"):
+                        "/v5-motion-boot.js",
+                        # ★ 2026-12-10 信息门户专用版式与交互
+                        "/portal.css", "/portal.js") or path.startswith("/assets/"):
                 # v5 视觉层静态资源
                 if self._static(path):
                     return
                 self.send_response(404)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
+                return
+
+            # ★ 2026-12-10 信息门户（新入口）——
+            #   ★ 报纸版式保留在 /report/<date>，门户是主入口。
+            if path in ("/portal", "/portal/"):
+                self._portal(query)
+                return
+
+            if path.startswith("/portal/article/"):
+                self._portal_article(path.rsplit("/", 1)[-1])
+                return
+
+            # ★ 门户 API
+            if path.startswith("/api/portal/"):
+                self._api_portal(path[len("/api/portal/"):], query)
                 return
 
             if path in ("/api/latest", "/api/latest/"):
@@ -367,6 +398,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:          # noqa: N802
         path = self.path.split("?")[0]
+        # ★ 2026-12-10 门户：关注 / 取消关注
+        if path == "/api/portal/subscribe":
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                payload = json.loads(self.rfile.read(length) or b"{}") \
+                    if length else {}
+            except Exception:           # noqa: BLE001
+                payload = {}
+            self._json(portal.api_subscribe(payload))
+            return
         if path == "/api/generate":
             try:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -385,6 +426,60 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"ok": False, "error": "not found"}, 404)
 
     # ---- 具体处理 ----
+
+    # ★ ★ ★ 2026-12-10 信息门户 ★ ★ ★
+
+    def _portal(self, query: str = "") -> None:
+        """门户首页（信息门户）。"""
+        from urllib.parse import parse_qs, urlparse
+        q = parse_qs(query)
+        category = (q.get("cat") or ["all"])[0] or "all"
+        src = (q.get("source") or [""])[0]
+        kw = (q.get("q") or [""])[0]
+        self._html(portal.render_portal(category=category, query=kw, source=src))
+
+    def _portal_article(self, raw_id: str) -> None:
+        """文章详情页 `/portal/article/<id>`。"""
+        try:
+            item_id = int(raw_id)
+        except ValueError:
+            self._json({"ok": False, "error": "bad id"}, 400)
+            return
+        html = portal.render_article(item_id)
+        if not html:
+            self._json({"ok": False, "error": "not found"}, 404)
+            return
+        self._html(html)
+
+    def _api_portal(self, sub: str, query: str) -> None:
+        """门户 API 分发。"""
+        from urllib.parse import parse_qs, urlparse
+        q = parse_qs(urlparse(self.path).query)
+        if sub == "feed":
+            self._json(portal.api_feed(q))
+            return
+        if sub == "ticker":
+            self._json(portal.api_ticker())
+            return
+        if sub == "categories":
+            self._json(portal.api_categories())
+            return
+        if sub == "subscriptions":
+            self._json(portal.api_subscriptions())
+            return
+        if sub == "stats":
+            self._json(portal.api_stats())
+            return
+        if sub.startswith("analyze/"):
+            try:
+                item_id = int(sub.rsplit("/", 1)[-1])
+            except ValueError:
+                self._json({"ok": False, "error": "bad id"}, 400)
+                return
+            force = (q.get("force") or ["0"])[0] in ("1", "true", "yes")
+            self._json(portal.api_analyze(item_id, force=force))
+            return
+        self._json({"ok": False, "error": "not found"}, 404)
 
     def _report_html(self, header_date: str) -> str | None:
         row = db.query_one(

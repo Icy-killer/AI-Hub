@@ -117,6 +117,34 @@ async def get_batch_quotes(
 
 
 @router.get(
+    "/intraday",
+    response_model=APIResponse,
+    summary="★ 当天分时行情（分钟级）",
+    description=(
+        "取一只票**当天**的分钟级分时数据（价格 + 均价线 + 逐分钟成交量）。"
+        "A 股走东财分钟线，港股走腾讯分时；东财限流时自动降级腾讯。"
+    ),
+)
+async def get_intraday_quotes(
+    stock_code: str = Query(..., description="股票代码，如 600519.SH / 00700.HK"),
+    period: str = Query("1", description="分钟周期：1 / 5 / 15 / 30 / 60"),
+    limit: int = Query(500, ge=10, le=1000, description="返回条数上限"),
+) -> APIResponse:
+    """★ 当天分时（★ 子项 5：交易台要看「当天不同时间下的 K 图」）★"""
+    try:
+        from app.services.intraday_service import intraday_service
+
+        data = await intraday_service.get_intraday(
+            stock_code, period=period, limit=limit
+        )
+        if not data.get("ok"):
+            return APIResponse(code=502, message=data.get("error") or "分时数据不可用", data=data)
+        return APIResponse(code=0, message="success", data=data)
+    except Exception as e:
+        return APIResponse(code=500, message=f"获取分时失败: {str(e)[:160]}", data=None)
+
+
+@router.get(
     "/indices",
     response_model=APIResponse,
     summary="大盘指数行情",

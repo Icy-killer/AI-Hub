@@ -36,6 +36,26 @@ class WatchlistUpdateRequest(BaseModel):
     quantity: Optional[int] = Field(default=None, ge=0)
 
 
+class WatchlistBatchCreateRequest(BaseModel):
+    """★ 2026-12-10 批量添加自选股（★ 龙虎榜勾选后一次录入）★
+
+    虎哥需求：「自选股的股池录入对近期的龙虎榜进行建议，
+    我可以选择甚至意见框选就录入」
+    ⇒ 前端在龙虎榜列表里**勾选**若干只 → 一次提交 → 后端批量入库。
+    """
+
+    items: List[WatchlistCreateRequest] = Field(
+        default_factory=list,
+        max_length=200,
+        description="要批量添加的标的列表（最多 200 条）",
+    )
+    # ★ 已存在的怎么处理：skip=跳过（默认）/ overwrite=更新名称与行业
+    on_exist: str = Field(
+        default="skip",
+        description="已存在时的处理方式：skip 跳过 / overwrite 覆盖名称与行业",
+    )
+
+
 class WatchlistResponse(BaseModel):
     """自选股响应"""
 

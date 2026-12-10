@@ -57,7 +57,15 @@ class AccountService:
         return list(result.scalars().all())
 
     async def _refresh_prices(self, session, positions):
-        """实时刷新现价（港股折人民币）"""
+        """实时刷新现价（港股折人民币）+ ★ 当日盈亏 ★
+
+        ★ 2026-12-10：★ 驾驶舱「价值仓」要同时显示 **当日盈亏** 与 **浮动盈亏** ★
+        原来这里只刷现价与 unrealized_pnl（累计），
+        而 today_pnl 只有 trade_service.refresh_prices 那条路会算 ——
+        于是驾驶舱拿不到当日盈亏，实仓/虚仓的当日口径也不一致。
+        ⇒ 这里补上**与 trade_service 完全一致**的算法：
+            当日盈亏 = (现价 - 昨收) × 数量（人民币口径，港股按实时汇率折算）
+        """
         if not positions:
             return
         from app.services.market_service import MarketService
@@ -82,24 +90,80 @@ class AccountService:
             price_cny = raw * fx if (fx and is_hk_code(p.stock_code)) else raw
             p.current_price = round(price_cny, 6)
             p.market_value = round(price_cny * p.quantity, 2)
+            # ★ 浮动盈亏 = **累计**（从成本算到现在）
             p.unrealized_pnl = round((price_cny - p.avg_cost) * p.quantity, 2)
             extra = dict(p.extra_info or {})
             if is_hk_code(p.stock_code):
                 extra["current_price_native"] = raw
                 extra["native_currency"] = "HKD"
                 extra["fx_rate_current"] = round(fx, 6) if fx else None
+
+            # ★ ★ ★ 当日盈亏 = (现价 - 昨收) × 数量 ★ ★ ★
+            #   prev_close 可能缺失（港股行情源有时不给）→ 退而用 change_pct 反推
+            prev_close = quote.get("prev_close") or quote.get("pre_close")
+            if not prev_close:
+                change_pct = quote.get("change_pct")
+                close = quote.get("close")
+                if change_pct is not None and close is not None:
+                    try:
+                        prev_close = float(close) / (1 + float(change_pct) / 100.0)
+                    except (TypeError, ValueError, ZeroDivisionError):
+                        prev_close = None
+            if prev_close:
+                prev_cny = float(prev_close) * (fx if is_hk_code(p.stock_code) else 1.0)
+                extra["today_pnl"] = round((price_cny - prev_cny) * p.quantity, 2)
+                extra["today_pnl_pct"] = (
+                    round((price_cny - prev_cny) / prev_cny * 100, 2) if prev_cny else None
+                )
+            else:
+                extra["today_pnl"] = None
+                extra["today_pnl_pct"] = None
             p.extra_info = extra
 
     def _summarize(self, positions) -> Dict[str, Any]:
+        """汇总一个账户的资产/盈亏。
+
+        ★ 2026-12-10：★ 明确区分两种盈亏 ★
+            unrealized_pnl = **浮动盈亏（累计）** —— 从成本算到现价
+            today_pnl      = **当日盈亏**         —— 只算今天这一段
+        两者口径不同，不能混用；前端价值仓要**分开显示**。
+        """
         mv = round(sum((p.market_value or 0) for p in positions), 2)
         pnl = round(sum((p.unrealized_pnl or 0) for p in positions), 2)
         cost_total = round(sum((p.avg_cost or 0) * p.quantity for p in positions), 2)
+
+        # ★ 当日盈亏：extra_info.today_pnl（由 _refresh_prices 算好）
+        today_total = 0.0
+        today_known = 0
+        today_pct_base = 0.0
+        for p in positions:
+            extra = p.extra_info or {}
+            t = extra.get("today_pnl")
+            if t is None:
+                continue
+            today_total += float(t)
+            today_known += 1
+            # 昨收市值 = 昨收 × 数量（人民币）→ 当日盈亏率的分母
+            quote = extra.get("quote") or {}
+            prev_close = quote.get("prev_close")
+            if prev_close:
+                today_pct_base += float(prev_close) * (p.quantity or 0)
+
         return {
             "position_count": len(positions),
             "market_value": mv,
+            # ★ 浮动盈亏（累计）
             "unrealized_pnl": pnl,
-            "cost_total": cost_total,
             "unrealized_pnl_pct": round(pnl / cost_total * 100, 2) if cost_total else 0,
+            # ★ 当日盈亏（今天这一段）
+            "today_pnl": round(today_total, 2),
+            "today_pnl_pct": (
+                round(today_total / today_pct_base * 100, 2) if today_pct_base else 0
+            ),
+            # ★ 有多少只票拿到了当日行情（没有的 today_pnl 是 None）
+            "today_known": today_known,
+            "today_unknown": len(positions) - today_known,
+            "cost_total": cost_total,
         }
 
     async def get_dual_overview(
@@ -147,8 +211,14 @@ class AccountService:
                 "available_cash": v_cash,
                 "market_value": vsum["market_value"],
                 "total_asset": v_asset,
+                # ★ 浮动盈亏（累计）★★ ★ ★
                 "unrealized_pnl": vsum["unrealized_pnl"],
                 "unrealized_pnl_pct": vsum["unrealized_pnl_pct"],
+                # ★ 当日盈亏（今天）★★ ★ ★
+                "today_pnl": vsum["today_pnl"],
+                "today_pnl_pct": vsum["today_pnl_pct"],
+                "today_known": vsum["today_known"],
+                "today_unknown": vsum["today_unknown"],
                 "position_count": vsum["position_count"],
                 "cost_total": vsum["cost_total"],
                 "position_ratio": round(vsum["market_value"] / v_asset * 100, 2) if v_asset else 0,
@@ -164,8 +234,14 @@ class AccountService:
                 "available_cash": r_cash,
                 "market_value": rsum["market_value"],
                 "total_asset": r_asset,
+                # ★ 浮动盈亏（累计）★★ ★ ★
                 "unrealized_pnl": rsum["unrealized_pnl"],
                 "unrealized_pnl_pct": rsum["unrealized_pnl_pct"],
+                # ★ 当日盈亏（今天）★★ ★ ★
+                "today_pnl": rsum["today_pnl"],
+                "today_pnl_pct": rsum["today_pnl_pct"],
+                "today_known": rsum["today_known"],
+                "today_unknown": rsum["today_unknown"],
                 "position_count": rsum["position_count"],
                 "cost_total": rsum["cost_total"],
                 "position_ratio": round(rsum["market_value"] / r_asset * 100, 2) if r_asset else 0,

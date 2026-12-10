@@ -4,8 +4,11 @@
 
 **设计原则**
 ----------
-- **只读系统日历**：本模块读 macOS Calendar.app，但不写它
-  （写回要走系统授权，收益不大风险不小）
+- **系统日历默认只读**：本模块读 macOS Calendar.app；
+  ★ ★ ★ 2026-12-10 起**开放「写入」**（`POST /api/calendar/events`）★★ ★ ★
+  —— ★ 写回要走系统授权，★ 收益不大风险不小，★ 所以**只在用户显式点**
+  ——   「同步到电脑日历」时才写，★ **失败不致命** ★ ★ ★
+  ——   —— 能力来自 calendar_bridge.create_event（★ 早就写好了，★ 一直没暴露 ★）★★ ★ ★
 - **会议纪要是活的**：每次同步都重新推导，纪要更新了待办就跟着变
 - **AI 只做规则做不了的事**：解析口述/截图、生成简报
 - **建议都要能解释**：每条准备项/提醒都带 ``why``
@@ -17,8 +20,9 @@ import asyncio
 import json
 import mimetypes
 import os
+import re
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -257,6 +261,92 @@ def api_calendars() -> dict[str, Any]:
 
 
 # ================================================================
+# ★ ★ ★ 2026-12-10 新增：★ 写系统日历（★ 「电脑日历 APP」落地 ★）★★ ★ ★
+# —— 背景：★ calendar_bridge.create_event 早就写好了（AppleScript
+# ——        `make new event at end of targetCal`），★★ ★ ★
+# ——        但**从来没有任何 API 暴露它** ★ ★ ★ ⇒ 能力是死的。
+# —— 现在：★ 会议录音模块的「项目页」框选事项后，★ ★ ★
+# ——        要能「一键同步到电脑日历 APP」，★ ★ ★
+# ——        走的就是这个接口（★ meeting → schedule → macOS Calendar ★）★★ ★ ★
+# —— 安全：★ 只在**用户显式点「同步到电脑日历」**时才写，★ ★ ★
+# ——        写失败**不致命**（★ 界面提示「已存到工作台，但没写进系统日历」★）★★ ★ ★
+# ========================================================================
+
+@app.post("/api/calendar/events")
+async def api_calendar_create_event(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """在系统日历（macOS Calendar.app）里建一个事件。
+
+    body: ``{title, start_at, end_at, location, notes, calendar}``
+
+    ★ ``start_at`` 用本地 ISO 时间（``2026-12-10T09:00``）★ ★ ★
+    ★ 走线程池：★ AppleScript 会阻塞，★ 不能占着事件循环 ★ ★ ★
+    """
+    title = str(data.get("title") or "").strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="标题不能为空")
+    start_at = str(data.get("start_at") or "").strip()
+    if not start_at:
+        raise HTTPException(status_code=400, detail="开始时间不能为空")
+    cal = str(data.get("calendar") or "").strip() or "工作"
+
+    def _write():
+        return calendar_bridge.create_event(
+            title=title,
+            start_at=start_at,
+            end_at=str(data.get("end_at") or "").strip(),
+            location=str(data.get("location") or "").strip(),
+            notes=str(data.get("notes") or "").strip(),
+            calendar=cal,
+        )
+
+    ok, msg = await asyncio.to_thread(_write)
+    return {"ok": bool(ok), "message": msg, "calendar": cal,
+            "title": title, "start_at": start_at}
+
+
+@app.post("/api/calendar/sync")
+async def api_calendar_sync_events(
+        payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """批量写系统日历（★ 一次框选多件事时用 ★）。
+
+    body: ``{"items": [{title, start_at, end_at, location, notes, calendar}, ...]}``
+
+    ★ ★ ★ **逐条独立**：★ 一条失败不影响其它条 ★ ★ ★
+    ★ ★ ★ 全部走线程池，★ 不阻塞事件循环 ★ ★ ★
+    """
+    items = payload.get("items") if isinstance(payload, dict) else payload
+    if not isinstance(items, list) or not items:
+        raise HTTPException(status_code=400, detail="没有要写入的事项")
+
+    def _write_all():
+        out = []
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            title = str(it.get("title") or "").strip()
+            start_at = str(it.get("start_at") or "").strip()
+            if not title or not start_at:
+                out.append({"ok": False, "title": title,
+                            "message": "标题或开始时间缺失"})
+                continue
+            ok, msg = calendar_bridge.create_event(
+                title=title,
+                start_at=start_at,
+                end_at=str(it.get("end_at") or "").strip(),
+                location=str(it.get("location") or "").strip(),
+                notes=str(it.get("notes") or "").strip(),
+                calendar=str(it.get("calendar") or "").strip() or "工作",
+            )
+            out.append({"ok": bool(ok), "title": title, "message": msg})
+        return out
+
+    res = await asyncio.to_thread(_write_all)
+    ok_n = sum(1 for r in res if r.get("ok"))
+    return {"ok": ok_n > 0, "count": len(res), "succeeded": ok_n,
+            "failed": len(res) - ok_n, "items": res}
+
+
+# ================================================================
 # 提醒 / 关联
 # ================================================================
 
@@ -320,6 +410,58 @@ def api_delete_contact(cid: int) -> dict[str, Any]:
 # 指令箱：口述 / 截图 → AI 解析
 # ================================================================
 
+# ★ ★ ★ 2026-12-10 新增：★ **纯规则**解析（★ 不调 AI ★）★★ ★ ★
+# —— 为什么：★ 会议录音模块的「项目页」要**框选**一段文字变成结构化事项，
+# ——   ★ ★ ★ 如果走 /api/inbox/parse，★ 每次框选都要调一次大模型 ★ ★ ★
+# ——   —— 慢、费额度、★ ★ ★ 而且结果不稳定（★ 同��句话两次解析不一样 ★）★★ ★ ★
+# ——   —— ★ ★ ★ meeting_bridge 里已经有**成熟的规则**（★ 负责人 / 相对时间 ★）★★ ★ ★
+# ——   —— ★ ★ ★ 复用它，★ ★ ★ 零 AI、★ ★ ★ 瞬时、★ ★ ★ 结果可复现 ★ ★ ★
+@app.post("/api/parse/selection")
+def api_parse_selection(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """把若干段自由文本解析成结构化事项（★ 纯规则，★ 不调 AI ★）。
+
+    body: ``{"texts": ["…", "…"], "base_date": "2026-12-10"}``
+
+    返回 ``{"ok": True, "items": [{title, content, owner, deadline,
+    deadline_raw, priority, note}]}``。
+
+    ★ ★ ★ 识别不出来的字段**留空**，★★ ★ ★
+    ★ ★ ★ 绝不瞎猜（★ 负责人 = 「未明确」，★ 时间 = 空 ★）★★ ★ ★
+    """
+    texts = data.get("texts")
+    if isinstance(texts, str):
+        texts = [texts]
+    texts = [str(t or "").strip() for t in (texts or []) if str(t or "").strip()]
+    if not texts:
+        raise HTTPException(status_code=400, detail="没有要解析的内容")
+
+    base_str = str(data.get("base_date") or "").strip()[:10]
+    base = None
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", base_str):
+        try:
+            base = date.fromisoformat(base_str)
+        except ValueError:
+            base = None
+
+    items = []
+    for t in texts:
+        owner = meeting_bridge.extract_owner(t)
+        dl, dl_note = meeting_bridge.parse_deadline(t, base)
+        # ★ 「未明确」= 没解析出来 ⇒ ★ 留空（★ 不显示假信息 ★）★★ ★ ★
+        if meeting_bridge.UNKNOWN in (owner or ""):
+            owner = ""
+        items.append({
+            "title": t[:200],
+            "content": t[:400],
+            "owner": owner,
+            "deadline": dl,
+            "deadline_raw": dl_note or "",
+            "priority": "中",
+            "note": "",
+        })
+    return {"ok": True, "items": items, "count": len(items)}
+
+
 @app.post("/api/inbox/parse")
 async def api_inbox_parse(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
     """把一段话或一张图解析成事件（先给用户看，确认后才落库）。"""
@@ -345,6 +487,34 @@ async def api_inbox_apply(data: dict[str, Any] = Body(...)) -> dict[str, Any]:
     await service.decorate_all()
     service.rebuild_links()
     return r
+
+
+# ★ ★ ★ 2026-12-10 新增：★ 会议纪要待办 → 日程（★ 幂等 ★）★★ ★ ★
+# —— 为什么单独一个接口：★ POST /api/events 走的是 store.upsert_event，
+# ——   ★ ★ ★ 它**不按 uid 去重**（★ 无 eid 就是纯 INSERT ★）★★ ★ ★
+# ——   —— 而 store.import_meeting_todos **就是为「纪要待办」写的幂等导入** ★ ★ ★
+# ——   —— ★ 重复同步不会建重复行，★ ★ ★ 这正是会议录音模块「项目页」需要的 ★ ★ ★
+@app.post("/api/meeting/import-todos")
+async def api_meeting_import_todos(
+        data: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """把一批「纪要事项」幂等地写进日程。
+
+    body: ``{"items": [{title/content, owner, deadline, priority, uid,
+    session_id, session_title, session_date, deadline_note, deadline_raw}]}``
+
+    ★ 走 ``store.import_meeting_todos``（★ 幂等：★ 同 uid 已存在就跳过 ★）★★ ★ ★
+    """
+    items = data.get("items") or []
+    if not isinstance(items, list) or not items:
+        raise HTTPException(status_code=400, detail="没有要导入的事项")
+    r = store.import_meeting_todos(items)
+    # ★ 导入完顺便算准备项 + 提醒（★ 不阻塞用户 ★）★★ ★ ★
+    try:
+        await service.decorate_all()
+        service.rebuild_links()
+    except Exception:      # noqa: BLE001 —— ★ 准备项算失败不影响导入 ★ ★ ★
+        pass
+    return {"ok": True, **r}
 
 
 @app.post("/api/inbox")

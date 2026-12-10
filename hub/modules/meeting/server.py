@@ -28,6 +28,8 @@ import chat as chat_mod
 import insight
 import doctor
 import mpaths
+import projects
+import beautify
 import hub_ai
 import store
 import recap_import
@@ -3838,6 +3840,12 @@ class Handler(BaseHTTPRequestHandler):
                     self._send_json(speakers_insight(base))
                 except Exception as e:
                     self._send_json({"ok": False, "error": str(e)[:200]}, 500)
+            elif path == "/api/beautify/meta":
+                # ★ 文档美化的能力清单（★ 风格 / 汇报对象 / 输出格式 ★）
+                try:
+                    self._send_json(beautify.meta())
+                except Exception as e:
+                    self._send_json({"ok": False, "error": str(e)[:200]}, 500)
             elif path == "/api/chat/actions":
                 # AI 对话的快捷指令
                 self._send_json({"ok": True, "actions": chat_mod.QUICK_ACTIONS})
@@ -4167,6 +4175,120 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     CHAT_LOCK.release()
                 self._send_json(res)
+            # ★ ★ ★ 2026-12-10 新增：★ 项目页（关键事项 → 框选 → 同步日历）★★ ★ ★
+            elif path == "/api/projects/items":
+                # 提取关键事项（★ 只读 meeting_highlights，★ 不重跑 LLM ★）
+                body = self._json_body()
+                base = _safe_name(body.get("base") or "")
+                if not base:
+                    self._send_json({"ok": False, "error": "缺少 base"}, 400)
+                    return
+                try:
+                    res = projects.extract_items(
+                        base, kinds=body.get("kinds") or None,
+                        limit=int(body.get("limit") or 200))
+                except Exception as e:
+                    self._send_json({"ok": False, "error": str(e)[:300]}, 500)
+                    return
+                self._send_json(res)
+            elif path == "/api/projects/selection":
+                # 框选内容 → 结构化事项（★ 纯规则，★ 走 schedule 的现成接口 ★）
+                body = self._json_body()
+                base = _safe_name(body.get("base") or "")
+                texts = body.get("texts") or []
+                if isinstance(texts, str):
+                    texts = [texts]
+                try:
+                    res = projects.analyze_selection(base, texts)
+                except Exception as e:
+                    self._send_json({"ok": False, "error": str(e)[:300]}, 500)
+                    return
+                self._send_json(res)
+            elif path == "/api/projects/sync":
+                # ① 同步到个人行程日历  ② 同步到电脑日历 APP
+                body = self._json_body()
+                base = _safe_name(body.get("base") or "")
+                items = body.get("items") or []
+                if not isinstance(items, list) or not items:
+                    self._send_json({"ok": False, "error": "没有要同步的事项"}, 400)
+                    return
+                targets = body.get("targets") or ["schedule"]
+                if isinstance(targets, str):
+                    targets = [targets]
+                day = str(body.get("day") or "")[:10]
+                cal = str(body.get("calendar") or "工作")
+                out = {"ok": True, "targets": targets}
+                try:
+                    if "schedule" in targets:
+                        out["schedule"] = projects.sync_to_schedule(base, items, day)
+                    if "calendar" in targets:
+                        out["calendar"] = projects.sync_to_system_calendar(
+                            base, items, day, cal)
+                except Exception as e:
+                    self._send_json({"ok": False, "error": str(e)[:300]}, 500)
+                    return
+                out["ok"] = any((out.get(t) or {}).get("ok")
+                                for t in ("schedule", "calendar"))
+                self._send_json(out)
+            # ★ ★ ★ 2026-12-10 新增：★ 一键导入美化文档（PPT/Word/Excel）★★ ★ ★
+            elif path == "/api/beautify/export":
+                # 纪要 → 文档美化 → 成品下载（★ 转发调用 docbeautify ★）
+                body = self._json_body()
+                base = _safe_name(body.get("base") or "")
+                fmt = str(body.get("out_format") or "pptx").strip().lower()
+                if fmt not in ("pptx", "docx", "xlsx", "html"):
+                    self._send_json({"ok": False,
+                                     "error": "只支持 pptx / docx / xlsx / html"}, 400)
+                    return
+                # ★ 内容：★ 优先用纪要落盘的 .md，★ 没有就用 _meta 里的数据现生成 ★
+                md = ""
+                title = base
+                mp = os.path.join(config.ensure_output_dir(), base + ".md")
+                if os.path.exists(mp):
+                    try:
+                        with open(mp, "r", encoding="utf-8") as f:
+                            md = f.read()
+                    except Exception:
+                        md = ""
+                if not md:
+                    # ★ 没有 .md ⇒ ★ 从 _meta 的结构化数据现生成 Markdown ★ ★ ★
+                    try:
+                        data = _load_payload(base)
+                        if data:
+                            md = render.render_markdown(data, "")
+                            title = str(data.get("title") or base)
+                    except Exception:
+                        md = ""
+                if not md.strip():
+                    self._send_json({"ok": False,
+                                     "error": "找不到这场纪要的内容"}, 404)
+                    return
+                try:
+                    res = beautify.beautify(
+                        md, title=title,
+                        style_key=str(body.get("style_key") or "business"),
+                        audience=str(body.get("audience") or "leader"),
+                        out_format=fmt,
+                        anti_ai=bool(body.get("anti_ai", True)),
+                        settings=body.get("settings") or None)
+                except Exception as e:
+                    self._send_json({"ok": False, "error": str(e)[:300]}, 500)
+                    return
+                if not res.get("ok"):
+                    self._send_json({"ok": False,
+                                     "error": res.get("error") or "导出失败"}, 500)
+                    return
+                # ★ 直接把成品二进制回给浏览器，★ ★ ★
+                # ★ 前端不用再跨端口去 8924 拿文件 ★ ★ ★
+                fname = res.get("filename") or ("会议纪要.%s" % fmt)
+                ctype = res.get("content_type") or "application/octet-stream"
+                if fmt == "html":
+                    ctype = "text/html; charset=utf-8"
+                self._send_bytes(res.get("content") or b"", ctype, extra={
+                    "Content-Disposition": "attachment; filename*=UTF-8''%s"
+                    % urllib.parse.quote(fname),
+                    "X-Doc-Task-Id": str(res.get("task_id") or ""),
+                })
             elif path == "/api/minutes/flags":
                 body = self._json_body()
                 try:

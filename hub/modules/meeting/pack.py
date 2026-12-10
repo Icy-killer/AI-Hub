@@ -24,12 +24,18 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 PKG_NAME = "会议录音纪要"
 
 # 必须带上的文件
+# ★ ★ ★ 2026-12-10 补：★ ★ ★
+#   —— render_enterprise.py：★ 企业版式模板（★ 少一个就渲染不出来 ★）
+#   —— store.py：★ 工作台统一库读写（★ 少一个就存不了纪要 ★）
+#   —— projects.py / beautify.py：★ 项目页（关键事项 / 同步日历 / 美化导出）★★ ★ ★
 INCLUDE_FILES = [
-    "server.py", "render.py", "blocks.py", "styles.py", "style_css.py",
+    "server.py", "render.py", "render_enterprise.py", "blocks.py",
+    "styles.py", "style_css.py", "style_enterprise.py",
     "dictionary.py", "templates.py", "voiceprint.py", "speaker_track.py",
-    "spk_embed.py",
+    "spk_embed.py", "store.py", "mpaths.py",
     "ima_client.py", "chat.py", "insight.py", "config.py", "doctor.py",
     "geo_cn.py", "pack.py", "index.html",
+    "projects.py", "beautify.py",
     "launch.command", "launch.bat", "run.sh",
 ]
 

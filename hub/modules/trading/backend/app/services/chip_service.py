@@ -39,20 +39,41 @@ def _snap_path(code: str) -> str:
     return os.path.join(_SNAP_DIR, f"cyq_{code}.json")
 
 
+def _snap_code(code: str) -> str:
+    """★ ★ ★ 快照键归一化（★ 2026-12-10 修）★★ ★ ★
+
+    ★ 坑：东财 CYQ 的 symbol 是**裸代码**（"600519"），
+      而前端/API 传进来的是**带后缀**的（"600519.SH"）。
+      ⇒ 快照按 "600519" 存，却按 "600519.SH" 找 ⇒ **永远找不到** ⇒
+        东财限流时「本地快照降级」形同虚设（★ 用户看到的还是「拿不到」★）。
+      ⇒ 这里统一去掉市场后缀，两边对上。 ★
+    """
+    c = (code or "").strip().upper()
+    for suf in (".SH", ".SZ", ".BJ", ".HK"):
+        if c.endswith(suf):
+            return c[:-len(suf)]
+    return c
+
+
 def _write_snap(code: str, payload: Dict[str, Any]) -> None:
     try:
-        with open(_snap_path(code), "w", encoding="utf-8") as f:
+        with open(_snap_path(_snap_code(code)), "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False)
     except OSError:
         pass
 
 
 def _read_snap(code: str) -> Optional[Dict[str, Any]]:
-    try:
-        with open(_snap_path(code), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
+    # ★ 先按归一化后的裸代码找 ★
+    for key in (_snap_code(code), (code or "").strip().upper()):
+        if not key:
+            continue
+        try:
+            with open(_snap_path(key), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            continue
+    return None
 
 
 # ═══════════════════════════════════════════════════════════
@@ -226,22 +247,51 @@ async def get_chip(stock_code: str, force: bool = False) -> Dict[str, Any]:
 
     def _pull() -> Dict[str, Any]:
         import akshare as ak
-        df = ak.stock_cyq_em(symbol=code, adjust="qfq")
+        # ★ ★ ★ 2026-12-10 修：★ 东财 CYQ 的 symbol 要**裸代码** ★ ★ ★
+        #   前端传 "600519.SH"，akshare 用它去查会拿不到数据 ⇒
+        #   统一在 _snap_code() 里去掉市场后缀。
+        sym = _snap_code(code)
+        df = ak.stock_cyq_em(symbol=sym, adjust="qfq")
         if df is None or len(df) == 0:
             raise ValueError("没有拿到筹码数据")
         return _summarize_chip(df)
 
     try:
         data = await asyncio.to_thread(_pull)
+        # ★ ★ ★ 现价（★ 用来算「现价相对主力成本区间的位置」）★★ ★ ★
+        #   ★ 筹码表本身没有价格列 ⇒ 用行情源补一个 ★
+        try:
+            from app.services.market_service import MarketService
+
+            quote = await MarketService().get_quote(code)
+            if quote and quote.get("close") is not None:
+                data["current_price"] = float(quote["close"])
+        except Exception:      # noqa: BLE001
+            pass
         await cache_set(key, data, CHIP_TTL)
         _write_snap(code, data)
         return data
     except Exception as e:      # noqa: BLE001
         msg = f"{type(e).__name__}: {str(e)[:160]}"
+        # ★ ★ ★ 限流要给**人话**，★ 别把英文异常直接甩给用户 ★ ★ ★
+        if "RateLimit" in type(e).__name__ or "限流" in str(e):
+            msg = ("东方财富当前对本机限流（短时间内请求过多）。"
+                   "筹码数据每天只变一次，**过几分钟再试即可**，"
+                   "期间可以先看下面已有的缓存快照。")
         if snap:
             out = dict(snap)
             out["stale"] = True
             out["notice"] = "东财当前限流，下面是上次抓到的数据（可能不是最新）"
+            # ★ 快照里也补上现价（★ 没有它算不了「现价相对成本区间的位置」★）
+            if out.get("current_price") is None:
+                try:
+                    from app.services.market_service import MarketService
+
+                    quote = await MarketService().get_quote(code)
+                    if quote and quote.get("close") is not None:
+                        out["current_price"] = float(quote["close"])
+                except Exception:      # noqa: BLE001
+                    pass
             return out
         return {"ok": False, "error": "筹码数据暂时拿不到：" + msg}
 
@@ -339,9 +389,17 @@ async def get_lhb(start_date: str = "", end_date: str = "",
     start_date = str(start_date or "").replace("-", "").strip()
     if not start_date:
         # ★ 默认看最近 30 天 ★
-        y = int(today[:4])
-        m = int(today[5:7])
-        d = int(today[8:10]) - 30
+        # ★★ BUG 修（2026-12-10）：★ ★ ★ today 的切片下标算错了 ★ ★ ★
+        #   strftime("%Y%m%d") 出来的是 **8 位**："2026" + "12" + "10"
+        #   正确下标：年 [0:4] / 月 [4:6] / 日 [6:8]
+        #   原来写的是 月 [5:7] / 日 [8:10]
+        #     → 日 [8:10] 越界 ⇒ 切片出空串 ⇒ int('') ⇒ ValueError
+        #     → **不传日期的默认路径 100% 500**（前端「龙虎榜建议」就是这么调的）
+        #   月 [5:7] 之所以「看着对」是巧合：月份 "12" 恰好横跨下标 4-5，
+        #   切片 [5:7] 拿到 "1"+"2" 正好也是 "12"；月份换成 "03" 就会错。
+        y = int(today[0:4])
+        m = int(today[4:6])
+        d = int(today[6:8]) - 30
         while d <= 0:
             m -= 1
             if m <= 0:
@@ -434,10 +492,15 @@ async def get_chip_panel(stock_code: str, force: bool = False) -> Dict[str, Any]
     chip = await get_chip(stock_code, force=force)
     industry = ""
     try:
-        from app.services import industry_service as IS
-        ind = await IS.get_industry(stock_code)
+        # ★ ★ ★ 2026-12-10 修：★ get_industry 是 **IndustryService 的方法** ★ ★ ★
+        #   原来写的是 `IS.get_industry(code)`（模块级调用）⇒ AttributeError
+        #   ⇒ 异常被 except 吞掉 ⇒ **行业永远是空字符串** ★ ★ ★
+        #   （用户要的「行业判断」就是这么没的 ★）
+        from app.services.industry_service import industry_service
+
+        ind = await industry_service.get_industry(stock_code)
         if ind:
-            industry = ind.get("industry") or ind.get("name") or str(ind)
+            industry = str(ind)
     except Exception:      # noqa: BLE001
         industry = ""
     return {"ok": True, "chip": chip, "industry": industry}

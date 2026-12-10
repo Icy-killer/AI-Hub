@@ -1597,62 +1597,168 @@ body.vd-roomy .chart{min-height:270px}
 
 JS = r"""
 <script>
-/* ★ ★ ★ 2026-12-09：★ ★ ★ 内容栏精确对齐 ★ ★ ★
+/* ★ ★ ★ 2026-12-09 初版 / 2026-12-10 重写：★ ★ ★ 内容栏精确对齐 ★ ★ ★
    —— 根因：各风格里 .hd / .lede / .mtags / section.blk 的横向 padding 各不相同，
    ——      同一个 wrap 内出现 3~4 种内容左边界（★ 例：103 / 128 / 136）★★ ★
    ——      ★ ★ ★ 用户看到的就是「第一二行核心结论宽度明显比之后的宽」★★ ★ ★
    ——
-   —— 修法：★ ★ ★ 以 section.blk 的**内容框**左边界为基准，★ ★ ★
-   ——      ★ ★ 实测每个目标元素的 content-box 左边界，★ ★ ★
+   —— ★ ★ ★ 2026-12-10 修 bug：★★ ★ ★
+   ——   ① 「开篇块（核心结论 cmp-tldr / 关键指标 cmp-kpi）」**根本没被对齐** ★ ★ ★
+   ——      → 它们的内容左边界和 section.blk 差 21px ⇒ 用户说的「第一二行」★★ ★ ★
+   ——   ② 初版把 padding 写到**元素自身**（.mtags 是 flex 容器），
+   ——      导致 span 跟着整体位移，★ 反而更乱 ★ ★ ★
+   ——   ③ 初版只处理了 padding，★ 没管 **边框宽度**（border-left 4px 的导语）★ ★ ★
+   ——
+   —— ★ ★ ★ 新做法：★★ ★ ★
+   ——   统一算出一个「基准内容左/右边界」，★ ★ ★
+   ——   ★ ★ ★ 然后给**每一个顶层内容行**统一「左内边距 / 右内边距」★★ ★ ★
+   ——   —— 有边框的行：★ 补足 padding 到 (基准 - 左边框宽) ★ ★ ★
+   ——   —— 无边框的行：★ 直接给基准偏移 ★ ★ ★
+   ——   ⇒ ★ ★ ★ 无论哪种版式，★ 每一行的文字左边界/右边界完全一致 ★ ★ ★
  */
 (function alignDocGutter(){
-  function contentLeft(el){
-    var r = el.getBoundingClientRect();
-    var cs = getComputedStyle(el);
-    return r.left + parseFloat(cs.paddingLeft || 0) + parseFloat(cs.marginLeft || 0);
+  function px(v){ return parseFloat(v || 0) || 0; }
+
+  /* ★ ★ ★ 找一个「参考行」：★ ★ ★
+     —— ① 标准版式：★ section.blk 的内容框 ★ ★ ★
+     —— ② 企业版式（render_enterprise.py）：★ .card 的内容框 ★ ★ ★
+     —— ③ 汇报分页版式：★ .page-bd / .rp-blk 的内容框 ★ ★ ★
+     —— ★ ★ ★ 三套模板各自有自己的盒子结构，★ ★ ★
+     ——   但**对齐的口径完全一样**：★ 内容框左右边界一致 ★ ★ ★ */
+  function refEdge(){
+    var blk = document.querySelector("section.blk");
+    if(blk){
+      var probe = blk.querySelector(".pnote, .pbody, h3, .kps, .dec, .metric, .chart, p");
+      var cs = getComputedStyle(blk);
+      var brdL = px(cs.borderLeftWidth), brdR = px(cs.borderRightWidth);
+      var r = blk.getBoundingClientRect();
+      var left, right;
+      if(probe){
+        var pr = probe.getBoundingClientRect();
+        left = pr.left; right = pr.right;
+      } else {
+        left = r.left + brdL + px(cs.paddingLeft);
+        right = r.right - brdR - px(cs.paddingRight);
+      }
+      return {left:left, right:right};
+    }
+    /* ★ 汇报分页版式：★ .page 是主盒子（★ 一页一张卡 ★）★★ ★ ★
+       —— ★ 基准取 .page 的**内容框**（★ 卡片内边距之内 ★）★★ ★ ★ */
+    var pg = document.querySelector(".page");
+    if(pg){
+      var pcs = getComputedStyle(pg);
+      var pgr = pg.getBoundingClientRect();
+      return {left: pgr.left + px(pcs.borderLeftWidth) + px(pcs.paddingLeft),
+              right: pgr.right - px(pcs.borderRightWidth) - px(pcs.paddingRight)};
+    }
+    /* ★ 企业版式：★ .card 是主盒子 ★ ★ ★ */
+    var card = document.querySelector(".card");
+    if(card){
+      var ccs = getComputedStyle(card);
+      var cr = card.getBoundingClientRect();
+      return {left: cr.left + px(ccs.borderLeftWidth) + px(ccs.paddingLeft),
+              right: cr.right - px(ccs.borderRightWidth) - px(ccs.paddingRight)};
+    }
+    return null;
   }
+
+  /* ★ ★ ★ 把一个元素的内容区拉到 [left, right] ★ ★ ★ */
+  function alignBox(el, left, right){
+    if(!el) return;
+    var cs = getComputedStyle(el);
+    var brdL = px(cs.borderLeftWidth), brdR = px(cs.borderRightWidth);
+    var padL = px(cs.paddingLeft), padR = px(cs.paddingRight);
+    /* ★ ★ ★ 幂等：★ 用 data 记住「原始 padding」，★ ★ ★
+       —— 否则 resize 反复触发时，★ padding 会被一次次累加 ★ ★ ★ */
+    var baseL = el.getAttribute("data-base-pad-left");
+    var baseR = el.getAttribute("data-base-pad-right");
+    if(baseL === null){ baseL = padL; el.setAttribute("data-base-pad-left", baseL); }
+    if(baseR === null){ baseR = padR; el.setAttribute("data-base-pad-right", baseR); }
+    var rect = el.getBoundingClientRect();
+    /* ★ 左右都按「同一套盒模型」算：★ 内容左边界 = 外框左 + 边框 + 内边距 ★ */
+    var wantPadL = left - rect.left - brdL;
+    var wantPadR = rect.right - brdR - right;
+    if(Math.abs(wantPadL - padL) > 0.5){
+      el.style.paddingLeft = Math.max(0, wantPadL) + "px";
+    }
+    if(Math.abs(wantPadR - padR) > 0.5){
+      el.style.paddingRight = Math.max(0, wantPadR) + "px";
+    }
+  }
+
   function run(){
     var wrap = document.querySelector(".wrap");
-    if (!wrap) return;
-    var blk = document.querySelector("section.blk");
-    if (!blk) return;
-    // ★ ★ 基准：★ ★ ★ section.blk 的内容框左边界 ★ ★ ★
-    var probe = blk.querySelector(".pnote, .pbody, h3, .kps, .dec, .metric");
-    var base = probe ? contentLeft(probe) : null;
-    if (base === null) return;
-    var targets = [
-      "header.hd .kicker", "header.hd h1", "header.hd .metabar",
-      ".lede .lab", ".lede p"
+    if(!wrap) return;
+    var ref = refEdge();
+    if(!ref) return;
+
+    /* ★ ★ ★ 顶层内容行清单：★ ★ ★
+       —— ★ 「第一二行」= 核心结论 cmp-tldr + 关键指标 cmp-kpi ★ ★ ★
+       —— ★ 全部纳入，★ 一个都不漏 ★ ★ ★
+       —— ★ 三套模板的盒子结构不同，★ ★ ★ 所以清单里把三套都列上，★ ★ ★
+       ——   ★ 不存在的选择器 querySelectorAll 返回空集，★ 不影响 ★ ★ ★
+       —— ★ 注意：★ **基准盒子本身不能进清单** ★ ★ ★
+       ——   （section.blk / .card / .page 都是基准，★ 再去调它们会自锁 ★）★★ ★ ★ */
+    var sels = [
+      "header.hd", ".lede", ".mtags",
+      ".cmp-tldr", ".cmp-kpi",
+      /* ★ 企业版式（render_enterprise.py）★ ★ ★ */
+      "header.hero", ".part", ".kpis",
+      /* ★ 汇报分页版式（render.py 的 report 路径）★ ★ ★ */
+      ".page-hd", ".page-bd", ".rp-blk"
     ];
-    // ★ ★ 标签行是 flex 容器，★ ★ ★ 改它的 padding 会让 span 跟着移，★ ★ ★
-    // ★ ★ ★ 所以改成调 span 自身的 margin（★ ★ ★ span 才是内容）★★★ ★ ★
-    for (var ti = 0; ti < targets.length; ti++){
-      var els = document.querySelectorAll(targets[ti]);
-      for (var ei = 0; ei < els.length; ei++){
-        var el = els[ei];
-        var cs = getComputedStyle(el);
-        var padL = parseFloat(cs.paddingLeft || 0);
-        var padR = parseFloat(cs.paddingRight || 0);
-        var delta = base - contentLeft(el);
-        if (Math.abs(delta) > 0.5){
-          el.style.paddingLeft = (padL + delta) + "px";
-          el.style.paddingRight = (padR + delta) + "px";
-        }
-      }
+    /* ★ ★ ★ 章节块：★ 只有「不是基准」时才调 ★ ★ ★
+       —— ★ section.blk 是标准版式的基准，★ 不动它 ★ ★ ★ */
+    if(!document.querySelector(".page") && !document.querySelector(".card")){
+      sels.push("section.blk");
     }
-    // ★ ★ 顶层块（★ hd / lede）★ ★ ★ 自身也要对齐，★ ★ ★
-    // ★ ★ 不然里面的文字虽然对齐了，★ ★ ★ 框的边界还是参差 ★ ★ ★
-    var tops = document.querySelectorAll("header.hd, .lede, .mtags, .tl-wrap, .tl");
-    for (var tj = 0; tj < tops.length; tj++){
-      var top = tops[tj];
-      var tcs = getComputedStyle(top);
-      var tpadL = parseFloat(tcs.paddingLeft || 0);
-      var tpadR = parseFloat(tcs.paddingRight || 0);
-      var tDelta = base - contentLeft(top);
-      if (Math.abs(tDelta) > 0.5){
-        top.style.paddingLeft = (tpadL + tDelta) + "px";
-        top.style.paddingRight = (tpadR + tDelta) + "px";
+    var seen = [];
+    for(var i=0;i<sels.length;i++){
+      var els = document.querySelectorAll(sels[i]);
+      for(var j=0;j<els.length;j++) seen.push(els[j]);
+    }
+    for(var k=0;k<seen.length;k++){
+      alignBox(seen[k], ref.left, ref.right);
+    }
+
+    /* ★ ★ ★ 指标卡网格：★ 卡片本身是「一格一格」的，★ ★ ★
+       —— 视觉要求：★ 每张卡里的**文字**要和章节正文左对齐（= ref.left）★★ ★ ★
+       —— 做法：★ 先算出「卡片外框应该往左挪多少」，★ ★ ★
+       ——       ★ 挪完再把卡片内边距补到 (卡片文字 - 卡片外框) = ref.left ★ ★ ★
+       —— ★ 注意：★ 卡片内边距**不能压到 0**，★ ★ ★
+       ——   ★ 否则卡片文字会贴到卡片边框上（实测踩过这个坑）★ ★ ★ */
+    var grids = document.querySelectorAll(".cmp-kpi, .metrics, .kpis");
+    for(var g=0; g<grids.length; g++){
+      var grid = grids[g];
+      var card = grid.querySelector(".kpi-c, .metric, .kpi");
+      if(!card) continue;
+      var gcs = getComputedStyle(grid);
+      var gridContentLeft = grid.getBoundingClientRect().left
+                          + px(gcs.borderLeftWidth) + px(gcs.paddingLeft);
+      var ccs = getComputedStyle(card);
+      var cbrdL = px(ccs.borderLeftWidth);
+      /* ★ 卡片外框左边界要落在 ref.left 左边 ★ ★ ★
+         —— 即：卡片外框左 = ref.left - 卡片内边距 - 卡片左边框 ★ ★ ★
+         —— 取一个不小于 0 的舒适内边距（★ 20px ★）★ */
+      var padL = 20;
+      var wantCardOuterLeft = ref.left - padL - cbrdL;
+      var delta = wantCardOuterLeft - gridContentLeft;
+      if(Math.abs(delta) > 0.5){
+        /* ★ ★ ★ 幂等：★ 用 data 记住「原始 margin」，★ ★ ★
+           ★ 避免 resize 反复触发时 margin 被一次次累加 ★ ★ ★ */
+        var baseM = grid.getAttribute("data-base-margin-left");
+        if(baseM === null){
+          baseM = px(gcs.marginLeft);
+          grid.setAttribute("data-base-margin-left", baseM);
+        }
+        grid.style.marginLeft = (parseFloat(baseM) + delta) + "px";
       }
+      /* ★ 再把卡片的内边距钉死，★ ★ ★ 保证卡片文字正好在 ref.left ★ ★ ★ */
+      card.style.paddingLeft = padL + "px";
+      var cr2 = card.getBoundingClientRect();
+      var wantPadR = cr2.right - px(ccs.borderRightWidth) - ref.right;
+      if(wantPadR < 20){ wantPadR = 20; }
+      card.style.paddingRight = wantPadR + "px";
     }
   }
   if (document.readyState === "loading"){
@@ -4625,6 +4731,17 @@ def render_minutes(data, transcript_text="", meta_extra="", doc_name="", style="
         tag_html = render_tags(d.get("tags"), T)
         if tag_html:
             p.append(tag_html)
+        # ★ ★ ★ 2026-12-10 修 bug：★ ★ ★
+        #   —— 「开篇块（核心结论 / 关键指标）」原来用 p.insert(0/1, ...) 插到**文档最前面**，
+        #   —— 而 p[0] 是 `<!DOCTYPE html><html><head><meta charset=...>`，
+        #   ——   ⇒ 这段 HTML 被塞进了 **<head> 里**（还在 <style> 之前）★★ ★ ★
+        #   —— 后果：① 浏览器把 <head> 里的 div 提到 <body> 顶部 → **跑到 .wrap 之外**
+        #   ——       ⇒ 「前两行（核心结论/关键指标）」宽度 = 视口宽（实测 1408px），
+        #   ——          而后面的行是 .wrap 内的 1140px ⇒ ★ ★ ★ **用户说的「前两行更宽」** ★ ★ ★
+        #   ——       ② 样式还没加载 ⇒ 未套用 .cmp-tldr / .cmp-kpi 的版式
+        #   —— 修法：★ ★ ★ 记录「正文内容的起始下标」，★ ★ ★ 把开篇块插到**正文里**，
+        #   ——       ★ ★ ★ 而不是插到 p[0] ★ ★ ★
+        _lead_at = len(p)          # ★ ★ ★ 正文起点（tag 之后 / 没 tag 就是 wrap 之后）★★ ★ ★
         if d["blocks"]:
             secs, _dn = render_blocks_document(
                 d["blocks"], style=style, variant=variant, T=T, start_no=1)
@@ -4642,8 +4759,9 @@ def render_minutes(data, transcript_text="", meta_extra="", doc_name="", style="
                 h = render_component(item, d, T=T)
                 if h:
                     lead.append(h)
-        for h in reversed(lead):
-            p.insert(1 if tag_html else 0, h)
+        # ★ ★ ★ 插回正文起点 ★ ★ ★（★ 原代码是 p.insert(0/1) → 落进 <head> ★）
+        for off, h in enumerate(reversed(lead)):
+            p.insert(_lead_at + off, h)
         # ★★ 2026-12-05 修 bug：legacy 路径（没有 blocks 的旧纪要）**漏掉了图表**
         #   → 用户看到「有高级展示的样式」里一个图表都没有。
         #   → 这里把 diagrams 渲染成图表框插进正文（组件之后、评价之前）。

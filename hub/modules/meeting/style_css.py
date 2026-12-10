@@ -1073,6 +1073,18 @@ footer.ft{color:var(--muted);letter-spacing:.6px}
 #     --ui-accent-text / --ui-ok-text / --ui-warn-text
 #   · 零 emoji（图标一律内联 SVG）
 COMPONENT_CSS = """
+/* ========================================================================
+   ★ ★ ★ 2026-12-10：★ ★ ★ **排版一致性「槽位（gutter）」规则** ★ ★ ★
+   —— 根因：★ 「开篇块（核心结论 cmp-tldr / 关键指标 cmp-kpi）」是**裸 div**，
+   ——      没有 section.blk 的那层盒子 ⇒ 它们的**内容框左边界**和后面
+   ——      section.blk 的内容框左边界对不上（★ 实测 classic：★ kpi 差 21px ★）。
+   ——      ⇒ 用户看到「第一二行宽度和后面的行不一样」。
+   —— 修法：★ ★ ★ 引入一个全局「槽位」变量 --ui-gutter，★ ★ ★
+   ——      ★ 所有顶层内容行（抬头 / 标签 / 导语 / 指标 / 章节）统一用它 ★ ★ ★
+   ——      ⇒ 内容框左右边界必然一致，★ 换任何版式都一致 ★
+   ======================================================================== */
+:root{--ui-gutter:21px}
+
 /* ---------- 图标 ---------- */
 .ci{vertical-align:-2px;flex:none}
 .ci-h{color:var(--ui-accent-text)}
@@ -1313,6 +1325,24 @@ COMPONENT_CSS = """
 .hd-top{display:flex;align-items:center;gap:8px}
 .hd .kicker{font-size:11.5px;letter-spacing:2.4px;font-weight:700}
 .hd .lede-q{margin:0 0 6px;font-size:15px;font-weight:700;color:var(--ui-text);line-height:1.6}
+
+/* ========================================================================
+   ★ ★ ★ 2026-12-10：★ ★ ★ **顶层内容行「槽位统一」** ★ ★ ★
+   —— 说明：★ 本块只是**兜底默认值**；★ ★ ★
+   ——   真正的对齐由 render.py 里 JS `alignDocGutter` 统一完成
+   ——   （★ 它会按每种版式的 section.blk 实际内容框，★ 动态算出基准并套用到
+   ——     所有顶层行：★ 抬头 / 标签 / ★ ★ ★ 核心结论 cmp-tldr ★ ★ ★ /
+   ——     ★ ★ ★ 关键指标 cmp-kpi ★ ★ ★ / 章节块）★★ ★ ★
+   —— 本块保证 **没有 JS 时**（★ 打印 / 邮件客户端 / 部分阅读器）★ 也不会参差 ★ ★ ★
+   ======================================================================== */
+/* ★ 章节块：★ 内容框 = wrap.L + 20(padding) + 1(border) = wrap.L + 21 ★ */
+section.blk{padding-left:20px;padding-right:20px}
+/* ★ 导语（核心结论）：★ 左边框 4px + 左内边距 17px = 21px，★ 与章节块同槽 ★ */
+.cmp-tldr{padding-left:17px;padding-right:20px}
+/* ★ 指标卡条：★ 卡片外框贴齐 .wrap 两侧（与 section.blk 同宽）★★ ★ ★ */
+.cmp-kpi{padding-left:0;padding-right:0;margin-left:0;margin-right:0}
+/* ★ 标签行：★ 无边框，★ 直接给 21px 槽位 ★ */
+.mtags{padding-left:21px;padding-right:21px}
 
 /* ---------- 打印 ---------- */
 @media print{
@@ -1630,6 +1660,30 @@ REPORT_LANG = """
 body.vd-report{--ui-accent:#0B5FA8;--ui-accent-text:#0B4F86;--ui-accent-soft:#EEF4FB;
  --ui-accent-line:#C9DCF0;--ui-accent-2:#0E7A6E;--ui-accent-2-text:#0B6558}
 body.vd-report .wrap{max-width:1200px}
+/* ★ ★ ★ 2026-12-10 修 bug：★ ★ ★
+   —— 根因：★ 汇报分页版式（render.py 的 report 路径）用 .page 做「一页一卡」，
+   ——      但 .page 的样式**只存在于 style_css.py 里的 REPORT_CSS（★ 已废弃、没被引用 ★）**，
+   ——      ★ ★ ★ REPORT_LANG 里根本没有 .page 规则 ★ ★ ★
+   ——      ⇒ 页面上 **没有任何内边距和边框**，
+   ——      ⇒ 「页」和「抬头」的内容左边界差 1px（边框），★ ★ ★
+   ——      ⇒ 而且页与页之间没有卡片感，★ ★ ★ 看着像一坨 ★ ★ ★
+   —— 修法：★ ★ ★ 把 .page 的盒子样式补进 REPORT_LANG ★ ★ ★
+   —— ★ ★ ★ 顺带把「页内文字」和「抬头文字」对齐到同一条槽位 ★ ★ ★ */
+body.vd-report .page{background:#FFFFFF;border:1px solid var(--ui-line);border-radius:14px;
+ padding:26px 28px 24px;margin:0 auto 16px;position:relative;overflow:hidden}
+body.vd-report .page:after{content:"";position:absolute;left:0;top:0;width:100%;height:4px;
+ background:var(--ui-accent);opacity:.85}
+body.vd-report .page-hd{display:flex;align-items:flex-end;gap:12px;margin-bottom:16px;
+ padding-bottom:12px;border-bottom:1px solid var(--ui-line)}
+body.vd-report .page-hd .pn{font-size:12px;font-weight:800;color:#fff;background:var(--ui-accent);
+ border-radius:6px;padding:3px 10px;letter-spacing:.5px;flex:none}
+body.vd-report .page-hd h2{margin:0;font-size:20px;font-weight:800;color:var(--ui-text);letter-spacing:.2px}
+body.vd-report .page-hd .sub{margin-left:auto;font-size:12px;color:var(--ui-text-3);text-align:right;
+ max-width:44%;line-height:1.5}
+body.vd-report .page-bd{display:grid;grid-template-columns:1.15fr .85fr;gap:18px;align-items:start}
+body.vd-report .page-bd.one{grid-template-columns:1fr}
+body.vd-report .page-ft{margin-top:14px;padding-top:9px;border-top:1px dashed var(--ui-line);
+ font-size:11.5px;color:var(--ui-text-3)}
 body.vd-report .hd{background:#FFFFFF;border:1px solid var(--ui-line);border-radius:12px;
  padding:22px 30px 20px;border-top:5px solid var(--ui-accent);border-bottom:1px solid var(--ui-line)}
 body.vd-report .hd .hd-top{gap:9px}

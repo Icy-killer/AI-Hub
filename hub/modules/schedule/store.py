@@ -220,7 +220,7 @@ def import_meeting_todos(items: list[dict[str, Any]]) -> dict[str, Any]:
             note_parts.append(f"原文截止：{it['deadline_raw']}")
         eid = upsert_event({
             "uid": uid,
-            "title": content[:200],
+            "title": (str(it.get("title") or "").strip() or content)[:200],
             "note": "\n".join(note_parts),
             # 待办没有具体时刻 → 系统日历 09:00 当占位，真正截止日放 due_at
             "start_at": (due + "T09:00") if due else "",

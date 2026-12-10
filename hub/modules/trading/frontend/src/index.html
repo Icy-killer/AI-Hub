@@ -21,6 +21,12 @@
 <script src="vendor/tq-screener.js?v=4.7"></script>
 <script src="vendor/tq-position-panel.js?v=4.8"></script>
 <script src="vendor/tq-charts.js?v=4.10"></script>
+<!-- ★ ★ ★ 2026-12-10：★ 筹码动态 + 行业判断（深度研判）★★ ★ ★ -->
+<script src="vendor/tq-chip.js?v=4.10"></script>
+<!-- ★ ★ ★ 2026-12-10：★ 龙虎榜建议 + 勾选批量录入 ★ ★ ★ -->
+<script src="vendor/tq-lhb.js?v=4.10"></script>
+<!-- ★ ★ ★ 2026-12-10：★ 当天分时（分钟级）★★ ★ ★ -->
+<script src="vendor/tq-intraday.js?v=4.10"></script>
 <script src="vendor/tq-trade.js?v=4.7"></script>
 <script src="vendor/tq-watchlist-filter.js?v=4.7"></script>
 <script src="vendor/tq-ai-advisor.js?v=4.10"></script>
@@ -133,7 +139,11 @@
 | 📊 **深度研判** | 基本面 | 九维评分、多方法估值、公司新闻、产业链 |
 | 💹 **交易台** | 模拟操盘 | 持仓/委托/风控，港股支持碎股 |
 | 🕰 **历史推演** | 情景分析 | 16类情景×概率×产业链传导 |
-| 📚 **文档中心** | 全部资料 | 需求清单 + API 清单 + 迁移说明 |
+<!-- ★ ★ ★ 2026-12-10：★ 「📚 文档中心」已隐藏（★ 移到工作台了）★★ ★ ★
+     虎哥原话：「文档中心隐藏了吧…我们未来都会在工作台完成而不是各个服务内完成」
+     ⇒ 这一行从「六个工作台」表里去掉（★ 表格本身仍保留，★ 能力没删 ★）★
+     ⇒ 备份还原 / 需求迭代都在**工作台 → 设置**里做 ★
+| 📚 ~~文档中心~~ | ~~已隐藏~~ | 需求清单 + API 清单 + 迁移说明 ⇒ 已移到工作台 |
 
 ## 二、搜索怎么用（零等待）
 
@@ -415,7 +425,15 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
         <div class="acct-kpi"><div class="ak-l">持仓市值</div>
           <div class="ak-v" id="vMv">¥—</div>
           <div class="ak-s" id="vPosPct">—</div></div>
-        <div class="acct-kpi"><div class="ak-l">浮动盈亏</div>
+        <!-- ★ ★ ★ 2026-12-10 价值仓：★ 当日盈亏与浮动盈亏**分清楚** ★ ★ ★
+             虎哥原话：「虚拟账户和实际账户都能看到当日盈亏情况，浮动盈亏是累计的」
+             ⇒ 浮动盈亏 = 累计（从成本算到现在）
+             ⇒ 当日盈亏 = 只算今天这一段
+             两个数**不是一回事**，必须分成两格显示，不能混在一格里。 ★ ★ ★ -->
+        <div class="acct-kpi"><div class="ak-l">当日盈亏</div>
+          <div class="ak-v" id="vTodayPnl">¥—</div>
+          <div class="ak-s" id="vTodayPnlPct">—</div></div>
+        <div class="acct-kpi"><div class="ak-l">浮动盈亏 <span class="sub2" style="font-weight:400">（累计）</span></div>
           <div class="ak-v" id="vPnl">¥—</div>
           <div class="ak-s" id="vPnlPct">—</div></div>
       </div>
@@ -442,7 +460,11 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
         <div class="acct-kpi"><div class="ak-l">持仓市值</div>
           <div class="ak-v" id="rMv">¥—</div>
           <div class="ak-s" id="rPosPct">—</div></div>
-        <div class="acct-kpi"><div class="ak-l">浮动盈亏</div>
+        <!-- ★ ★ ★ 2026-12-10 价值仓：实际账户同样要「当日盈亏」★★ ★ ★ -->
+        <div class="acct-kpi"><div class="ak-l">当日盈亏</div>
+          <div class="ak-v" id="rTodayPnl">¥—</div>
+          <div class="ak-s" id="rTodayPnlPct">—</div></div>
+        <div class="acct-kpi"><div class="ak-l">浮动盈亏 <span class="sub2" style="font-weight:400">（累计）</span></div>
           <div class="ak-v" id="rPnl">¥—</div>
           <div class="ak-s" id="rPnlPct">—</div></div>
       </div>
@@ -600,6 +622,28 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
     </div>
   </div>
 
+  <!-- ★ ★ ★ 2026-12-10 龙虎榜建议（★ 子项 2）★★ ★ ★
+       虎哥需求：「自选股的股池录入对近期的龙虎榜进行建议，
+       我可以选择甚至意见框选就录入」
+       ⇒ 复用已有的 /api/v1/dragon-tiger（★ 不另写采集 ★）
+       ⇒ 勾选（多选）→ 一次批量录入股池 ★ ★ ★ -->
+  <div class="card" id="lhbCard">
+    <div class="card-h">
+      <div class="card-t">🐉 近期龙虎榜 · 录入建议</div>
+      <div class="row">
+        <span class="sub" id="lhbSub">—</span>
+        <button class="btn plain sm" onclick="loadLhbSuggest()">🔄 刷新</button>
+      </div>
+    </div>
+    <div class="card-b">
+      <div id="lhbWrap">
+        <div class="empty sm" style="grid-column:1/-1">
+          <span class="spin dark"></span><br>读取龙虎榜…（首次点「刷新」加载）
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="card">
     <div class="card-h"><div class="card-t">⭐ 我的股池 <span class="sub" id="wCount">0 只</span></div>
       <div class="row">
@@ -621,7 +665,79 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
 
   <!-- 2026-12-10：筹码与行业（替换原来的「研判图表」）
        原因：K线/雷达/支撑压力这些图表在**分析室**已经有一份，
-       放在这里只是重复，所以撤掉，换成更有信息量的筹码动态。 -->
+       放在这里只是重复，所以撤掉，换成更有信息量的筹码动态。
+       ★ ★ ★ 2026-12-10 修（★ 子项 3 的串台修复）：★★ ★ ★
+       ★ 这张卡属于**深度研判**，★ 不属于自选股！★ ★ ★
+       ★ 原���它被放在 v-watchlist 里（★ 因为 v-deep 视图整个丢了 ★），
+       ★ 结果「筹码与行业」这张研判卡出现在**自选股**页 ★ ★ ★
+       ★ ⇒ 现在它挪回 v-deep（★ 见下面 #v-deep 里的 dchipCard ★）★★ ★ ★ -->
+  </div>
+
+<!-- ================= 深度研判（v-deep） =================
+     ★ ★ ★ 2026-12-10 修（★ 串台根因修复）★★ ★ ★
+     ★ ★ ★ 这个视图**整个丢了**，★ 导致：
+       ① 深度研判页是空的（★ 只有 tab，★ 没有内容 ★）
+       ② 它的内容（公司新闻/九维推理依据/财报基本面/风险信号/估值方法）
+          变成 .wrap 的**直接子节点** ⇒ **泄漏到每一个页面**
+          ⇒ 用户看到「分析室/深度研判/交易台最上面都是九维推理依据」★★ ★ ★
+     ★ ★ ★ 根因：2026-12-10 12:43 那次改「筹码与行业」时，
+          把 <div class="view" id="v-deep"> 的**开标签**连同它里面的
+          工具条/进度/结论/LLM 卡片**一起删掉**了，
+          只留下后面的内容 ⇒ div 嵌套从此不配对（v-watchlist 多出 5 个 </div>）★★ ★ ★
+     ★ ★ ★ 现在**按 2026-12-07 的备份原样恢复**这个视图 ★ ★ ★ -->
+<div class="view" id="v-deep">
+  <div class="card view-lead">
+    <div class="card-b">
+      <div class="view-lead-h">本节是<b>深度推演</b></div>
+      <div class="view-lead-b">
+        回答「<b>为什么</b>」：AI 推理链、九维逐维依据、主力筹码动态、假设推演、
+        反面证据、风险触发条件与操作纪律。<br>
+        只要「<b>是什么</b>」（当前偏强偏弱、关键位置、全部技术指标），请看<b>分析室</b> ——
+        那边一屏读完，而且不消耗 AI 额度。
+      </div>
+    </div>
+  </div>
+
+  <div class="deep-toolbar">
+    <div class="ctrls">
+      <div style="position:relative;flex:0 1 auto;max-width:250px;min-width:160px">
+        <select class="inp" id="dcodePicker" style="width:100%;height:28px;padding:0 30px 0 11px;font-size:var(--fs-12)"
+                onchange="onPickerChange('dcodePicker','dManualWrap','dManual','dcode')">
+          <option value="">加载自选股…</option>
+        </select>
+      </div>
+      <input type="hidden" id="dcode" value="">
+      <div id="dManualWrap" style="display:none">
+        <input class="inp" id="dManual" style="width:150px;height:28px;padding:0 11px;font-size:var(--fs-12)"
+               placeholder="输入代码 如 00700"
+               oninput="onManualInput('dManual','dcode')" onblur="onManualBlur('dManual','dcode')">
+      </div>
+      <select class="inp" id="dengine" style="width:190px;height:28px;padding:0 30px 0 11px;font-size:var(--fs-12)">
+        <option value="">智能路由（云端优先）</option>
+        <option value="local">本地 LM Studio</option>
+        <option value="cloud">在线 MiniMax</option>
+      </select>
+      <button class="btn" id="dbtnRun" onclick="runDeepAnalysis(true)"><span class="t-ico" data-ico="search"></span> 开始深度研判</button>
+      <button class="btn plain" onclick="go('cockpit')">← 返回驾驶舱</button>
+    </div>
+    <div class="hint" style="margin-top:var(--sp-2)" id="dPickHint">
+      先选标的 → 再点「开始深度研判」。（云端约 20-70 秒 / 本地约 3-5 分钟；同一标的 30 分钟内重复研判走缓存，秒回不耗额度）
+    </div>
+  </div>
+
+  <div id="dprogress" style="display:none"></div>
+  <div id="dverdict"></div>
+
+  <div class="card">
+    <div class="card-h"><div class="card-t"><span class="t-ico" data-ico="bot"></span> LLM 深度研判</div><span class="sub" id="dllmSub">—</span></div>
+    <div class="card-b" id="dllmOut">
+      <div class="empty sm"><div class="empty-ico"><span class="t-ico" data-ico="bot"></span></div>运行后显示 9 维拆解、风险清单与操作纪律</div>
+    </div>
+  </div>
+
+  <!-- ★ ★ ★ 2026-12-10 子项 3：★ 主力筹码动态 + 行业判断 ★ ★ ★
+       ★ 虎哥原话：「深度研判增加主力筹码动态，增加行业判断等更丰富的信息」
+       ★ 这张卡**属于深度研判**（★ 之前被错放在自选股页 ★）★★ ★ ★ -->
   <div class="card" id="dchipCard">
     <div class="card-h">
       <div class="card-t">主力筹码动态 · 行业判断</div>
@@ -634,9 +750,6 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
         </div>
       </div>
     </div>
-  </div>
-
-
   </div>
 
   <!-- ==================== 公司新闻 + 产业链传导（v2.6） ==================== -->
@@ -659,32 +772,15 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
     </div></div>
   </div>
 
-          <div class="card">
-            <div class="card-h"><div class="card-t">K线与均线系统</div></div>
-            <div class="card-b"><div class="chart lg" id="dcKline"></div></div>
-          </div>
-          <div class="card">
-            <div class="card-h"><div class="card-t">九维雷达</div></div>
-            <div class="card-b"><div class="chart lg" id="dcRadar"></div></div>
-          </div>
-        </div>
-        <div class="grid g2" style="margin-top:var(--sp-3)">
-          <div class="card">
-            <div class="card-h"><div class="card-t">价格位置 · 支撑压力</div><span class="sub" id="dcrSub">—</span></div>
-            <div class="card-b"><div class="chart" id="dcReturn"></div></div>
-          </div>
-          <div class="card">
-            <div class="card-h"><div class="card-t">成交量与量能</div><span class="sub" id="dvolSub">—</span></div>
-            <div class="card-b"><div class="chart" id="dcVolume"></div></div>
-          </div>
-        </div>
-        <div class="card" style="margin-top:var(--sp-3)">
-          <div class="card-h"><div class="card-t">全量技术指标</div></div>
-          <div class="card-b"><div class="ind-grid" id="dinds"></div></div>
-        </div>
-      </div>
-    </div>
-  </div>
+  <!-- ★ ★ ★ 2026-12-10 子项 3：★ 删掉「研判图表」★★ ★ ★
+       虎哥原话：「另外不要研判图表，这个跟分析室一样的，不需要反复出现」
+       ⇒ K线 / 九维雷达 / 价格位置 / 成交量 / 全量技术指标
+         这些图表在**分析室**已有一份完整版 ⇒ 深度研判不再重复。
+       ⇒ 深度研判保留的是**文字/数据结论**：九维推理依据、
+         筹码动态与行业判断、风险信号、估值方法、财报基本面。
+       ★ 分析室内容**保持不变** ★
+       ★ ★ ★ 注意：★ 这里**只删图表卡片**，★ 没有删掉任何 <div> 开标签 ★ ★ ★
+       ★ ★ ★ （上一轮把 v-deep 的开标签一起删了，★ 才导致整页串台 ★）★ ★ ★ -->
 
   <!-- ==================== 财报基本面 ==================== -->
   <div class="card" id="dfundCard" style="display:none">
@@ -847,10 +943,19 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
 
 <!-- ================= 模拟操盘 + 交易记录（v2.6 合并为同一页） ================= -->
 <div class="view" id="v-trade">
-  <!-- ★ v3.4 交易台分「实仓 / 虚拟仓」两个独立视图 -->
+  <!-- ★ v3.4 交易台分「实仓 / 虚拟仓」两个独立视图
+       ★ ★ ★ 2026-12-10 子项 4（排版优化）：★ 分段条上直接显示两个账户的
+       ★ ★ ★ **当日盈亏 / 浮动盈亏**，★ 切账户之前就能横向对比 ★ ★ ★
+       ★ ★ ★ （这正是「全页面一致」的直观体现：★ 数字来自同一份 /account/dual ★）★★ ★ ★ -->
   <div class="seg-bar" id="tradeSeg">
-    <div class="seg on" data-acc="real" onclick="switchTradeAcc('real')">💰 实仓 <span class="seg-sub" id="segRealSub">真实持仓</span></div>
-    <div class="seg" data-acc="virtual" onclick="switchTradeAcc('virtual')">💭 虚拟仓 <span class="seg-sub" id="segVirtSub">纸上交易</span></div>
+    <div class="seg on" data-acc="real" onclick="switchTradeAcc('real')">
+      💰 实仓 <span class="seg-sub" id="segRealSub">真实持仓</span>
+      <span class="seg-pnl" id="segRealPnl">—</span>
+    </div>
+    <div class="seg" data-acc="virtual" onclick="switchTradeAcc('virtual')">
+      💭 虚拟仓 <span class="seg-sub" id="segVirtSub">纸上交易</span>
+      <span class="seg-pnl" id="segVirtPnl">—</span>
+    </div>
   </div>
 
   <!-- ★ v3.6.6 统一持仓面板：实仓 / 虚拟仓共用同一套渲染（图表 + 趋势 + 风险） -->
@@ -863,6 +968,35 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
     <div class="card-b">
       <div id="posPanel">
         <div class="empty sm"><span class="spin dark"></span><br>加载持仓分析…</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ★ ★ ★ 2026-12-10 当天分时（★ 子项 5）★★ ★ ★
+       虎哥需求：「交易台最好能看到当天不同时间下的 K 图」
+       ⇒ 放在**持仓面板之后**（★ 交易台最上面就是仓位/盈亏分析 ★），
+         这样一进交易台就能看到「仓位 + 当天走势」两件事。 ★ ★ ★ -->
+  <div class="card" id="intraCard">
+    <div class="card-h">
+      <div class="card-t">⏱ 当天分时走势</div>
+      <div class="row intra-toolbar">
+        <select class="inp" id="intraPeriod" style="width:104px;padding:0 26px 0 9px;font-size:var(--fs-12);height:28px"
+                onchange="setIntraPeriod(this.value)" aria-label="分时周期">
+          <option value="1">1 分钟</option>
+          <option value="5">5 分钟</option>
+          <option value="15">15 分钟</option>
+          <option value="30">30 分钟</option>
+          <option value="60">60 分钟</option>
+        </select>
+        <input class="inp" id="intraCode" style="width:130px;height:28px;padding:0 10px;font-size:var(--fs-12)"
+               placeholder="代码 如 600519" aria-label="分时标的代码">
+        <button class="btn sm" onclick="loadIntraday($('intraCode').value.trim() || '')">加载分时</button>
+        <span class="sub" id="intraSub">—</span>
+      </div>
+    </div>
+    <div class="card-b">
+      <div id="intraWrap">
+        <div class="empty sm">先在上方选一只持仓或输入代码，再点「加载分时」</div>
       </div>
     </div>
   </div>
@@ -1085,11 +1219,11 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
                  placeholder="或直接输入代码 如 00700" oninput="onReplayCodeInput()">
         </div>
         <div class="fld"><label>起始日期 *</label>
-          <input class="inp" id="rStart" type="date" value="2026-08-01"></div>
+          <input class="inp" id="rStart" type="date" value="2026-08-01" onchange="syncTimeline()"></div>
         <div class="fld"><label>结束日期 *</label>
-          <input class="inp" id="rEnd" type="date" value="2026-11-03"></div>
+          <input class="inp" id="rEnd" type="date" value="2026-11-03" onchange="syncTimeline()"></div>
         <div class="fld"><label>历史区间预设</label>
-          <select class="inp" id="rScene">
+          <select class="inp" id="rScene" onchange="syncTimeline()">
             <option value="">自定义区间</option>
             <option value="2015">2015 股灾（6月-8月）</option>
             <option value="2020">2020 疫情冲击（1月-3月）</option>
@@ -1099,6 +1233,37 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
           <div class="hint">情景预设只改日期区间；<b>情景概率</b>由新闻实时推算（16 类）</div>
         </div>
       </div>
+
+      <!-- ★ ★ ★ 2026-12-10 时间轴滑块 + 数字输入（★ 子项 6）★★ ★ ★
+           虎哥原话：「历史推演的时间最好做成类似滑动轴+时间数字输入的，
+           现在的输入有些麻烦」
+           ⇒ 下面这条轴 = **区间长度**（结束日期 − 起始日期，单位：天）
+           ⇒ 拖轴 ⇒ 两个日期一起动；★ 也保留上面的日期框可精确改 ★
+           ⇒ 键盘可操作（← → / Home / End），带 aria 标签 ★ -->
+      <div class="timeline-pick" style="margin-top:var(--sp-3)">
+        <div class="row">
+          <span class="tp-label">区间长度</span>
+          <input type="range" id="rSpan" min="1" max="365" step="1" value="94"
+                 aria-label="历史推演区间长度（天）"
+                 oninput="onSpanInput(this.value)">
+          <input class="inp tp-num" id="rSpanNum" type="number" min="1" max="365" step="1" value="94"
+                 aria-label="区间天数（数字输入）"
+                 onchange="onSpanNum(this.value)">
+          <span class="tp-label">天</span>
+          <span class="tp-tip" id="rSpanTip">—</span>
+        </div>
+        <div class="row">
+          <span class="tp-label">起始</span>
+          <input class="inp" id="rStartNum" type="date" value="2026-08-01"
+                 style="width:150px" aria-label="起始日期" onchange="syncTimeline()">
+          <span class="tp-label">结束</span>
+          <input class="inp" id="rEndNum" type="date" value="2026-11-03"
+                 style="width:150px" aria-label="结束日期" onchange="syncTimeline()">
+          <button class="btn plain sm" onclick="syncTimeline()">⇄ 同步</button>
+          <span class="sub">拖轴或直接输数字，两者联动</span>
+        </div>
+      </div>
+
       <div class="hint" style="margin-top:var(--sp-3)">
         操作顺序：① 看下方情景概率 → ② <b>点击任一情景选中</b>（概率低的也能选）→ ③ 点「开始推演」，<b>结果就在按钮下方</b>
       </div>
@@ -1144,8 +1309,20 @@ A：\`~/Library/Application Support/老虎炒股/\`，整个目录拷走即可�
   </div>
 </div>
 
-<!-- ================= 文档中心 ================= -->
-<div class="view" id="v-docs">
+<!-- ================= 文档中心 =================
+     ★ ★ ★ 2026-12-10 隐藏「📚 文档中心」（★ 子项 7）★★ ★ ★
+     虎哥原话：「最后的文档中心隐藏了吧，无论是数据备份还原还是迭代之类的，
+     我们未来都会在工作台完成而不是各个服务内完成」
+
+     ★ 处理方式：**隐藏入口，保留代码** ★
+       · 顶部标签栏本来就没有「文档中心」这个 tab（只有 6 个 tab）★★ ★ ★
+       · 这里给视图加 display:none ⇒ 即便有人手敲 #docs 也进不去 ★
+       · 但 #v-docs 节点**保留在 DOM 里** ⇒
+           ① backend/cdp_docs.py 的回归脚本仍能检查到它（不会挂）★
+           ② 将来要恢复，只要去掉 display:none 即可（★ 不做大删 ★）
+       · tq-docs.js 也**继续加载**（★ 保留全部能力 ★）
+       · ★ 备份还原已经在**工作台设置**（云备份 tab）里了 ★ -->
+<div class="view" id="v-docs" style="display:none">
   <div class="card">
     <div class="card-h"><div class="card-t">📚 老虎炒股 · 文档中心</div>
       <div class="row">
@@ -1524,6 +1701,15 @@ document.querySelectorAll('.tab[data-v]').forEach(t => {
 });
 
 function go(v) {
+  // ★ ★ ★ 2026-12-10 隐藏「文档中心」（★ 子项 7）★★ ★ ★
+  //   虎哥原话：「文档中心隐藏了吧…我们未来都会在工作台完成」
+  //   ⇒ 这里**拦住跳转**（顶部本来就没有它的 tab，
+  //     但手敲 #docs / 调 go('docs') 还是会进来 ⇒ 拦住才叫"隐藏" ★）
+  //   ★ 代码保留在 DOM 里（#v-docs），★ 将来恢复只需去掉这一段 ★
+  if (v === 'docs') {
+    toast('文档中心已移至工作台（设置 → 云备份 / 需求迭代）', 'info');
+    return;
+  }
   document.querySelectorAll('.view').forEach(x => x.classList.remove('on'));
   const el = $('v-' + v);
   if (el) el.classList.add('on');
@@ -1547,6 +1733,19 @@ function go(v) {
     if (window.loadAiSuggestions) loadAiSuggestions(false);
     // ★ v3.6.2 加载实仓操作建议（技术分/目标价/止损）
     loadPositionAdvice(false);
+    // ★ ★ ★ 2026-12-10 子项 5：★ 进入交易台自动带出「当天分时」★ ★ ★
+    //   默认取当前账户的**第一只持仓**（★ 没有持仓就留空让用户自己填 ★）
+    try {
+      const cur = (_tradeAcc === 'virtual')
+        ? (window._virtualPositions || [])
+        : (window._realPositions || []);
+      const first = (cur && cur.length) ? cur[0] : null;
+      if (first && first.stock_code) {
+        const inp = $('intraCode');
+        if (inp) inp.value = first.stock_code;
+        if (window.loadIntraday) loadIntraday(first.stock_code);
+      }
+    } catch (e) { /* ignore */ }
   }
   if (v === 'records') { loadPositions('virtual'); }
   if (v === 'replay') {
@@ -1948,6 +2147,10 @@ async function loadAccount() {
   const d = j.data || {};
   renderDualAccount(d.virtual || {}, 'v');
   renderDualAccount(d.real || {}, 'r');
+  // ★ ★ ★ 2026-12-10 子项 4：★ 交易台分段条上同步显示两个账户的盈亏 ★ ★ ★
+  //   （★ 与驾驶舱价值仓**同一份数据** ⇒ 天然一致 ★）
+  renderSegPnl(d.virtual || {}, 'Virt');
+  renderSegPnl(d.real || {}, 'Real');
 
   // 实仓为空 → 显示引导
   const real = d.real || {};
@@ -1964,6 +2167,30 @@ async function loadAccount() {
   }
 }
 
+/**
+ * ★ ★ ★ 2026-12-10 子项 4：★ 交易台分段条上的账户盈亏 ★ ★ ★
+ *
+ * 显示「当日盈亏 + 浮动盈亏」两个数（★ 口径与驾驶舱价值仓完全一致 ★），
+ * 这样用户在切账户之前就能横向对比两个账户。
+ * ★ 只改 textContent / className ⇒ 不动 DOM 结构 ★
+ */
+function renderSegPnl(a, prefix) {
+  const el = $(prefix === 'Real' ? 'segRealPnl' : 'segVirtPnl');
+  if (!el) return;
+  const today = a.today_pnl || 0;
+  const un = a.unrealized_pnl || 0;
+  // ★ 两个数**各自带颜色**（★ 今日红/绿、浮动红/绿）★ —— 分开才不误导
+  const html = '<span class="' + cls(today) + '">今日 ' +
+    (today >= 0 ? '+' : '') + fmt(today) + '</span>' +
+    ' <span class="sub2">·</span> ' +
+    '<span class="' + cls(un) + '">浮动 ' +
+    (un >= 0 ? '+' : '') + fmt(un) + '</span>';
+  if (el._lastHtml !== html) {
+    el.innerHTML = html;
+    el._lastHtml = html;
+  }
+}
+
 function renderDualAccount(a, p) {
   const set = (id, v) => { const e = $(id); if (e) e.textContent = v; };
   set(p + 'Asset', money(a.total_asset || 0));
@@ -1975,6 +2202,31 @@ function renderDualAccount(a, p) {
   set(p + 'CashPct', `现金占比 ${fmt(a.cash_ratio, 1)}%`);
   set(p + 'PosPct', `仓位 ${fmt(a.position_ratio, 1)}% · ${a.position_count || 0} 只`);
 
+  // ★ ★ ★ 2026-12-10 价值仓：★ 当日盈亏（今天）与浮动盈亏（累计）**分开显示** ★ ★ ★
+  //   虎哥原话：「都能看到当日盈亏情况，浮动盈亏是累计的」
+  //   ⇒ 当日盈亏 = 今天的这一段；浮动盈亏 = 从成本算到现在的累计
+  //   两个数**口径不同**，混在一起会让人误判。
+  const today = a.today_pnl;
+  const hasToday = today !== null && today !== undefined && !isNaN(today);
+  const tEl = $(p + 'TodayPnl');
+  if (tEl) {
+    tEl.textContent = hasToday
+      ? ((today >= 0 ? '+' : '-') + '¥' + fmt(Math.abs(today)))
+      : '—';
+    tEl.className = 'ak-v ' + (hasToday ? cls(today) : '');
+  }
+  const tsEl = $(p + 'TodayPnlPct');
+  if (tsEl) {
+    if (!hasToday) {
+      tsEl.textContent = '暂无可用行情';
+    } else {
+      const tp = a.today_pnl_pct || 0;
+      tsEl.textContent = `今日 ${tp >= 0 ? '+' : ''}${fmt(tp)}` +
+        (a.today_unknown ? ` · ${a.today_unknown} 只无行情` : '');
+    }
+  }
+
+  // 浮动盈亏（累计）
   const pnl = a.unrealized_pnl || 0;
   set(p + 'Pnl', (pnl >= 0 ? '+' : '-') + '¥' + fmt(Math.abs(pnl)));
   const pe = $(p + 'Pnl');
@@ -2258,14 +2510,23 @@ async function pickStock(i) {
   $('wAddBtn').disabled = false;
 
   const q = await api(`/api/v1/market/quote/${encodeURIComponent(x.code)}`);
+  // ★ ★ ★ 2026-12-10 修：★ 预览区元素的空指针 ★ ★ ★
+  //   原来 `$('wPvPrice').className = ...` 没做 null 检查
+  //   ⇒ 一旦 wPvPrice 不在 DOM（★ 视图结构一变/被重渲染 ★）就抛
+  //     "Cannot set properties of null (setting 'className')" ★ ★ ★
+  const _pvPrice = $('wPvPrice'), _pvChg = $('wPvChg');
   if (q.code === 0 && q.data) {
-    $('wPvPrice').textContent = fmt(q.data.close);
-    $('wPvPrice').className = cls(q.data.change_pct);
-    $('wPvChg').textContent = pct(q.data.change_pct);
-    $('wPvChg').className = 'sub ' + cls(q.data.change_pct);
+    if (_pvPrice) {
+      _pvPrice.textContent = fmt(q.data.close);
+      _pvPrice.className = cls(q.data.change_pct);
+    }
+    if (_pvChg) {
+      _pvChg.textContent = pct(q.data.change_pct);
+      _pvChg.className = 'sub ' + cls(q.data.change_pct);
+    }
   } else {
-    $('wPvPrice').textContent = '—';
-    $('wPvChg').textContent = '暂无行情';
+    if (_pvPrice) _pvPrice.textContent = '—';
+    if (_pvChg) _pvChg.textContent = '暂无行情';
   }
 }
 
@@ -2615,13 +2876,20 @@ async function loadWatchlist(withQuote = true) {
 async function loadIndustry() {
   const j = await api('/api/v1/watchlist/industry-summary');
   const box = $('industryChart');
+  // ★ ★ ★ 2026-12-10 修：★ #industryChart 这个容器**早就不在页面上了** ★ ★ ★
+  //   （行业分布图被移除，但 loadIndustry() 还在被调用 ⇒
+  //     box 为 null ⇒ 第 2772 行 box.className = '' 直接抛
+  //     "Cannot set properties of null (setting 'className')" ★ ★ ★
+  //   ⇒ 现在**没有容器就直接返回**（★ 静默但安全 ★）
+  //   ★ 上一行同理（原本就有 if (box) 保护，★ 这里保持一致 ★）
+  if (!box) return;
   if (TQCore.isNetworkError(j)) {
-    if (box) { box.className = ''; TQCore.stateBlock('industryChart', 'offline', '后端未连接',
-      { actionText: '重试', onAction: loadIndustry }); }
+    box.className = ''; TQCore.stateBlock('industryChart', 'offline', '后端未连接',
+      { actionText: '重试', onAction: loadIndustry });
     return;
   }
   if (j.code !== 0 || !(j.data || []).length) {
-    if (box) { box.className = ''; TQCore.stateBlock('industryChart', 'empty', '暂无行业数据（添加自选股后自动统计）'); }
+    box.className = ''; TQCore.stateBlock('industryChart', 'empty', '暂无行业数据（添加自选股后自动统计）');
     return;
   }
   box.className = '';
@@ -3594,6 +3862,11 @@ async function loadPositions(accountType) {
   const mv = (j.data || {}).total_market_value;
   const pnl = (j.data || {}).total_unrealized_pnl;
 
+  // ★ ★ ★ 2026-12-10 子项 5：★ 把持仓缓存到 window ★ ★ ★
+  //   （交易台进入时用它决定「分时图默认看哪只票」）
+  if (at === 'real') window._realPositions = list;
+  else window._virtualPositions = list;
+
   if (at === 'real') {
     renderRealPositions(list, mv, pnl);
     return;
@@ -3978,15 +4251,136 @@ function renderChain(chain) {
     </div>` : '');
 }
 
+/* ★ ★ ★ 2026-12-10 时间轴滑块 + 数字输入（★ 子项 6）★★ ★ ★
+   虎哥原话：「历史推演的时间最好做成类似滑动轴+时间数字输入的，
+   现在的输入有些麻烦」
+
+   ★ 设计（★ 三处日期框其实是**同一份状态**的三个入口 ★）：
+       #rStart / #rEnd  —— 原来的两个日期框（仍然保留，可精确改）
+       #rStartNum / #rEndNum —— 新增的数字输入（★ 联动 ★）
+       #rSpan（滑轴） + #rSpanNum（数字） —— 区间长度（天）
+
+   ★ 联动规则（★ 单一真源 = start + span ★）：
+       改 start  → span 不变 ⇒ end = start + span
+       改 end    → span = end − start
+       改 span   → end = start + span
+   ★ 为什么要三个都留：
+       用户原话是「滑动轴 + **时间数字输入**」⇒ 两个都要，
+       原来的日期框也保留（精确改某一天时最方便），但**都写同一个状态**。
+   ★ 可访问性：range 原生支持 ← → / Home / End / PageUp / PageDown，
+     且带 aria-label；数字框是 type=number，可用上下键微调。 ★ */
+
+const _TL_MS = 86400000;   // 一天毫秒数
+
+/** ★ 解析 YYYY-MM-DD 为 UTC 毫秒（★ 避开时区偏移 ★） */
+function _tlParse(s) {
+  if (!s) return null;
+  const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3]);
+}
+
+/** ★ UTC 毫秒 → YYYY-MM-DD */
+function _tlFmt(ms) {
+  const d = new Date(ms);
+  const y = d.getUTCFullYear();
+  const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const da = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${mo}-${da}`;
+}
+
+/** ★ 把「start + span」同步到全部四个控件 ★ */
+function _tlWrite(startMs, spanDays) {
+  const endMs = startMs + spanDays * _TL_MS;
+  const start = _tlFmt(startMs);
+  const end = _tlFmt(endMs);
+  const set = (id, v) => { const e = $(id); if (e && e.value !== v) e.value = v; };
+  set('rStart', start);
+  set('rEnd', end);
+  set('rStartNum', start);
+  set('rEndNum', end);
+  const span = $('rSpan');
+  if (span && String(span.value) !== String(spanDays)) span.value = String(spanDays);
+  const sn = $('rSpanNum');
+  if (sn && String(sn.value) !== String(spanDays)) sn.value = String(spanDays);
+  const tip = $('rSpanTip');
+  if (tip) {
+    tip.textContent = `${start} → ${end}（${spanDays} 天，约 ${(spanDays / 30).toFixed(1)} 个月）`;
+  }
+}
+
+/** ★ 从四个控件读回状态（★ 谁被改了都能算出来 ★） */
+function _tlRead() {
+  const startEl = $('rStart');
+  const startNumEl = $('rStartNum');
+  const endEl = $('rEnd');
+  const endNumEl = $('rEndNum');
+  const spanEl = $('rSpan');
+  const spanNumEl = $('rSpanNum');
+
+  // ★ 起始日期：★ 以 #rStart 为准（它是原控件，★ 其它都是它的镜像 ★）
+  let startMs = _tlParse(startEl ? startEl.value : '') ||
+                _tlParse(startNumEl ? startNumEl.value : '');
+  let endMs = _tlParse(endEl ? endEl.value : '') ||
+              _tlParse(endNumEl ? endNumEl.value : '');
+
+  // ★ 区间长度：★ 以滑轴/数字框为准（★ 它是"新的主要交互" ★）
+  let span = spanEl ? parseInt(spanEl.value, 10) : NaN;
+  const spanNum = spanNumEl ? parseInt(spanNumEl.value, 10) : NaN;
+  if (!isFinite(span)) span = spanNum;
+  if (!isFinite(span)) span = 30;
+
+  // ★ 如果两个日期都有效但和 span 对不上 ⇒ 以日期为准（用户改了日期框）★★ ★ ★
+  if (startMs !== null && endMs !== null) {
+    const dateSpan = Math.round((endMs - startMs) / _TL_MS);
+    if (dateSpan !== span && dateSpan > 0) span = dateSpan;
+  }
+  span = Math.max(1, Math.min(365, span));
+  if (startMs === null) startMs = Date.UTC(2026, 7, 1);
+  return { startMs: startMs, spanDays: span };
+}
+
+/** ★ 全量同步（★ 任何入口变化都调它 ★） */
+function syncTimeline() {
+  const st = _tlRead();
+  _tlWrite(st.startMs, st.spanDays);
+}
+
+/** ★ 滑轴被拖动 ⇒ 保持起始日期，按新长度重算结束日期 ★ */
+function onSpanInput(v) {
+  const n = parseInt(v, 10);
+  if (!isFinite(n)) return;
+  const startMs = _tlParse($('rStart') ? $('rStart').value : '') || Date.UTC(2026, 7, 1);
+  _tlWrite(startMs, Math.max(1, Math.min(365, n)));
+}
+
+/** ★ 数字框输入 ⇒ 同滑轴 ★ */
+function onSpanNum(v) {
+  onSpanInput(v);
+}
+
 async function runReplay() {
   const code = $('rCode').value.trim();
   const scene = $('rScene').value;
+  // ★ ★ ★ 2026-12-10：★ 推演前先把时间轴状态同步一次 ★ ★ ★
+  //   （保证「滑轴 / 数字框 / 日期框」三个入口的值一致，★ 不会各说各话 ★）
+  syncTimeline();
   let start = $('rStart').value, end = $('rEnd').value;
   const scenes = {
     '2015': ['2015-06-12', '2015-08-26'], '2020': ['2020-01-20', '2020-03-23'],
     '2024': ['2024-01-22', '2024-02-05'], '2018': ['2018-03-22', '2018-10-19'],
   };
-  if (scene && scenes[scene]) { [start, end] = scenes[scene]; $('rStart').value = start; $('rEnd').value = end; }
+  if (scene && scenes[scene]) {
+    [start, end] = scenes[scene];
+    $('rStart').value = start; $('rEnd').value = end;
+    // ★ 预设改了区间 ⇒ 滑轴也要跟着变（★ 否则三个入口不一致 ★）
+    const sMs = _tlParse(start);
+    const eMs = _tlParse(end);
+    if (sMs !== null && eMs !== null) {
+      const d = Math.round((eMs - sMs) / _TL_MS);
+      _tlWrite(sMs, Math.max(1, Math.min(365, d)));
+    }
+  }
   if (!code) { toast('请选择标的', 'err'); return; }
   const out = $('replayOut');
   // ★ v3.6.3 记住按钮的文档绝对位置
@@ -4231,13 +4625,28 @@ function showLogin() {
 }
 
 async function checkEngine() {
+  // ★ ★ ★ 2026-12-10 修：★ 引擎状态灯的空指针 ★ ★ ★
+  //   原来两处都是 `$('enginePill').querySelector('.dot').className = ...`
+  //   ⇒ 只要 .dot 不在（★ 主题切换/渲染差异/元素被换掉 ★）就抛
+  //     "Cannot set properties of null (setting 'className')" ★ ★ ★
+  //   ⇒ checkEngine 在 **setInterval(30000)** 里 ⇒ **每 30 秒弹一次** ★ ★ ★
+  //   （用户报「弹窗频现」就是它 ★）
+  const _setEngineDot = (cls) => {
+    try {
+      const pill = $('enginePill');
+      if (!pill) return;
+      const dot = pill.querySelector('.dot');
+      if (!dot) return;          // ★ 没有 .dot 就跳过，★ 不报错 ★
+      dot.className = cls;
+    } catch (e) { /* ignore */ }
+  };
   try {
     const r = await fetch(S.base + '/llm/health');
     const j = await r.json();
     const models = Array.isArray(j.models) && j.models.length ? j.models : null;
     const ok = models ? models.some((m) => m.available)
                       : ((j.local || {}).available || (j.cloud || {}).available);
-    $('enginePill').querySelector('.dot').className = 'dot' + (ok ? '' : ' off');
+    _setEngineDot('dot' + (ok ? '' : ' off'));
     if (models) {
       const local = models.find((m) => m.role === 'local');
       const onlines = models.filter((m) => m.role === 'cloud');
@@ -4257,9 +4666,11 @@ async function checkEngine() {
         `今日在线调用 ${j.stats?.daily_cloud_calls || 0} 次 · 花费 ¥${j.stats?.daily_cloud_cost || 0}`;
     }
   } catch (e) {
-    $('enginePill').querySelector('.dot').className = 'dot off';
-    $('engineTxt').textContent = '后端未连接';
-    $('enginePill').title = '后端未连接，请确认已启动（cd backend && ./run.sh）';
+    _setEngineDot('dot off');
+    const t = $('engineTxt');
+    if (t) t.textContent = '后端未连接';
+    const pill = $('enginePill');
+    if (pill) pill.title = '后端未连接，请确认已启动（cd backend && ./run.sh）';
   }
 }
 
@@ -4406,7 +4817,11 @@ const DEEP_IND_LABELS = {
 function deepRenderIndicators(d) {
   const ind = d.indicators || {};
   const skip = new Set(['current_price', 'change_pct', 'prev_close', 'amount']);
-  $('dinds').innerHTML = Object.entries(ind)
+  // ★ 2026-12-10：「全量技术指标」这块也随研判图表一起撤掉了
+  //   （分析室有一份完整版：#anInds）⇒ 容器没了就**跳过**，不要往 null 里写。
+  const box = $('dinds');
+  if (!box) return;
+  box.innerHTML = Object.entries(ind)
     .filter(([k, v]) => v !== null && v !== undefined && !skip.has(k))
     .map(([k, v]) => {
       const isPct = /return|pct|drawdown|volatility/.test(k);
@@ -4570,21 +4985,42 @@ function deepRenderNews(d) {
 }
 
 // ==================== 图表 ====================
+/* ★ ★ ★ 2026-12-10：★ 深度研判的「研判图表」已删除 ★ ★ ★
+   虎哥原话：「另外不要研判图表，这个跟分析室一样的，不需要反复出现」
+   ⇒ 这几块图（K线 / 九维雷达 / 价格位置 / 成交量）在**分析室**已有一份完整版，
+     放在深度研判里只是同一屏出现两遍 ⇒ 撤掉。
+   ⇒ 保留的是**文字/数据结论**：九维推理依据、筹码动态与行业判断、
+     风险信号扫描、估值方法匹配、财报基本面。
+   ★ 分析室内容**保持不变** ★
+
+   ★ 这个函数保留但**不再画图** —— 它原来往 dcKline / dcRadar / dcReturn /
+     dcVolume 这几个已被删掉的容器里写，直接调用会抛
+     「Cannot read properties of null」。
+   ★ 改成「容器不存在就跳过」，这样：
+       ① 老代码调用它不会崩；
+       ② 万一以后要把图加回来，把容器加回去就能直接用。 ★ */
 function deepRenderCharts(d) {
   const ch = d.charts || {};
+  // ★ 容器已被移除 ⇒ 不画（也不访问 dkSub / dcrSub / dvolSub，否则 null 报错）
+  if (!$('dcKline') && !$('dcRadar') && !$('dcReturn') && !$('dcVolume')) {
+    return;
+  }
   if (ch.kline) {
     TQ.renderKline('dcKline', ch.kline);
-    $('dkSub').textContent = `${ch.kline.data.length} 个交易日 · MA5/10/20 + 布林带`;
+    const sub = $('dkSub');
+    if (sub) sub.textContent = `${ch.kline.data.length} 个交易日 · MA5/10/20 + 布林带`;
   }
   if (ch.radar) TQ.renderRadar('dcRadar', ch.radar.dimensions);
   if (ch.cumulative_return) {
     TQ.renderPricePosition('dcReturn', ch.price_position);
     const last = ch.cumulative_return.values.slice(-1)[0];
-    $('dcrSub').textContent = '区间累计 ' + pct(last);
+    const sub = $('dcrSub');
+    if (sub) sub.textContent = '区间累计 ' + pct(last);
   }
   if (ch.volume) {
     TQ.renderVolume('dcVolume', ch.volume);
-    $('dvolSub').textContent = (d.indicators || {}).volume_state || '';
+    const sub = $('dvolSub');
+    if (sub) sub.textContent = (d.indicators || {}).volume_state || '';
   }
   TQ.resizeCharts();
 }
@@ -4813,6 +5249,11 @@ async function runDeepAnalysis(force) {
     const el = $(id);
     if (el) el.innerHTML = '';
   });
+  // ★ 2026-12-10：★ 研判图表已撤 ⇒ 这里也要清筹码区（否则换股票会残留上一只的筹码）★★ ★ ★
+  const chipWrap = $('dchipWrap');
+  if (chipWrap) {
+    chipWrap.innerHTML = '<div class="empty sm" style="grid-column:1/-1">正在读取筹码分布与行业…</div>';
+  }
   if (vEl) {
     vEl.innerHTML = `<div class="verdict"><div class="verdict-l">
       <div class="v-label">正在研判</div><div class="v-dec">⏳ 分析中…</div>
@@ -4854,6 +5295,15 @@ async function runDeepAnalysis(force) {
   deepRenderRisks(d); deepRenderVals(d); deepRenderLLM(d); deepRenderCharts(d);
   deepRenderFundamentals(d);
   deepRenderNews(d);
+  // ★ ★ ★ 2026-12-10：★ 主力筹码动态 + 行业判断 ★ ★ ★
+  //   虎哥需求：「深度研判增加主力筹码动态，增加行业判断等更丰富的信息」
+  //   ⇒ 研判跑完后**异步**拉筹码（不阻塞研判结果展示）
+  //   ⇒ 筹码来自东财 CYQ：获利比例 / 90%主力成本 / 集中度 / 成本分布
+  //   ⇒ 与 GitHub 上 linhuanheng/ChipDistribution 的 cost(90) 思路一致：
+  //      「90% 筹码集中在什么价格以下」= 主力成本区间 ★ ★ ★
+  if (window.loadDeepChip) {
+    loadDeepChip(code).catch(() => { /* 筹码失败不影响研判 */ });
+  }
   if (vEl) {
     vEl.dataset.done = '1';
     vEl.dataset.everRan = '1';   // ★ 之后切走再回来，保留上次结果，不清空
@@ -4863,6 +5313,11 @@ async function runDeepAnalysis(force) {
 // ==================== 初始化 ====================
 TQ.ensureLoginModal();
 TQ.updateLoginUI();
+
+// ★ ★ ★ 2026-12-10：★ 初始化历史推演的时间轴（滑轴 + 数字框 + 日期框三处联动）★ ★ ★
+if (typeof syncTimeline === 'function') {
+  try { syncTimeline(); } catch (e) { /* ignore */ }
+}
 
 // 支持 #deep / #analysis 之类的深链（deep-analysis.html 会跳转到 index.html#deep）
 (function applyHashRoute() {

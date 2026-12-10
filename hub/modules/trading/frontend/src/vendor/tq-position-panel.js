@@ -68,6 +68,8 @@
   let _lastSig = null;
   // ★ 上一次绘制 ECharts 时用的账户 —— 账户没变且数据没变就不用重画
   let _lastChartAcc = null;
+  // ★ ★ ★ 2026-12-10 子项 4：★ 上一次面板数据更新的时间戳（★ 给「实时指示灯」用）★★ ★ ★
+  let _lastUpdateAt = 0;
 
   // ==================== 图表工具（纯 CSS / SVG，无外部库）===================
   const PALETTE = [
@@ -383,6 +385,14 @@
     }
     root.dataset.loaded = '1';
 
+    // ★ ★ ★ 2026-12-10 子项 4：★ 顶部「仓位/盈亏」面板必须**看起来是实时的** ★ ★ ★
+    //   虎哥原话：「交易台和虚拟仓最上面的最仓位、盈亏之类分析的不是跟着情况实时刷新的，
+    //   这个要保值全页面一致」
+    //   ★ 这里把「本面板的数据更新时间」写进 #posPanelSub（**就地改 textContent**，
+    //     **不动 #posPanel 的 DOM 结构** ⇒ 不破坏上一轮的不闪修复 ★）
+    //   ★ 再加一个「实时指示灯」：绿=刚更新 / 琥珀=超过 15 秒 / 灰=已停 ★
+    _stampLive(at);
+
     // ★ v3.6.9 用 ECharts 渲染新图表（DOM 插入后才能 init）
     //   ★ 2026-12-10：结构没变时走 setOption 快路径（不销毁 canvas）
     if (structChanged || _lastChartAcc !== at) {
@@ -391,6 +401,37 @@
     } else {
       drawEcCharts(false);
     }
+  }
+
+  /**
+   * ★ ★ ★ 2026-12-10 子项 4：★ 实时指示灯 + 更新时间 ★ ★ ★
+   *
+   * ★ 关键约束：**只用 textContent / className 改 #posPanelSub**，
+   *   **绝不碰 #posPanel 的结构** ⇒ 上一轮「不闪」修复不受影响 ★
+   */
+  function _stampLive(acc) {
+    const sub = document.getElementById('posPanelSub');
+    if (!sub) return;
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    const ss = String(now.getSeconds()).padStart(2, '0');
+    const label = acc === 'real' ? '实仓' : '虚拟仓';
+    _lastUpdateAt = Date.now();
+    const txt = `${label} · 更新于 ${hh}:${mm}:${ss}`;
+    if (sub.textContent !== txt) sub.textContent = txt;
+    // 状态点：独立节点，★ 只改 className 不改结构 ★
+    let dot = sub.querySelector('.tq-live');
+    if (!dot) {
+      // 首次创建（只发生一次）★
+      dot = document.createElement('span');
+      dot.className = 'tq-live';
+      dot.innerHTML = '<span class="dot"></span><span class="tq-live-txt">实时</span>';
+      sub.appendChild(dot);
+    }
+    const txtEl = dot.querySelector('.tq-live-txt');
+    if (txtEl && txtEl.textContent !== '实时') txtEl.textContent = '实时';
+    if (dot.className.indexOf('stale') >= 0) dot.className = 'tq-live';
   }
 
   /**
@@ -659,4 +700,22 @@
       } catch (e) { }
     }, 90);
   });
+
+  // ★ ★ ★ 2026-12-10 子项 4：★ 「实时」看门狗 ★ ★ ★
+  //   如果超过 15 秒没有新数据 ⇒ 指示灯变琥珀色（提示「可能没在刷新」）
+  //   ★ 只改 className / textContent ⇒ 不动 DOM 结构 ⇒ 不影响不闪修复 ★
+  setInterval(() => {
+    try {
+      const sub = document.getElementById('posPanelSub');
+      if (!sub) return;
+      const dot = sub.querySelector('.tq-live');
+      if (!dot) return;
+      const age = Date.now() - (_lastUpdateAt || 0);
+      if (age > 15000) {
+        if (dot.className.indexOf('stale') < 0) dot.className = 'tq-live stale';
+        const t = dot.querySelector('.tq-live-txt');
+        if (t && t.textContent !== '未刷新') t.textContent = '未刷新';
+      }
+    } catch (e) { }
+  }, 5000);
 })();

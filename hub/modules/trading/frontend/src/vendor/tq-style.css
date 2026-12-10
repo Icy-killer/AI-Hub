@@ -877,7 +877,9 @@ tbody tr:hover{background:var(--bg-2)}
   gap:var(--sp-3);margin-bottom:var(--sp-3);flex-wrap:wrap}
 .acct-t{font-size:var(--fs-14);font-weight:700;color:var(--ink)}
 .acct-s{font-size:var(--fs-11);color:var(--ink3);margin-top:2px}
-.acct-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--sp-2)}
+/* ★ 2026-12-10 价值仓：加了「当日盈亏」后一共 5 格（总资产/可用现金/持仓市值/当日盈亏/浮动盈亏）
+   ★ 用 repeat(auto-fit,minmax) 而不是写死列数 ⇒ 以后再加 KPI 也不会挤成一团 ★ */
+.acct-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));gap:var(--sp-2)}
 .acct-kpi{background:var(--bg-2);border:1px solid var(--line);
   border-radius:var(--r);padding:var(--sp-2) var(--sp-3)}
 .ak-l{font-size:var(--fs-11);color:var(--ink3)}
@@ -1859,3 +1861,143 @@ html[data-theme="light"] body.v5-on .sidebar {
   font-size:var(--fs-12);line-height:1.75;color:var(--ink3);flex:1 1 260px;
 }
 .deep-charts-toggle .hint b{color:var(--ink2);font-weight:600}
+
+/* ══════════════════════════════════════════════════════════════════════
+   🐉 龙虎榜建议（2026-12-10 · 子项 2）
+   —— 勾选式候选表 + 批量录入工具条
+   ══════════════════════════════════════════════════════════════════════ */
+.lhb-toolbar{
+  display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap;
+  padding-bottom:var(--sp-3);margin-bottom:var(--sp-3);
+  border-bottom:1px solid var(--line);
+}
+.lhb-toolbar .btn{white-space:nowrap}
+.lhb-table{font-size:var(--fs-12)}
+.lhb-table td{vertical-align:middle}
+/* ★ 勾选框别被扁平层放大，保持 14px 可点击区域 */
+.lhb-table input[type="checkbox"]{
+  width:14px;height:14px;cursor:pointer;accent-color:var(--ui-accent,#005BAC);
+}
+.lhb-table tr.lhb-picked{background:var(--blue-l)}
+.lhb-table .num.up{color:var(--red-text);font-variant-numeric:tabular-nums}
+.lhb-table .num.down{color:var(--green-text);font-variant-numeric:tabular-nums}
+
+/* ══════════════════════════════════════════════════════════════════════
+   📈 当天分时（2026-12-10 · 子项 5）
+   ══════════════════════════════════════════════════════════════════════ */
+.intra-toolbar{
+  display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;
+}
+.intra-chart{height:260px;width:100%}
+.intra-legend{
+  display:flex;gap:var(--sp-4);flex-wrap:wrap;
+  font-size:var(--fs-11);color:var(--ink3);margin-top:var(--sp-2);
+}
+.intra-legend i{
+  display:inline-block;width:9px;height:9px;border-radius:2px;
+  margin-right:5px;vertical-align:middle;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   🕰 历史推演 · 滑动轴 + 数字输入（2026-12-10 · 子项 6）
+   ══════════════════════════════════════════════════════════════════════ */
+.timeline-pick{
+  display:grid;grid-template-columns:1fr;gap:var(--sp-2);
+  padding:var(--sp-3);background:var(--bg-2);
+  border:1px solid var(--line);border-radius:var(--r);
+}
+.timeline-pick .row{gap:var(--sp-2);align-items:center;flex-wrap:wrap}
+/* ★ range 输入条：★ 加粗、加高亮，方便拖 ★ */
+.timeline-pick input[type="range"]{
+  width:100%;height:22px;margin:0;cursor:pointer;
+  accent-color:var(--ui-accent,#005BAC);
+}
+.timeline-pick input[type="range"]:focus-visible{
+  outline:2px solid var(--ui-accent,#005BAC);outline-offset:2px;
+}
+.timeline-pick .tp-num{
+  width:130px;text-align:center;font-variant-numeric:tabular-nums;
+}
+.timeline-pick .tp-label{
+  font-size:var(--fs-11);color:var(--ink3);min-width:66px;
+}
+.timeline-pick .tp-tip{
+  font-size:var(--fs-12);color:var(--ink2);font-weight:600;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   💹 交易台排版优化（2026-12-10 · 子项 4）
+
+   虎哥原话：「交易台排版优化」
+
+   ★ 设计意图（★ 不是纯装饰，★ 每条都对应一个真实痛点 ★）：
+     ① 交易台是**信息密度最高**的页面 ⇒ 用「统一的信息条」把
+        分段条 / 持仓分析 / 分时三块**视觉上归成一段**，
+        用户一眼知道「这三块说的是同一件事（我的仓位）」。
+
+     ② 分段条（实仓/虚拟仓）原来是裸的一排 ⇒ 加成**吸顶的粘性条**，
+        表格很长时往下滚也能立刻切账户。
+
+     ③ 分时图与持仓分析之间需要**留白分组**，否则两块内容糊在一起。
+
+     ④ 持仓分析的标题加一个**实时指示灯**（下次更新倒计时），
+        让「数据在实时刷新」这件事**可见** —— 这正是虎哥要的
+        「不是跟着情况实时刷新的」的反向证明。
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ① 交易台顶部三块（分段条 / 持仓分析 / 分时）统一成一段 */
+#v-trade > .seg-bar{
+  position:sticky;top:0;z-index:20;
+  margin-bottom:var(--sp-3);
+  box-shadow:var(--shadow-1);
+  border-radius:var(--r);
+}
+/* ② 持仓分析卡与分时卡之间的分组留白 */
+#posPanelCard{margin-bottom:var(--sp-3)}
+#intraCard{margin-bottom:var(--sp-4);border-top:2px solid var(--ui-accent,#005BAC)}
+#intraCard .card-t{letter-spacing:.2px}
+
+/* ④ 实时指示灯：★ 让「数据在实时刷新」可见 ★ */
+.tq-live{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:var(--fs-11);color:var(--ink3);
+  padding:1px 7px;border-radius:999px;
+  background:var(--bg-2);border:1px solid var(--line);
+}
+.tq-live .dot{
+  width:6px;height:6px;border-radius:50%;background:var(--green-text);
+  box-shadow:0 0 0 0 rgba(0,168,110,.45);
+  animation:tq-live-pulse 2.4s ease-out infinite;
+}
+.tq-live.stale .dot{background:var(--amber,#E8A33D)}
+.tq-live.off .dot{background:var(--ink4);animation:none}
+@keyframes tq-live-pulse{
+  0%{box-shadow:0 0 0 0 rgba(0,168,110,.45)}
+  70%{box-shadow:0 0 0 7px rgba(0,168,110,0)}
+  100%{box-shadow:0 0 0 0 rgba(0,168,110,0)}
+}
+@media (prefers-reduced-motion: reduce){
+  .tq-live .dot{animation:none}
+}
+
+/* ③ 交易台表格：★ 列间距收紧一点，★ 让 15 列少一点横向滚动 ★ */
+.real-scroll th,.real-scroll td{padding-top:7px;padding-bottom:7px}
+/* 分时卡的图例：★ 换行时也要对齐 ★ */
+.intra-legend span{white-space:nowrap}
+
+/* ★ ★ ★ 2026-12-10 子项 4：★ 交易台分段条上的账户盈亏 ★ ★ ★
+   —— 让「实仓 vs 虚拟仓」在切之前就能横向对比 */
+.seg-pnl{
+  margin-left:auto;padding-left:var(--sp-3);
+  font-size:var(--fs-11);font-weight:600;font-variant-numeric:tabular-nums;
+  color:var(--ink3);white-space:nowrap;
+}
+/* ★ 两个数各自带颜色（今日 / 浮动）★ */
+.seg-pnl .up{color:var(--red-text)}
+.seg-pnl .down{color:var(--green-text)}
+.seg-pnl .sub2{color:var(--ink4);font-weight:400}
+/* ★ 分段条整体改成两列，★ 盈亏靠右对齐 ★ */
+#tradeSeg .seg{flex:1 1 0;min-width:0}
+@media (max-width: 720px){
+  .seg-pnl{font-size:var(--fs-10);padding-left:var(--sp-2)}
+}
